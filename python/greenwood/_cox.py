@@ -1576,25 +1576,27 @@ class CoxPH:
             out.append((self._group_label(members), times, np.cumsum(increments)))
         return out
 
-    def _baseline_cumhaz_se(self, times: Array) -> Array:
+    def _baseline_cumhaz_se(self, times: Array, *, stratum_members: Array | None = None) -> Array:
         r"""Standard error of baseline cumulative hazard at given times.
 
-        Computes SE at the baseline (centered x = 0, i.e., mean covariates) using the Breslow-form
-        variance: baseline variance + delta-method term for coefficient uncertainty.
+        Computes SE at the baseline (x = 0) using the Breslow-form variance: baseline variance
+        within `stratum_members` (or all rows if unstratified) plus the delta-method term for
+        coefficient uncertainty.
 
         Parameters
         ----------
         times
             Time points at which to compute baseline hazard SE. Should match event times.
+        stratum_members
+            Optional training-row indices for one stratum.
 
         Returns
         -------
         ndarray
             Standard errors, shape (len(times),).
         """
-        # Baseline SE is computed at x_new = 0 (centered design), which is risk = 1
         x_baseline = np.zeros((1, self._x.shape[1]))
-        return self._cumhaz_se(x_baseline, times).ravel()
+        return self._cumhaz_se(x_baseline, times, stratum_members=stratum_members).ravel()
 
     def baseline_hazard(
         self,
@@ -1716,7 +1718,7 @@ class CoxPH:
             cumhaz_list.extend(cumhaz)
             survival_list.extend(np.exp(-cumhaz))
             if ci:
-                cumhaz_se = self._baseline_cumhaz_se(times)
+                cumhaz_se = self._baseline_cumhaz_se(times, stratum_members=members)
                 cumhaz_se_list.extend(cumhaz_se)
             strata_list.extend([str(self._strata_display[members[0]])] * len(times))
 
