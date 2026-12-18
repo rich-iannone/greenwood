@@ -1,104 +1,492 @@
 ---
 title: ""
-toc: false
+jupyter: python3
 ---
 
-## Modern survival analysis for Python
+Greenwood is survival analysis for Python and R. Describe time-to-event data with Kaplan-Meier
+curves, compare groups, fit Cox, parametric and competing-risks models, check them, and find out
+which one predicts best, with a plot and a table for every step.
 
-Greenwood turns time-to-event data into estimates, tests, models, and figures. Whether you're tracking patient outcomes, equipment failure times, or any event that takes time to happen, Greenwood provides a complete toolkit for survival analysis.
+```{=html}
+<link rel="stylesheet" href="assets/homepage/homepage.css">
+<script src="assets/homepage/homepage.js" defer></script>
+<script src="assets/homepage/backdrop.js" defer></script>
+```
 
-Unlike many statistical libraries, Greenwood is built on [Narwhals](https://narwhals-dev.github.io/narwhals/) for backend-agnostic compute, validated to tolerance against R's gold-standard **survival** package, and visualized with publication-quality interactive plots and tables. It works with Pandas, Polars, PyArrow, or any dataframe library you prefer.
+```{python}
+#| echo: false
+#| output: false
+import great_docs as gd
 
-## Why Greenwood?
+gd.enable_tbl_preview(n_head=5, n_tail=3)
+```
 
-- **Works with your dataframe library**: Pandas, Polars, PyArrow, or any Narwhals-compatible frame (use the `format=` argument to control output types).
-- **Rigorously validated**: every statistic is tested to tolerance against R's **survival** package, so results match what the field already trusts.
-- **Beautiful visualizations**: interactive survival curves, forest plots, and cumulative incidence plots with a choice of plotting backends.
-- **Publication-ready tables**: built-in integration with [Great Tables](https://posit-co.github.io/great-tables/) for production-quality reporting.
-- **Complete toolkit**: from simple Kaplan-Meier curves to Cox regression, competing risks, and multi-state models (everything you need, all validated)`.
+::: {.gwh-cta}
+[Get started](user_guide/02-quick-start.qmd){.gwh-btn .gwh-btn-primary}
+[Read the User Guide](user_guide/00-get-started.qmd){.gwh-btn}
+[Python reference](reference/index.qmd){.gwh-btn}
+[R package](r/index.html){.gwh-btn}
 
-## The analytical pipeline
+```{=html}
+<button type="button" class="gwh-install" data-copy="pip install greenwood" aria-label="Copy the install command">
+  <code><span class="gwh-prompt">$</span> pip install greenwood</code>
+  <i class="bi bi-clipboard" aria-hidden="true"></i>
+</button>
+```
+:::
 
-Every Greenwood analysis follows a consistent workflow:
+```{=html}
+<div class="gwh-stats" role="list">
+  <div class="gwh-stat" role="listitem"><span class="gwh-stat-num" data-count="24">24</span><span class="gwh-stat-label">estimators</span></div>
+  <div class="gwh-stat" role="listitem"><span class="gwh-stat-num" data-count="7">7</span><span class="gwh-stat-label">hypothesis tests</span></div>
+  <div class="gwh-stat" role="listitem"><span class="gwh-stat-num" data-count="15">15</span><span class="gwh-stat-label">accuracy metrics</span></div>
+  <div class="gwh-stat" role="listitem"><span class="gwh-stat-num" data-count="8">8</span><span class="gwh-stat-label">kinds of plot</span></div>
+</div>
+```
 
-1. **Represent the data** with a formula such as `"Surv(time, status) ~ age"` or an `Outcome` that names your columns, or with `Surv()` for values already in hand: capture survival outcomes and censoring (right, left, interval, or counting-process form) in a validated response object.
-2. **Estimate and summarize**: use `KaplanMeier`, `NelsonAalen`, or `Turnbull` (for interval-censored data) to describe the data, then compare groups with `logrank_test`, trend tests, or RMST comparisons.
-3. **Build and fit models**: fit Cox proportional hazards, parametric AFT models, or competing-risks models to examine covariate effects.
-4. **Visualize and evaluate**: create publication-quality plots with `plot_survival`, `forest_plot`, or `cif_plot`, and assess model performance with concordance, Brier scores, or cross-validation.
-5. **Report results**: tidy model summaries and publication tables are built in via broom-compatible `tidy()` functions and Great Tables.
+## A survival analysis, one step at a time {.gwh-heading}
 
-## A first look
+The lung dataset follows 228 patients with advanced lung cancer, some until they died and the rest
+until they were last seen alive. Step through an analysis of it to see what each step adds. The
+new lines of code are highlighted.
 
-Here's a complete example: load survival data, estimate a curve, test for differences, and visualize.
+::::: {.gwh-stepper #gwh-stepper}
 
-**Step 1: Describe the response by column names**
+:::: {.gwh-step}
+[Data]{.gwh-step-name}
+
+Each row is a patient: how long they were followed (`time`, in days), whether they died (a
+`status` of 2) or were censored (a `status` of 1), and their age, sex and ECOG score, a measure of
+how well they could carry out daily activities. Greenwood bundles it, and Pandas, Polars and
+PyArrow tables all work.
 
 ```{python}
 import greenwood as gw
 
-# Load data and describe the survival response (a status of 2 marks a death)
-lung = gw.load_dataset("lung", backend="polars")
-death = gw.Outcome.surv(time="time", event="status")
-
-# Evaluate it against the frame to see the Surv object it produces
-death.bind(lung)
+lung = gw.load_dataset("lung")
+lung
 ```
+::::
 
-**Step 2: Estimate Kaplan-Meier survival curves, stratified by sex**
+:::: {.gwh-step}
+[Curves]{.gwh-step-name}
+
+Estimate the chance of surviving past each day with a Kaplan-Meier curve for each sex. The plot
+has the 95% confidence bands, a tick at each censoring, and the number still at risk below.
 
 ```{python}
-# Fit stratified Kaplan-Meier with log-log confidence intervals
-km = gw.KaplanMeier(conf_type="log-log").fit(death, by="sex", data=lung)
+import greenwood as gw
 
-# Get median survival per group with 95% confidence intervals
-km.median(format="polars")
-```
-
-**Step 3: Compare survival between groups with a log-rank test**
-
-```{python}
-# Test for differences in survival between sexes
-test_result = gw.logrank_test("Surv(time, status) ~ sex", data=lung)
-test_result
-```
-
-**Step 4: Visualize with an interactive plot and at-risk table**
-
-```{python}
-# Create publication-quality survival curves
+lung = gw.load_dataset("lung")
+km = gw.KaplanMeier().fit("Surv(time, status) ~ sex", data=lung)
 gw.plot_survival(km, risk_table=True)
 ```
+::::
 
-**Step 5: Fit a Cox proportional hazards model**
+:::: {.gwh-step}
+[Compare]{.gwh-step-name}
+
+The women's curve lies above the men's. A log-rank test asks whether the gap is more than chance,
+and the answer is yes (p = 0.0013).
 
 ```{python}
-# Model covariate effects on hazard, written as an R-style formula
-cox = gw.CoxPH().fit("Surv(time, status) ~ age + sex", data=lung)
+import greenwood as gw
 
-# Get hazard ratios with confidence intervals
-gw.tidy(cox, exponentiate=True, format="polars")
+lung = gw.load_dataset("lung")
+km = gw.KaplanMeier().fit("Surv(time, status) ~ sex", data=lung)
+gw.logrank_test("Surv(time, status) ~ sex", data=lung)
+```
+::::
+
+:::: {.gwh-step}
+[Model]{.gwh-step-name}
+
+A Cox model weighs sex alongside age and the ECOG score. Women have about 40% less hazard of death
+at any time than men of the same age and score, and each point on the ECOG scale adds about 60%.
+
+```{python}
+import greenwood as gw
+
+lung = gw.load_dataset("lung")
+cox = gw.CoxPH().fit("Surv(time, status) ~ age + sex + ph.ecog", data=lung)
+gw.plot_forest(cox)
+```
+::::
+
+:::: {.gwh-step}
+[Check]{.gwh-step-name}
+
+A Cox model assumes that the hazard ratios stay the same over time. The scaled Schoenfeld
+residuals of each term should then show no trend, and the tests in each panel's title find none.
+
+```{python}
+import greenwood as gw
+
+lung = gw.load_dataset("lung")
+cox = gw.CoxPH().fit("Surv(time, status) ~ age + sex + ph.ecog", data=lung)
+gw.plot_schoenfeld(cox, width=200)
+```
+::::
+
+:::: {.gwh-step}
+[Predict]{.gwh-step-name}
+
+Predict the survival curves of new patients: here, a man and a woman, both 65 and with an ECOG
+score of 1.
+
+```{python}
+import greenwood as gw
+import polars as pl
+
+lung = gw.load_dataset("lung")
+cox = gw.CoxPH().fit("Surv(time, status) ~ age + sex + ph.ecog", data=lung)
+patients = pl.DataFrame({"age": [65, 65], "sex": [1, 2], "ph.ecog": [1, 1]})
+gw.plot_predicted_survival(cox, newdata=patients, labels=["Man, 65", "Woman, 65"])
+```
+::::
+
+:::::
+
+[Quick start →](user_guide/02-quick-start.qmd){.gwh-more}
+[Kaplan-Meier →](user_guide/05-kaplan-meier.qmd){.gwh-more}
+[Cox regression →](user_guide/08-cox-regression.qmd){.gwh-more}
+[Cox diagnostics →](user_guide/09-cox-diagnostics.qmd){.gwh-more}
+
+## One API, two languages {.gwh-heading}
+
+Greenwood is a Python package and an R package, with the same estimators, the same options and the
+same answers. The same analysis reads line for line in each, with names that follow each
+language's habits. Point at a line to see its twin.
+
+:::: {.gwh-twins}
+
+::: {.gwh-twin}
+[Python]{.gwh-twin-name}
+
+```python
+import greenwood as gw
+
+lung = gw.load_dataset("lung")
+km = gw.KaplanMeier().fit(
+    "Surv(time, status) ~ sex", data=lung
+)
+km.median()
+gw.logrank_test(
+    "Surv(time, status) ~ sex", data=lung
+)
+cox = gw.CoxPH().fit(
+    "Surv(time, status) ~ age + sex", data=lung
+)
+gw.tidy(cox, exponentiate=True)
+gw.plot_survival(km, risk_table=True)
+```
+:::
+
+::: {.gwh-twin .gwh-twin-r}
+[R]{.gwh-twin-name}
+
+```r
+library(greenwood)
+
+# lung comes with the package
+km <- kaplan_meier(
+  Surv(time, status) ~ sex, data = lung
+)
+median(km)
+logrank_test(
+  Surv(time, status) ~ sex, data = lung
+)
+cox <- cox_ph(
+  Surv(time, status) ~ age + sex, data = lung
+)
+tidy(cox, exponentiate = TRUE)
+plot_survival(km, risk_table = TRUE)
+```
+:::
+
+::::
+
+Both give the same numbers, and not just to the decimals shown. Across the 847 numbers this
+analysis produces, the two packages agree to within 1.6 × 10⁻¹².
+
+```{=html}
+<div class="gwh-stats gwh-parity" role="list">
+  <div class="gwh-stat" role="listitem"><span class="gwh-stat-num">270 · 426</span><span class="gwh-stat-label">median survival in days, men and women</span></div>
+  <div class="gwh-stat" role="listitem"><span class="gwh-stat-num">10.3267</span><span class="gwh-stat-label">log-rank χ² on 1 df</span></div>
+  <div class="gwh-stat" role="listitem"><span class="gwh-stat-num">0.598566</span><span class="gwh-stat-label">hazard ratio for women</span></div>
+  <div class="gwh-stat" role="listitem"><span class="gwh-stat-num">1.6×10⁻¹²</span><span class="gwh-stat-label">the largest gap between Python and R</span></div>
+</div>
 ```
 
+[Installation →](user_guide/01-installation.qmd){.gwh-more}
+[The R package →](r/index.html){.gwh-more}
 
-## What's inside
+## A plot for every question {.gwh-heading}
 
-**Descriptive statistics**: Kaplan-Meier curves with Greenwood confidence intervals, restricted mean survival time (RMST), quantiles, and medians. Nelson-Aalen cumulative hazard. Turnbull's NPMLE for interval-censored data. Event tables and risk sets.
+Every plot is an [Altair](https://altair-viz.github.io) chart that you can restyle, combine and
+save, and all but `plot_weibull()` can be drawn with [plotnine](https://plotnine.org) instead. Pick
+one to see it.
 
-**Group comparisons**: Log-rank and Peto-Peto tests, Fleming-Harrington tests for weighted comparisons, linear trend tests across ordered groups, and RMST hypothesis tests with pairwise comparisons.
+::::: {.gwh-switch #gwh-switch}
 
-**Regression models**: Cox proportional hazards with stratification, baseline hazard prediction with confidence intervals, and full diagnostics. Parametric accelerated failure time (AFT) models with Weibull, exponential, log-normal, and log-logistic distributions. Competing risks via Aalen-Johansen and Fine-Gray models. Multi-state transition probabilities.
+:::: {.gwh-option}
+[Cumulative incidence]{.gwh-option-name}
 
-**Visualization**: interactive survival curves with confidence bands, censoring marks, and aligned at-risk tables. Forest plots with hazard ratios. Cumulative incidence plots for competing risks. All plots are interactive and publication-ready.
+When patients can have one of several events, such as progressing to a plasma-cell malignancy or
+dying first, each event gets a cumulative incidence curve of its own.
 
-**Model evaluation**: Concordance index (Harrell's C-statistic), IPCW Brier scores, integrated Brier scores, and k-fold cross-validation with stratification support.
+```{python}
+mgus2 = gw.load_dataset("mgus2")
+pcm_or_death = gw.Outcome.first_event(
+    endpoints={"pcm": ("ptime", "pstat"), "death": ("futime", "death")},
+)
+aj = gw.AalenJohansen().fit(pcm_or_death, by="sex", data=mgus2)
+gw.plot_cif(aj)
+```
+::::
 
-**Built-in data**: load bundled datasets (`lung`, `veteran`, `ovarian`, `pbc`, `colon`, `mgus2`) in any supported backend.
+:::: {.gwh-option}
+[Smooth hazard ratio]{.gwh-option-name}
 
-## Next steps
+The hazard ratio for age as a spline rather than a straight line, to see whether its effect bends.
 
-- **Installation**: get started with `pip install greenwood` or see [Installation](user-guide/installation.qmd).
-- **Quick tour**: new to Greenwood? Start with the [Quick start](user-guide/quick-start.qmd) for a fast hands-on tour (5 min read).
-- **Learn survival analysis**: new to survival analysis? Begin with [Survival data and the Surv object](user-guide/survival-data.qmd) to understand censoring.
-- **Build models**: jump to [Cox regression](user-guide/cox-regression.qmd) or [Parametric models](user-guide/parametric-models.qmd).
-- **Explore everything**: see the full [User Guide](user-guide/get-started.qmd) for comprehensive coverage of all features.
-- **API reference**: browse the [Python API reference](reference/) for function signatures and detailed documentation.
+```{python}
+gw.plot_smooth_hr(cox.smooth_hr("age"))
+```
+::::
+
+:::: {.gwh-option}
+[Influence]{.gwh-option-name}
+
+The patients whose removal would move the model's coefficients most, flagged by their row.
+
+```{python}
+gw.plot_influence(cox)
+```
+::::
+
+:::: {.gwh-option}
+[Weibull]{.gwh-option-name}
+
+Kaplan-Meier estimates on axes where Weibull survival falls on a straight line. Parallel lines
+mean proportional hazards.
+
+```{python}
+gw.plot_weibull(km)
+```
+::::
+
+:::: {.gwh-option}
+[With plotnine]{.gwh-option-name}
+
+The survival curves from the stepper above, drawn with plotnine instead of Altair.
+
+```{python}
+gw.plot_survival(km, backend="plotnine")
+```
+::::
+
+:::::
+
+[Visualizing survival →](user_guide/07-visualization.qmd){.gwh-more}
+[Competing risks →](user_guide/13-competing-risks.qmd){.gwh-more}
+
+## Results are data {.gwh-heading}
+
+Every model has broom-style `tidy()` and `glance()` summaries, and every table comes back as a
+data frame in the library you choose with `format=`: Pandas, Polars or PyArrow, through
+[Narwhals](https://narwhals-dev.github.io/narwhals/), with none of them required.
+
+::::: {.gwh-switch}
+
+:::: {.gwh-option}
+[Hazard ratios]{.gwh-option-name}
+
+The Cox model's terms, with their hazard ratios and confidence intervals.
+
+```{python}
+gw.tidy(cox, exponentiate=True)
+```
+::::
+
+:::: {.gwh-option}
+[Model fit]{.gwh-option-name}
+
+One row for the whole model: its size, likelihood, AIC and likelihood-ratio test.
+
+```{python}
+gw.glance(cox)
+```
+::::
+
+:::: {.gwh-option}
+[The curves]{.gwh-option-name}
+
+Every step of the Kaplan-Meier curves, ready to plot or join.
+
+```{python}
+gw.tidy(km)
+```
+::::
+
+:::: {.gwh-option}
+[In Pandas]{.gwh-option-name}
+
+The same hazard ratios, as a Pandas data frame.
+
+```{python}
+gw.tidy(cox, exponentiate=True, format="pandas")
+```
+::::
+
+:::: {.gwh-option}
+[A risk table]{.gwh-option-name}
+
+The number at risk in each group over time, as a [Great Tables](https://posit-dev.github.io/great-tables/)
+table for a report.
+
+```{python}
+gw.risk_table(km, times=[0, 200, 400, 600, 800, 1000])
+```
+::::
+
+:::::
+
+[Kaplan-Meier →](user_guide/05-kaplan-meier.qmd){.gwh-more}
+[Data sources and formats →](user_guide/04-data-sources.qmd){.gwh-more}
+
+## Everything a survival analysis needs {.gwh-heading}
+
+:::: {.gwh-cards}
+
+::: {.gwh-card}
+[<i class="bi bi-graph-down"></i>]{.gwh-card-icon}
+
+#### Survival curves
+
+Kaplan-Meier and Nelson-Aalen estimates with confidence bands, medians and quantiles, restricted
+mean survival time, and Turnbull's estimator for interval-censored data.
+
+[Kaplan-Meier →](user_guide/05-kaplan-meier.qmd)
+:::
+
+::: {.gwh-card}
+[<i class="bi bi-arrow-left-right"></i>]{.gwh-card-icon}
+
+#### Comparing groups
+
+Log-rank tests with Fleming-Harrington weights, pairwise and trend tests, the MaxCombo test, RMST
+tests, and sample sizes for planning a study.
+
+[Comparing groups →](user_guide/06-comparing-groups.qmd)
+:::
+
+::: {.gwh-card}
+[<i class="bi bi-sliders"></i>]{.gwh-card-icon}
+
+#### Cox regression
+
+Strata, frailties, clustered standard errors and time-varying covariates, with predicted survival
+curves for new patients.
+
+[Cox regression →](user_guide/08-cox-regression.qmd)
+:::
+
+::: {.gwh-card}
+[<i class="bi bi-heart-pulse"></i>]{.gwh-card-icon}
+
+#### Model diagnostics
+
+Tests of proportional hazards, martingale, deviance, score and Schoenfeld residuals, influence
+diagnostics, and smooth hazard ratios for terms that might not be linear.
+
+[Cox diagnostics →](user_guide/09-cox-diagnostics.qmd)
+:::
+
+::: {.gwh-card}
+[<i class="bi bi-bezier2"></i>]{.gwh-card-icon}
+
+#### Parametric models
+
+Accelerated failure time models (Weibull, log-normal, log-logistic and more), piecewise
+exponential and Royston-Parmar models, and cure models.
+
+[Parametric models →](user_guide/11-parametric-models.qmd)
+:::
+
+::: {.gwh-card}
+[<i class="bi bi-signpost-split"></i>]{.gwh-card-icon}
+
+#### Competing risks
+
+Cumulative incidence by Aalen-Johansen, Fine-Gray and cause-specific Cox models, Gray's test, and
+multi-state models.
+
+[Competing risks →](user_guide/13-competing-risks.qmd)
+:::
+
+::: {.gwh-card}
+[<i class="bi bi-tree"></i>]{.gwh-card-icon}
+
+#### Machine learning
+
+Elastic-net Cox models with cross-validation, survival trees, random survival forests, extra
+trees, and gradient boosting.
+
+[Machine learning →](user_guide/16-machine-learning.qmd)
+:::
+
+::: {.gwh-card}
+[<i class="bi bi-bullseye"></i>]{.gwh-card-icon}
+
+#### Prediction performance
+
+Concordance, time-dependent AUC, Brier scores and calibration, to compare any models on patients
+they haven't seen.
+
+[Prediction performance →](user_guide/15-prediction-performance.qmd)
+:::
+
+::: {.gwh-card}
+[<i class="bi bi-patch-check"></i>]{.gwh-card-icon}
+
+#### Built to be trusted
+
+Every estimate is checked against reference values from R, to a tolerance of 10⁻⁹, by both the
+Python and the R test suites.
+
+[Get started →](user_guide/00-get-started.qmd)
+:::
+
+::::
+
+## Get started {.gwh-heading}
+
+:::: {.gwh-start}
+
+::: {.gwh-start-text}
+Install Greenwood from PyPI:
+
+```bash
+pip install greenwood
+```
+
+It needs Python 3.10 or later. The R package needs R 4.1.0 or later, and installs from GitHub:
+
+```r
+pak::pak("rich-iannone/greenwood/r")
+```
+
+Then take the [Quick start](user_guide/02-quick-start.qmd), a short tour from raw data to a
+survival curve, a plot and a fitted model.
+:::
+
+::: {.gwh-start-links}
+[<i class="bi bi-rocket-takeoff"></i> Quick start](user_guide/02-quick-start.qmd)
+[<i class="bi bi-book"></i> User Guide](user_guide/00-get-started.qmd)
+[<i class="bi bi-code-square"></i> Python reference](reference/index.qmd)
+[<i class="bi bi-r-circle"></i> R package](r/index.html)
+[<i class="bi bi-journal-text"></i> Glossary](user_guide/90-glossary.qmd)
+:::
+
+::::
