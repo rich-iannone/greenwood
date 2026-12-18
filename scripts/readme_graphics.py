@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # ruff: noqa: E501 (the SVG markup reads best a line per element)
-"""Draws the README's figures into `assets/readme/`, a light and a dark SVG of each.
+"""Draws the README's figures into `assets/readme/`, a light and a dark SVG of each, and the docs
+site's animated hero logo into `python/assets/homepage/`.
 
 A README image can't run a script, but it does play the CSS animations in its own <style>, so
 that's all these use (with system fonts, since it can't load any). Every curve, band and number
@@ -11,12 +12,17 @@ with reduced motion (or wherever nothing animates) the figures are complete as t
 Run it from the repository root after changing anything here (it needs R for the comparison):
 
     .venv/bin/python scripts/readme_graphics.py
+
+or name the figures to draw just those (`site-logo` needs no R):
+
+    .venv/bin/python scripts/readme_graphics.py site-logo
 """
 
 from __future__ import annotations
 
 import math
 import subprocess
+import sys
 import warnings
 from functools import cache
 from html import escape
@@ -32,6 +38,7 @@ from greenwood.viz._schoenfeld import _prepare_schoenfeld_data
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "assets" / "readme"
+SITE_OUT = ROOT / "python" / "assets" / "homepage"
 LOGO_PNG = ROOT / "python" / "assets" / "logo-light.png"
 
 SANS = "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
@@ -433,6 +440,59 @@ def hero(t: dict) -> str:
         'pak::pak("rich-iannone/greenwood/r") in R.'
     )
     return svg(t, W, H, title, css, defs, body)
+
+
+# ── The docs site's hero logo: the wordmark, with a survival curve stepping out beneath it ──────
+
+
+def site_logo(t: dict) -> str:
+    """The wordmark on a clear background (the page's own shows through), its outlines drawn in
+    and then filled, while the lung dataset's Kaplan-Meier curve steps down under the letters."""
+    green, wood, (bx0, by0, bx1, by1) = wordmark()
+    pad = 14
+    x0, y0, x1, y1 = bx0 - pad, by0 - pad, bx1 + pad, by1 + 100
+    W, H = x1 - x0, y1 - y0
+
+    defs = [
+        f'<linearGradient id="grain" gradientUnits="userSpaceOnUse" x1="{num(bx0)}" x2="{num(bx1)}" y1="0" y2="0">'
+        f'<stop offset="0.45" stop-color="{t["logo_green"]}"/><stop offset="0.6" stop-color="{t["logo_wood"]}"/></linearGradient>'
+    ]
+    body = ['<g stroke-linejoin="round" stroke-linecap="round">']
+    for i, (word, key) in enumerate(((green, "logo_green"), (wood, "logo_wood"))):
+        body.append(
+            f'<path class="fade" d="{"".join(d for d, _ in word)}" fill="{t[key]}" fill-rule="evenodd" '
+            f'style="--t:{1.3 + 0.25 * i:.2f}s"/>'
+        )
+    order = [(d, n, "logo_green") for d, n in green] + [(d, n, "logo_wood") for d, n in wood]
+    for i, (d, length, key) in enumerate(order):
+        body.append(
+            f'<path class="draw" pathLength="1" d="{d}" fill="none" stroke="{t[key]}" stroke-width="3" '
+            f'style="--t:{0.1 + i * 0.06:.2f}s;--d:{0.45 + length / 2600:.2f}s"/>'
+        )
+    body.append("</g>")
+
+    # The curve: all of the lung dataset's patients, from the G's left edge to the d's right one
+    lung = gw.load_dataset("lung")
+    s = km_strata(gw.KaplanMeier().fit("Surv(time, status) ~ 1", data=lung))["all"]
+    span = float(s["time"].max())
+    sx = Scale(0, span, bx0 + 4, bx1 - 4)
+    sy = Scale(0, 1, by1 + 92, by1 + 24)
+    xs, ys = stepped(sx(s["time"]), sy(s["surv"]), end=float(sx(span)))
+    xb, lo, hi = stepped(sx(s["time"]), sy(s["low"]), sy(s["high"]), end=float(sx(span)))
+    body += [
+        f'<path class="fade" d="{area(xb, lo, hi)}" fill="url(#grain)" fill-opacity="0.14" style="--t:2.6s"/>',
+        f'<path class="draw" pathLength="1" d="{line(xs, ys)}" fill="none" stroke="url(#grain)" stroke-width="4" '
+        f'stroke-linejoin="round" style="--t:1.0s;--d:2.2s"/>',
+        f'<path class="fade" d="{ticks(sx(s["cens_time"]), sy(s["cens_surv"]), 5)}" stroke="url(#grain)" '
+        f'stroke-width="2.4" stroke-opacity="0.7" style="--t:2.9s"/>',
+    ]
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{num(x0)} {num(y0)} {num(W)} {num(H)}" '
+        f'role="img" aria-label="Greenwood">\n<title>Greenwood</title>\n'
+        f"<style>{BASE_CSS}{STILL_CSS}</style>\n<defs>{''.join(defs)}</defs>\n"
+        + "\n".join(body)
+        + "\n</svg>\n"
+    )
 
 
 # ── Survival curves, and what they say ───────────────────────────────────────────────────────
@@ -1486,21 +1546,26 @@ def evaluate(t: dict) -> str:
     return svg(t, W, H, title, css, [], body)
 
 
-def main() -> None:
+def main(names: list[str]) -> None:
     quiet()
-    OUT.mkdir(parents=True, exist_ok=True)
-    for name, draw in (
-        ("hero", hero),
-        ("curves", curves),
-        ("twins", twins),
-        ("gallery", gallery),
-        ("evaluate", evaluate),
-    ):
+    figures = {
+        "hero": hero,
+        "curves": curves,
+        "twins": twins,
+        "gallery": gallery,
+        "evaluate": evaluate,
+        "site-logo": site_logo,
+    }
+    for name in names or figures:
         for theme, t in THEMES.items():
-            path = OUT / f"{name}.{theme}.svg"
-            path.write_text(draw(t), encoding="utf-8")
+            if name == "site-logo":
+                path = SITE_OUT / ("logo-hero.svg" if theme == "light" else "logo-hero-dark.svg")
+            else:
+                path = OUT / f"{name}.{theme}.svg"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(figures[name](t), encoding="utf-8")
             print(f"wrote {path.relative_to(ROOT)} ({path.stat().st_size / 1024:.1f} KB)")
 
 
 if __name__ == "__main__":
-    main()
+    main(sys.argv[1:])
