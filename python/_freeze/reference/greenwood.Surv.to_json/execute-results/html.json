@@ -1,0 +1,12 @@
+{
+  "hash": "5dada3e99f538ad8c8cd38d6f98f2e26",
+  "result": {
+    "engine": "jupyter",
+    "markdown": "---\ntitle: >-\n  [Surv.to_json()]{.doc-object-name .doc-function .doc-label .doc-label-method}\nbody-classes: doc-api-page doc-py-api-page\nshift-heading-level-by: 0\nbread-crumbs: false\ntoc-depth: 3\ndescription-meta: Serialize the response to a JSON string.\npage-navigation: false\nhtml-table-processing: none\n---\n\n::: {#greenwood.Surv.to_json}\n\n:::\n\n::: {.doc-subject}\n\nSerialize the response to a JSON string.\n:::\n\n::: {.doc-usage-source}\nUsage\n\n[Source](https://github.com/rich-iannone/greenwood/blob/main/python/greenwood/_surv.py#L1249-L1275){target=\"_blank\" rel=\"noopener\"}\n:::\n\n::: {.doc-signature .doc-function}\n```pythonsignature\nSurv.to_json(\n    *,\n    indent=2,\n)\n```\n:::\n\n::: {.doc-text}\n\nThe string is the JSON encoding of `~~greenwood.Surv.to_dict()`: the layout version, the\ntype, the state names, and R's columns, with missing values as `null`. Turn it back into a\nresponse with `~~greenwood.Surv.from_json()`.\n:::\n\n## Parameters {.doc-parameters}\n\n::: {.doc-definition-items}\n<code>[indent]{.doc-parameter-name}[:]{.doc-parameter-annotation-sep} [[int](`int`){.gd-type-link} | None]{.doc-parameter-annotation} [=]{.doc-parameter-default-sep .op} [[2]{.dv}]{.doc-parameter-default}</code>\n\n:   Indentation passed to `json.dumps()`. The default `2` is readable, and `None` gives a\n    compact single-line string.\n:::\n\n## Returns {.doc-returns}\n\n::: {.doc-definition-items}\n<code> [[str](`str`){.gd-type-link}]{.doc-parameter-annotation}</code>\n\n:   The JSON text.\n:::\n\n## Examples {.doc-examples}\n\n::: {#d669d9ea .cell execution_count=1}\n``` {.python .cell-code}\nimport greenwood as gw\n\nprint(gw.Surv(time=[5, 6], event=[1, 0]).to_json(indent=None))\n```\n\n::: {.cell-output .cell-output-stdout}\n```\n{\"version\": 2, \"type\": \"right\", \"states\": null, \"columns\": {\"time\": [5.0, 6.0], \"status\": [1.0, 0.0]}}\n```\n:::\n:::\n\n\n",
+    "supporting": [
+      "greenwood.Surv.to_json_files"
+    ],
+    "filters": [],
+    "includes": {}
+  }
+}

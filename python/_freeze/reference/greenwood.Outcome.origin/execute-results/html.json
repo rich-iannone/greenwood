@@ -1,0 +1,12 @@
+{
+  "hash": "e7fcf24ecb1955dfb9e2c0e526c7e6d6",
+  "result": {
+    "engine": "jupyter",
+    "markdown": "---\ntitle: >-\n  [Outcome.origin]{.doc-object-name .doc-attribute .doc-label\n  .doc-label-property}\nbody-classes: doc-api-page doc-py-api-page\nshift-heading-level-by: 0\nbread-crumbs: false\ntoc-depth: 3\ndescription-meta: >-\n  The origin= passed to Surv(): a time subtracted from every time when bound.\npage-navigation: false\nhtml-table-processing: none\n---\n\n::: {#greenwood.Outcome.origin}\n\n:::\n\n::: {.doc-subject}\n\nThe `origin=` passed to `Surv()`: a time subtracted from every time when bound.\n:::\n\n::: {.doc-signature .doc-attribute}\n<code>[Outcome.origin]{.doc-parameter-name}[:]{.doc-parameter-annotation-sep} [[float](`float`){.gd-type-link}]{.doc-parameter-annotation}</code>\n:::\n\n::: {.doc-text}\n\n`0` (the default) leaves the times unchanged. A non-zero origin shifts every time column,\nas R's `Surv(origin=)` does. Always `0` for `event_time` and `first_event` outcomes.\n:::\n\n## Examples {.doc-examples}\n\n::: {#300bf691 .cell execution_count=1}\n``` {.python .cell-code}\nimport greenwood as gw\n\ngw.Outcome.from_formula(formula=\"Surv(age_at_exit, died, origin=40)\").origin\n```\n\n::: {.cell-output .cell-output-display execution_count=1}\n```\n40.0\n```\n:::\n:::\n\n\n",
+    "supporting": [
+      "greenwood.Outcome.origin_files"
+    ],
+    "filters": [],
+    "includes": {}
+  }
+}

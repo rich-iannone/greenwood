@@ -1,0 +1,12 @@
+{
+  "hash": "0a839fe657854d98144003c74fff3434",
+  "result": {
+    "engine": "jupyter",
+    "markdown": "---\ntitle: >-\n  [CoxNet.effective_df()]{.doc-object-name .doc-function .doc-label\n  .doc-label-method}\nbody-classes: doc-api-page doc-py-api-page\nshift-heading-level-by: 0\nbread-crumbs: false\ntoc-depth: 3\ndescription-meta: Effective degrees of freedom of the penalized fit.\npage-navigation: false\nhtml-table-processing: none\n---\n\n::: {#greenwood.CoxNet.effective_df}\n\n:::\n\n::: {.doc-subject}\n\nEffective degrees of freedom of the penalized fit.\n:::\n\n::: {.doc-usage-source}\nUsage\n\n[Source](https://github.com/rich-iannone/greenwood/blob/main/python/greenwood/_penalized.py#L553-L596){target=\"_blank\" rel=\"noopener\"}\n:::\n\n::: {.doc-signature .doc-function}\n```pythonsignature\nCoxNet.effective_df()\n```\n:::\n\n::: {.doc-text}\n\nFor ridge and elastic-net penalties, the effective degrees of freedom is the trace of the\nhat-like matrix $H_u (H_u + n P)^{-1}$, where $H_u$ is the unpenalized observed information\nand $P$ is the $L_2$ penalty matrix. For pure lasso ($L_2$ weight is zero), the effective\ndegrees of freedom equals the number of non-zero coefficients.\n:::\n\n## Returns {.doc-returns}\n\n::: {.doc-definition-items}\n<code> [[float](`float`){.gd-type-link}]{.doc-parameter-annotation}</code>\n\n:   Effective number of parameters consumed by the fit.\n:::\n\n## Examples {.doc-examples}\n\nFit a ridge-penalized Cox model and check how many effective parameters it uses.\nRidge shrinks coefficients but never sets them to exactly zero, so the effective\ndegrees of freedom is typically between 0 and the number of covariates:\n\n::: {#0812b8c9 .cell execution_count=1}\n``` {.python .cell-code}\nimport greenwood as gw\n\nlung = gw.load_dataset(\"lung\", backend=\"polars\")\nridge = gw.CoxNet(penalizer=0.1, l1_ratio=0.0).fit(\n    \"Surv(time, status) ~ age + sex + ph.ecog + ph.karno\", data=lung\n)\nridge.effective_df()\n```\n\n::: {.cell-output .cell-output-display execution_count=1}\n```\n3.2940376493654138\n```\n:::\n:::\n\n\n",
+    "supporting": [
+      "greenwood.CoxNet.effective_df_files"
+    ],
+    "filters": [],
+    "includes": {}
+  }
+}

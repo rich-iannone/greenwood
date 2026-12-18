@@ -1,0 +1,12 @@
+{
+  "hash": "cfe6cb9e70dcae46764f0a79db1618e6",
+  "result": {
+    "engine": "jupyter",
+    "markdown": "---\ntitle: >-\n  [Surv.n_censored]{.doc-object-name .doc-attribute .doc-label\n  .doc-label-property}\nbody-classes: doc-api-page doc-py-api-page\nshift-heading-level-by: 0\nbread-crumbs: false\ntoc-depth: 3\ndescription-meta: The number of censored rows (status 0).\npage-navigation: false\nhtml-table-processing: none\n---\n\n::: {#greenwood.Surv.n_censored}\n\n:::\n\n::: {.doc-subject}\n\nThe number of censored rows (status `0`).\n:::\n\n::: {.doc-signature .doc-attribute}\n<code>[Surv.n_censored]{.doc-parameter-name}[:]{.doc-parameter-annotation-sep} [[int](`int`){.gd-type-link}]{.doc-parameter-annotation}</code>\n:::\n\n::: {.doc-text}\n\nFor right, counting, and multi-state data these are the rows that were event-free when\nlast seen. For left data, status `0` means left-censored, and for interval data it means\nright-censored. Rows with a missing status are not counted, so `n_events + n_censored`\nis less than `n` when some statuses are missing.\n:::\n\n## Examples {.doc-examples}\n\n::: {#37256d7b .cell execution_count=1}\n``` {.python .cell-code}\nimport greenwood as gw\n\ny = gw.Surv(time=[5, 6, 4, 9], event=[1, 0, 1, 0])\ny.n_censored, y.n_events + y.n_censored == y.n\n```\n\n::: {.cell-output .cell-output-display execution_count=1}\n```\n(2, True)\n```\n:::\n:::\n\n\n",
+    "supporting": [
+      "greenwood.Surv.n_censored_files"
+    ],
+    "filters": [],
+    "includes": {}
+  }
+}

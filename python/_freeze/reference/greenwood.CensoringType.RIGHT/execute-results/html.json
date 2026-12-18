@@ -1,0 +1,12 @@
+{
+  "hash": "768b5a55e360d78c765667368e9d2e31",
+  "result": {
+    "engine": "jupyter",
+    "markdown": "---\ntitle: >-\n  [CensoringType.RIGHT]{.doc-object-name .doc-attribute .doc-label\n  .doc-label-constant}\nbody-classes: doc-api-page doc-py-api-page\nshift-heading-level-by: 0\nbread-crumbs: false\ntoc-depth: 3\ndescription-meta: >-\n  Right-censored data: the event, if any, happens after the recorded time.\npage-navigation: false\nhtml-table-processing: none\n---\n\n::: {#greenwood.CensoringType.RIGHT}\n\n:::\n\n::: {.doc-subject}\n\nRight-censored data: the event, if any, happens after the recorded time.\n:::\n\n::: {.doc-signature .doc-attribute}\n<code>[CensoringType.RIGHT]{.doc-parameter-name}[=]{.doc-parameter-default-sep .op}[[&quot;right&quot;]{.st}]{.doc-parameter-default}</code>\n:::\n\n::: {.doc-text}\n\nThe most common type. Each row has a follow-up time and a status: `1` if the event was seen\nat that time, `0` if the subject was event-free when last seen. `Surv()` infers it from a time\nand a status, `Surv(time=t, event=d)`, and `as_surv()` gives it for an event-time vector with\nonly `\"e\"` and `\"r\"` codes. The response's columns are `time` and `status`, as in R.\n:::\n\n## Examples {.doc-examples}\n\n::: {#83955369 .cell execution_count=1}\n``` {.python .cell-code}\nimport greenwood as gw\n\ngw.Surv(time=[5, 6, 4], event=[1, 0, 1]).type\n```\n\n::: {.cell-output .cell-output-display execution_count=1}\n```\n<CensoringType.RIGHT: 'right'>\n```\n:::\n:::\n\n\n",
+    "supporting": [
+      "greenwood.CensoringType.RIGHT_files"
+    ],
+    "filters": [],
+    "includes": {}
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "hash": "1c23b36d9171235a82cb06088af3b8e4",
+  "result": {
+    "engine": "jupyter",
+    "markdown": "---\ntitle: >-\n  [Outcome.kind]{.doc-object-name .doc-attribute .doc-label .doc-label-property}\nbody-classes: doc-api-page doc-py-api-page\nshift-heading-level-by: 0\nbread-crumbs: false\ntoc-depth: 3\ndescription-meta: >-\n  Which function builds the response: \"surv\", \"event\\_time\", or \"first\\_event\".\npage-navigation: false\nhtml-table-processing: none\n---\n\n::: {#greenwood.Outcome.kind}\n\n:::\n\n::: {.doc-subject}\n\nWhich function builds the response: `\"surv\"`, `\"event_time\"`, or `\"first_event\"`.\n:::\n\n::: {.doc-signature .doc-attribute}\n<code>[Outcome.kind]{.doc-parameter-name}[:]{.doc-parameter-annotation-sep} [[str](`str`){.gd-type-link}]{.doc-parameter-annotation}</code>\n:::\n\n::: {.doc-text}\n\nAn `Outcome` from `Outcome.surv()` (or a `Surv(...)` formula) is bound with `Surv()`. One\nfrom `Outcome.event_time()` (or an `event_time(...)` formula) is bound with `event_time()`\nand then converted with `as_surv()`. One from `Outcome.first_event()` is bound with\n`first_event()`. Every kind produces a `Surv` when bound.\n:::\n\n## Examples {.doc-examples}\n\n::: {#5484757d .cell execution_count=1}\n``` {.python .cell-code}\nimport greenwood as gw\n\ngw.Outcome.from_formula(formula=\"event_time(time, code)\").kind\n```\n\n::: {.cell-output .cell-output-display execution_count=1}\n```\n'event_time'\n```\n:::\n:::\n\n\n",
+    "supporting": [
+      "greenwood.Outcome.kind_files"
+    ],
+    "filters": [],
+    "includes": {}
+  }
+}

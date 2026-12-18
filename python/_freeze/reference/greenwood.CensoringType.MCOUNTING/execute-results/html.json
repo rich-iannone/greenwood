@@ -1,0 +1,12 @@
+{
+  "hash": "cfa98c31448b262be5ce490f11a1c60e",
+  "result": {
+    "engine": "jupyter",
+    "markdown": "---\ntitle: >-\n  [CensoringType.MCOUNTING]{.doc-object-name .doc-attribute .doc-label\n  .doc-label-constant}\nbody-classes: doc-api-page doc-py-api-page\nshift-heading-level-by: 0\nbread-crumbs: false\ntoc-depth: 3\ndescription-meta: >-\n  Multi-state counting-process data: competing events with late entry.\npage-navigation: false\nhtml-table-processing: none\n---\n\n::: {#greenwood.CensoringType.MCOUNTING}\n\n:::\n\n::: {.doc-subject}\n\nMulti-state counting-process data: competing events with late entry.\n:::\n\n::: {.doc-signature .doc-attribute}\n<code>[CensoringType.MCOUNTING]{.doc-parameter-name}[=]{.doc-parameter-default-sep .op}[[&quot;mcounting&quot;]{.st}]{.doc-parameter-default}</code>\n:::\n\n::: {.doc-text}\n\nThe counting-process form of `MRIGHT`: each row is an interval `(start, stop]` at risk, and\nthe status is `0` for censored or `k` for the `k`-th state name in `states`. `Surv()` gives\nthis type for a start time, a stop time, and a categorical status, and `first_event()` gives\nit when `start=` is supplied. The response's columns are `start`, `stop`, and `status`, as in\nR.\n:::\n\n## Examples {.doc-examples}\n\n::: {#ac48e3ba .cell execution_count=1}\n``` {.python .cell-code}\nimport pandas as pd\nimport greenwood as gw\n\ncause = pd.Categorical([\"pcm\", \"censor\"], categories=[\"censor\", \"pcm\", \"death\"])\ngw.Surv(time=[0, 2], time2=[5, 6], event=cause).type\n```\n\n::: {.cell-output .cell-output-display execution_count=1}\n```\n<CensoringType.MCOUNTING: 'mcounting'>\n```\n:::\n:::\n\n\n",
+    "supporting": [
+      "greenwood.CensoringType.MCOUNTING_files"
+    ],
+    "filters": [],
+    "includes": {}
+  }
+}

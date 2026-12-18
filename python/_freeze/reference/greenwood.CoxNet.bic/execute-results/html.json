@@ -1,0 +1,12 @@
+{
+  "hash": "581139b33ca18a146d297e2aa27ffd20",
+  "result": {
+    "engine": "jupyter",
+    "markdown": "---\ntitle: >-\n  [CoxNet.bic()]{.doc-object-name .doc-function .doc-label .doc-label-method}\nbody-classes: doc-api-page doc-py-api-page\nshift-heading-level-by: 0\nbread-crumbs: false\ntoc-depth: 3\ndescription-meta: Bayesian information criterion for the penalized Cox model.\npage-navigation: false\nhtml-table-processing: none\n---\n\n::: {#greenwood.CoxNet.bic}\n\n:::\n\n::: {.doc-subject}\n\nBayesian information criterion for the penalized Cox model.\n:::\n\n::: {.doc-usage-source}\nUsage\n\n[Source](https://github.com/rich-iannone/greenwood/blob/main/python/greenwood/_penalized.py#L627-L651){target=\"_blank\" rel=\"noopener\"}\n:::\n\n::: {.doc-signature .doc-function}\n```pythonsignature\nCoxNet.bic()\n```\n:::\n\n::: {.doc-text}\n\nComputed as $-2\\ell(\\hat\\beta) + \\log(d) \\cdot \\text{edf}$, where $d$ is the number of\nevents. Using $\\log(d)$ rather than $\\log(n)$ is standard for Cox models, matching R's\n`BIC()` applied to `coxph` objects.\n:::\n\n## Returns {.doc-returns}\n\n::: {.doc-definition-items}\n<code> [[float](`float`){.gd-type-link}]{.doc-parameter-annotation}</code>\n\n:   BIC value.\n:::\n\n## Examples {.doc-examples}\n\n::: {#554fd8fb .cell execution_count=1}\n``` {.python .cell-code}\nimport greenwood as gw\n\nlung = gw.load_dataset(\"lung\", backend=\"polars\")\nridge = gw.CoxNet(penalizer=0.1, l1_ratio=0.0).fit(\n    \"Surv(time, status) ~ age + sex + ph.ecog + ph.karno\", data=lung\n)\nridge.bic()\n```\n\n::: {.cell-output .cell-output-display execution_count=1}\n```\nnp.float64(1465.5024841392465)\n```\n:::\n:::\n\n\n",
+    "supporting": [
+      "greenwood.CoxNet.bic_files"
+    ],
+    "filters": [],
+    "includes": {}
+  }
+}

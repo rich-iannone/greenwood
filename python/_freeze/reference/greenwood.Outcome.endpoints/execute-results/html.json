@@ -1,0 +1,12 @@
+{
+  "hash": "8d7a6a646fb5648191fa8a797c3738e8",
+  "result": {
+    "engine": "jupyter",
+    "markdown": "---\ntitle: >-\n  [Outcome.endpoints]{.doc-object-name .doc-attribute .doc-label\n  .doc-label-property}\nbody-classes: doc-api-page doc-py-api-page\nshift-heading-level-by: 0\nbread-crumbs: false\ntoc-depth: 3\ndescription-meta: >-\n  For a first\\_event outcome, each endpoint's time and event expressions.\npage-navigation: false\nhtml-table-processing: none\n---\n\n::: {#greenwood.Outcome.endpoints}\n\n:::\n\n::: {.doc-subject}\n\nFor a `first_event` outcome, each endpoint's time and event expressions.\n:::\n\n::: {.doc-signature .doc-attribute}\n<code>[Outcome.endpoints]{.doc-parameter-name}[:]{.doc-parameter-annotation-sep} [[dict](`dict`){.gd-type-link}[[str](`str`){.gd-type-link}, [tuple](`tuple`){.gd-type-link}[[str](`str`){.gd-type-link}, [str](`str`){.gd-type-link}]] | None]{.doc-parameter-annotation}</code>\n:::\n\n::: {.doc-text}\n\nThe endpoints are in priority order, which decides ties: when two endpoints happen at the\nsame time, the first one listed wins. Each value is a `(time, event)` pair of expression\ntexts, as passed to `Outcome.first_event()`. `None` for other kinds of outcome.\n:::\n\n## Examples {.doc-examples}\n\n::: {#31895d49 .cell execution_count=1}\n``` {.python .cell-code}\nimport greenwood as gw\n\ncr = gw.Outcome.first_event(\n    endpoints={\"pcm\": (\"ptime\", \"pstat\"), \"death\": (\"futime\", \"death == 1\")}\n)\ncr.endpoints\n```\n\n::: {.cell-output .cell-output-display execution_count=1}\n```\n{'pcm': ('ptime', 'pstat'), 'death': ('futime', 'death == 1')}\n```\n:::\n:::\n\n\n",
+    "supporting": [
+      "greenwood.Outcome.endpoints_files"
+    ],
+    "filters": [],
+    "includes": {}
+  }
+}

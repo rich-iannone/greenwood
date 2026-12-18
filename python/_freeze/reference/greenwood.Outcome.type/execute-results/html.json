@@ -1,0 +1,12 @@
+{
+  "hash": "228f7ea713b47c0121fc4a452c04c9d7",
+  "result": {
+    "engine": "jupyter",
+    "markdown": "---\ntitle: >-\n  [Outcome.type]{.doc-object-name .doc-attribute .doc-label .doc-label-property}\nbody-classes: doc-api-page doc-py-api-page\nshift-heading-level-by: 0\nbread-crumbs: false\ntoc-depth: 3\ndescription-meta: >-\n  The type= passed to Surv(), or None to let it be inferred when the data is\n  bound.\npage-navigation: false\nhtml-table-processing: none\n---\n\n::: {#greenwood.Outcome.type}\n\n:::\n\n::: {.doc-subject}\n\nThe `type=` passed to `Surv()`, or `None` to let it be inferred when the data is bound.\n:::\n\n::: {.doc-signature .doc-attribute}\n<code>[Outcome.type]{.doc-parameter-name}[:]{.doc-parameter-annotation-sep} [[str](`str`){.gd-type-link} | None]{.doc-parameter-annotation}</code>\n:::\n\n::: {.doc-text}\n\nOne of R's types: `\"right\"`, `\"left\"`, `\"interval\"`, `\"counting\"`, `\"interval2\"`, or\n`\"mstate\"`. `None`, the usual case, means `Surv()` infers right-censored or\ncounting-process data from the arguments, or multi-state data from a `factor()` status.\nThe type of the bound response is reported by `Surv.type`. Always `None` for\n`event_time` and `first_event` outcomes.\n:::\n\n## Examples {.doc-examples}\n\n::: {#e3fe6284 .cell execution_count=1}\n``` {.python .cell-code}\nimport greenwood as gw\n\ngw.Outcome.surv(time=\"lower\", time2=\"upper\", type=\"interval2\").type\n```\n\n::: {.cell-output .cell-output-display execution_count=1}\n```\n'interval2'\n```\n:::\n:::\n\n\n",
+    "supporting": [
+      "greenwood.Outcome.type_files"
+    ],
+    "filters": [],
+    "includes": {}
+  }
+}

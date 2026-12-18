@@ -1,0 +1,12 @@
+{
+  "hash": "d01b6eecb8a692bc43672453c0b517e1",
+  "result": {
+    "engine": "jupyter",
+    "markdown": "---\ntitle: >-\n  [Surv.stop]{.doc-object-name .doc-attribute .doc-label .doc-label-property}\nbody-classes: doc-api-page doc-py-api-page\nshift-heading-level-by: 0\nbread-crumbs: false\ntoc-depth: 3\ndescription-meta: The main time column, one value per row.\npage-navigation: false\nhtml-table-processing: none\n---\n\n::: {#greenwood.Surv.stop}\n\n:::\n\n::: {.doc-subject}\n\nThe main time column, one value per row.\n:::\n\n::: {.doc-signature .doc-attribute}\n<code>[Surv.stop]{.doc-parameter-name}[:]{.doc-parameter-annotation-sep} [[FloatArray](`greenwood._surv.FloatArray`){.gd-type-link}]{.doc-parameter-annotation}</code>\n:::\n\n::: {.doc-text}\n\nWhat it holds depends on the type, following R's `Surv` matrix:\n\n- Right, left, and multi-state data: the follow-up time (R's time column).\n- Counting-process data: the time each interval ends (R's stop column).\n- Interval data: the upper bound (R's time2 column). As in R, rows that are not\n  interval-censored (status other than `3`) hold the placeholder `1`, and their time is in\n  `lower`.\n\nAny origin offset given to `Surv(origin=...)` has already been subtracted. Missing times\nare `nan`.\n:::\n\n## Examples {.doc-examples}\n\n::: {#9bd883c8 .cell execution_count=1}\n``` {.python .cell-code}\nimport greenwood as gw\n\ngw.Surv(time=[5, 6, 4, 9], event=[1, 0, 1, 0]).stop\n```\n\n::: {.cell-output .cell-output-display execution_count=1}\n```\narray([5., 6., 4., 9.])\n```\n:::\n:::\n\n\n",
+    "supporting": [
+      "greenwood.Surv.stop_files"
+    ],
+    "filters": [],
+    "includes": {}
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "hash": "0a04e532fb07fb29c974bca236014f06",
+  "result": {
+    "engine": "jupyter",
+    "markdown": "---\ntitle: >-\n  [Outcome.arguments]{.doc-object-name .doc-attribute .doc-label\n  .doc-label-property}\nbody-classes: doc-api-page doc-py-api-page\nshift-heading-level-by: 0\nbread-crumbs: false\ntoc-depth: 3\ndescription-meta: >-\n  The arguments of the response, by name, written as they would be in a formula.\npage-navigation: false\nhtml-table-processing: none\n---\n\n::: {#greenwood.Outcome.arguments}\n\n:::\n\n::: {.doc-subject}\n\nThe arguments of the response, by name, written as they would be in a formula.\n:::\n\n::: {.doc-signature .doc-attribute}\n<code>[Outcome.arguments]{.doc-parameter-name}[:]{.doc-parameter-annotation-sep} [[dict](`dict`){.gd-type-link}[[str](`str`){.gd-type-link}, [str](`str`){.gd-type-link}]]{.doc-parameter-annotation}</code>\n:::\n\n::: {.doc-text}\n\nFor a `surv` outcome the names are those of `Surv()` that were given (`time=`, `time2=`,\n`event=`), and for an `event_time` outcome those of `event_time()` (`time=`, `status=`,\n`time_max=`). Each value is a column name or an expression such as `\"status == 2\"`. As in\nR, `Surv(time, x)` without `event=` reads `x` as the status, so it is listed as `event=`.\nFor a `first_event` outcome the endpoints are in `endpoints`, and this holds only\n`censor_at=` and `start=` when they were given. The type and origin have their own\nproperties, `Outcome.type` and `Outcome.origin`.\n:::\n\n## Examples {.doc-examples}\n\n::: {#84a9b4da .cell execution_count=1}\n``` {.python .cell-code}\nimport greenwood as gw\n\ngw.Outcome.from_formula(formula=\"Surv(tstart, tstop, status == 2)\").arguments\n```\n\n::: {.cell-output .cell-output-display execution_count=1}\n```\n{'time': 'tstart', 'time2': 'tstop', 'event': 'status == 2'}\n```\n:::\n:::\n\n\n",
+    "supporting": [
+      "greenwood.Outcome.arguments_files"
+    ],
+    "filters": [],
+    "includes": {}
+  }
+}

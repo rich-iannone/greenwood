@@ -1,0 +1,12 @@
+{
+  "hash": "99c92ba06eb9aae66d372d0e8bf77e1e",
+  "result": {
+    "engine": "jupyter",
+    "markdown": "---\ntitle: >-\n  [CensoringType.INTERVAL]{.doc-object-name .doc-attribute .doc-label\n  .doc-label-constant}\nbody-classes: doc-api-page doc-py-api-page\nshift-heading-level-by: 0\nbread-crumbs: false\ntoc-depth: 3\ndescription-meta: >-\n  Interval data: each row may be exact, right-, left-, or interval-censored.\npage-navigation: false\nhtml-table-processing: none\n---\n\n::: {#greenwood.CensoringType.INTERVAL}\n\n:::\n\n::: {.doc-subject}\n\nInterval data: each row may be exact, right-, left-, or interval-censored.\n:::\n\n::: {.doc-signature .doc-attribute}\n<code>[CensoringType.INTERVAL]{.doc-parameter-name}[=]{.doc-parameter-default-sep .op}[[&quot;interval&quot;]{.st}]{.doc-parameter-default}</code>\n:::\n\n::: {.doc-text}\n\nThe most general single-event type. The status uses R's interval codes: `0` right-censored,\n`1` exact, `2` left-censored, and `3` interval-censored. It comes from\n`Surv(time, time2, event, type=\"interval\")` with those codes, from\n`Surv(time=lower, time2=upper, type=\"interval2\")` with open bounds marking censoring, or\nfrom `as_surv()` for an event-time vector that mixes codes in any other way. The response's\ncolumns are `time1`, `time2`, and `status`, as in R, where `time2` is `1` for rows that are\nnot interval-censored. Fit it with `Turnbull`.\n:::\n\n## Examples {.doc-examples}\n\n::: {#36dd2354 .cell execution_count=1}\n``` {.python .cell-code}\nimport numpy as np\nimport greenwood as gw\n\n# The event happened in (1, 2], after 2, and in (3, 5]\ngw.Surv(time=[1, 2, 3], time2=[2, np.inf, 5], type=\"interval2\").type\n```\n\n::: {.cell-output .cell-output-display execution_count=1}\n```\n<CensoringType.INTERVAL: 'interval'>\n```\n:::\n:::\n\n\n",
+    "supporting": [
+      "greenwood.CensoringType.INTERVAL_files"
+    ],
+    "filters": [],
+    "includes": {}
+  }
+}

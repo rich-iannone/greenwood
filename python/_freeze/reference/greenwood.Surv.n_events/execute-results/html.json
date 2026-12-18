@@ -1,0 +1,12 @@
+{
+  "hash": "2ef74a5f0f9c523f56eaea4c803aaef1",
+  "result": {
+    "engine": "jupyter",
+    "markdown": "---\ntitle: >-\n  [Surv.n_events]{.doc-object-name .doc-attribute .doc-label\n  .doc-label-property}\nbody-classes: doc-api-page doc-py-api-page\nshift-heading-level-by: 0\nbread-crumbs: false\ntoc-depth: 3\ndescription-meta: The number of rows that ended in an event.\npage-navigation: false\nhtml-table-processing: none\n---\n\n::: {#greenwood.Surv.n_events}\n\n:::\n\n::: {.doc-subject}\n\nThe number of rows that ended in an event.\n:::\n\n::: {.doc-signature .doc-attribute}\n<code>[Surv.n_events]{.doc-parameter-name}[:]{.doc-parameter-annotation-sep} [[int](`int`){.gd-type-link}]{.doc-parameter-annotation}</code>\n:::\n\n::: {.doc-text}\n\nThis counts the `True` values of `event`: rows with status `1` or more, in any state for\nmulti-state data. Rows with a missing status are not counted.\n:::\n\n## Examples {.doc-examples}\n\n::: {#23f57926 .cell execution_count=1}\n``` {.python .cell-code}\nimport greenwood as gw\n\ngw.Surv(time=[5, 6, 4, 9], event=[1, 0, 1, 0]).n_events\n```\n\n::: {.cell-output .cell-output-display execution_count=1}\n```\n2\n```\n:::\n:::\n\n\n",
+    "supporting": [
+      "greenwood.Surv.n_events_files"
+    ],
+    "filters": [],
+    "includes": {}
+  }
+}

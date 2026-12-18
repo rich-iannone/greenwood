@@ -1,0 +1,12 @@
+{
+  "hash": "ab173df92fe88ce18e1dbd07b50d4a4d",
+  "result": {
+    "engine": "jupyter",
+    "markdown": "---\ntitle: >-\n  [Surv.start]{.doc-object-name .doc-attribute .doc-label .doc-label-property}\nbody-classes: doc-api-page doc-py-api-page\nshift-heading-level-by: 0\nbread-crumbs: false\ntoc-depth: 3\ndescription-meta: >-\n  The time each row starts being at risk, for counting-process data.\npage-navigation: false\nhtml-table-processing: none\n---\n\n::: {#greenwood.Surv.start}\n\n:::\n\n::: {.doc-subject}\n\nThe time each row starts being at risk, for counting-process data.\n:::\n\n::: {.doc-signature .doc-attribute}\n<code>[Surv.start]{.doc-parameter-name}[:]{.doc-parameter-annotation-sep} [[FloatArray](`greenwood._surv.FloatArray`){.gd-type-link} | None]{.doc-parameter-annotation}</code>\n:::\n\n::: {.doc-text}\n\nA counting-process response, `Surv(time=start, time2=stop, event=...)`, describes each row\nas an interval `(start, stop]`. This is how late entry (left truncation) and time-varying\ncovariates are expressed. A row whose start is not before its stop has its start set to\n`nan`, with a warning, as in R. For every other type there are no start times and this is\n`None`. Use `entry` for a value that is defined for every type.\n:::\n\n## Examples {.doc-examples}\n\n::: {#06c397a5 .cell execution_count=1}\n``` {.python .cell-code}\nimport greenwood as gw\n\n# Subject 2 joins the study at time 2\ngw.Surv(time=[0, 2, 1], time2=[5, 6, 4], event=[1, 0, 1]).start\n```\n\n::: {.cell-output .cell-output-display execution_count=1}\n```\narray([0., 2., 1.])\n```\n:::\n:::\n\n\n",
+    "supporting": [
+      "greenwood.Surv.start_files"
+    ],
+    "filters": [],
+    "includes": {}
+  }
+}

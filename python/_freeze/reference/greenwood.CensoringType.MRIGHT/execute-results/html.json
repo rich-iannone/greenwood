@@ -1,0 +1,12 @@
+{
+  "hash": "527b6b0fab02171b00187208086c6e4c",
+  "result": {
+    "engine": "jupyter",
+    "markdown": "---\ntitle: >-\n  [CensoringType.MRIGHT]{.doc-object-name .doc-attribute .doc-label\n  .doc-label-constant}\nbody-classes: doc-api-page doc-py-api-page\nshift-heading-level-by: 0\nbread-crumbs: false\ntoc-depth: 3\ndescription-meta: >-\n  Multi-state right-censored data: several kinds of event that compete.\npage-navigation: false\nhtml-table-processing: none\n---\n\n::: {#greenwood.CensoringType.MRIGHT}\n\n:::\n\n::: {.doc-subject}\n\nMulti-state right-censored data: several kinds of event that compete.\n:::\n\n::: {.doc-signature .doc-attribute}\n<code>[CensoringType.MRIGHT]{.doc-parameter-name}[=]{.doc-parameter-default-sep .op}[[&quot;mright&quot;]{.st}]{.doc-parameter-default}</code>\n:::\n\n::: {.doc-text}\n\nUsed for competing risks, where each subject can experience at most one of several events\n(for example progression or death). The status is `0` for censored, or `k` for the `k`-th\nstate name in the response's `states`. `Surv()` gives this type when the status is a\ncategorical whose first category means censored, and `first_event()` builds it from one\n`(time, event)` column pair per endpoint. In a formula, write the status with `factor()`. The\nresponse's columns are `time` and `status`, as in R.\n:::\n\n## Examples {.doc-examples}\n\n::: {#590583b4 .cell execution_count=1}\n``` {.python .cell-code}\nimport pandas as pd\nimport greenwood as gw\n\ncause = pd.Categorical([\"pcm\", \"censor\", \"death\"], categories=[\"censor\", \"pcm\", \"death\"])\ngw.Surv(time=[5, 6, 7], event=cause).type\n```\n\n::: {.cell-output .cell-output-display execution_count=1}\n```\n<CensoringType.MRIGHT: 'mright'>\n```\n:::\n:::\n\n\n",
+    "supporting": [
+      "greenwood.CensoringType.MRIGHT_files"
+    ],
+    "filters": [],
+    "includes": {}
+  }
+}

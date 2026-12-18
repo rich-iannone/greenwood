@@ -1,0 +1,12 @@
+{
+  "hash": "6ddd698fd1aa69b628ab747bda09d050",
+  "result": {
+    "engine": "jupyter",
+    "markdown": "---\ntitle: >-\n  [Surv.entry]{.doc-object-name .doc-attribute .doc-label .doc-label-property}\nbody-classes: doc-api-page doc-py-api-page\nshift-heading-level-by: 0\nbread-crumbs: false\ntoc-depth: 3\ndescription-meta: The time each row enters the risk set, defined for every type.\npage-navigation: false\nhtml-table-processing: none\n---\n\n::: {#greenwood.Surv.entry}\n\n:::\n\n::: {.doc-subject}\n\nThe time each row enters the risk set, defined for every type.\n:::\n\n::: {.doc-signature .doc-attribute}\n<code>[Surv.entry]{.doc-parameter-name}[:]{.doc-parameter-annotation-sep} [[FloatArray](`greenwood._surv.FloatArray`){.gd-type-link}]{.doc-parameter-annotation}</code>\n:::\n\n::: {.doc-text}\n\nFor counting-process data this is the start time of each interval, the same as `start`.\nFor every other type, subjects are at risk from the beginning, so every value is minus\ninfinity (`-inf`). Estimators use `entry` to build risk sets without having to check\nwhether the response has start times.\n:::\n\n## Examples {.doc-examples}\n\n::: {#739faa4f .cell execution_count=1}\n``` {.python .cell-code}\nimport greenwood as gw\n\ngw.Surv(time=[5, 6], event=[1, 0]).entry\n```\n\n::: {.cell-output .cell-output-display execution_count=1}\n```\narray([-inf, -inf])\n```\n:::\n:::\n\n\n::: {#9c33b5ab .cell execution_count=2}\n``` {.python .cell-code}\ngw.Surv(time=[0, 2], time2=[5, 6], event=[1, 0]).entry\n```\n\n::: {.cell-output .cell-output-display execution_count=2}\n```\narray([0., 2.])\n```\n:::\n:::\n\n\n",
+    "supporting": [
+      "greenwood.Surv.entry_files"
+    ],
+    "filters": [],
+    "includes": {}
+  }
+}

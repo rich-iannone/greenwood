@@ -1,0 +1,12 @@
+{
+  "hash": "b9fa07e14989bacef2f4c84a74a1fc31",
+  "result": {
+    "engine": "jupyter",
+    "markdown": "---\ntitle: >-\n  [Surv.is_multistate]{.doc-object-name .doc-attribute .doc-label\n  .doc-label-property}\nbody-classes: doc-api-page doc-py-api-page\nshift-heading-level-by: 0\nbread-crumbs: false\ntoc-depth: 3\ndescription-meta: Whether the response has more than one kind of event.\npage-navigation: false\nhtml-table-processing: none\n---\n\n::: {#greenwood.Surv.is_multistate}\n\n:::\n\n::: {.doc-subject}\n\nWhether the response has more than one kind of event.\n:::\n\n::: {.doc-signature .doc-attribute}\n<code>[Surv.is_multistate]{.doc-parameter-name}[:]{.doc-parameter-annotation-sep} [[bool](`bool`){.gd-type-link}]{.doc-parameter-annotation}</code>\n:::\n\n::: {.doc-text}\n\n`True` for multi-state and competing-risks responses (types `MRIGHT` and `MCOUNTING`),\nwhich come from a categorical `event=` or from `first_event()`. Their state names are in\n`states`. Estimators for a single event type, such as `KaplanMeier` and `CoxPH`, reject\nthese responses. Competing-risks estimators such as `AalenJohansen` require them.\n:::\n\n## Examples {.doc-examples}\n\n::: {#1e03459f .cell execution_count=1}\n``` {.python .cell-code}\nimport pandas as pd\nimport greenwood as gw\n\noutcome = pd.Categorical([\"pcm\", \"censor\"], categories=[\"censor\", \"pcm\", \"death\"])\ngw.Surv(time=[5, 6], event=outcome).is_multistate\n```\n\n::: {.cell-output .cell-output-display execution_count=1}\n```\nTrue\n```\n:::\n:::\n\n\n",
+    "supporting": [
+      "greenwood.Surv.is_multistate_files"
+    ],
+    "filters": [],
+    "includes": {}
+  }
+}

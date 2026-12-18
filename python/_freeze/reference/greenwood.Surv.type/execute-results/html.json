@@ -1,0 +1,12 @@
+{
+  "hash": "28790c04147267cc02eea54470914176",
+  "result": {
+    "engine": "jupyter",
+    "markdown": "---\ntitle: >-\n  [Surv.type]{.doc-object-name .doc-attribute .doc-label .doc-label-property}\nbody-classes: doc-api-page doc-py-api-page\nshift-heading-level-by: 0\nbread-crumbs: false\ntoc-depth: 3\ndescription-meta: The kind of response, using R's type names.\npage-navigation: false\nhtml-table-processing: none\n---\n\n::: {#greenwood.Surv.type}\n\n:::\n\n::: {.doc-subject}\n\nThe kind of response, using R's type names.\n:::\n\n::: {.doc-signature .doc-attribute}\n<code>[Surv.type]{.doc-parameter-name}[:]{.doc-parameter-annotation-sep} [[CensoringType](`greenwood._surv.CensoringType`){.gd-type-link}]{.doc-parameter-annotation}</code>\n:::\n\n::: {.doc-text}\n\nOne of `CensoringType.RIGHT`, `LEFT`, `INTERVAL`, `COUNTING`, `MRIGHT` (multi-state), or\n`MCOUNTING` (multi-state with start times). The type is chosen when the response is built:\ninferred from the arguments, as in R, or set with `type=`. A `type=\"interval2\"` response\nreports `INTERVAL`, because R converts it to interval coding. Because `CensoringType` is a\n`str` enum, the value also compares equal to R's type strings.\n:::\n\n## Examples {.doc-examples}\n\n::: {#0e1e8a72 .cell execution_count=1}\n``` {.python .cell-code}\nimport greenwood as gw\n\ny = gw.Surv(time=[0, 2, 1], time2=[5, 6, 4], event=[1, 0, 1])\ny.type, y.type == \"counting\"\n```\n\n::: {.cell-output .cell-output-display execution_count=1}\n```\n(<CensoringType.COUNTING: 'counting'>, True)\n```\n:::\n:::\n\n\n",
+    "supporting": [
+      "greenwood.Surv.type_files"
+    ],
+    "filters": [],
+    "includes": {}
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "hash": "88b1fe37b0a28daaedd99f355e7e527a",
+  "result": {
+    "engine": "jupyter",
+    "markdown": "---\ntitle: >-\n  [Surv.lower]{.doc-object-name .doc-attribute .doc-label .doc-label-property}\nbody-classes: doc-api-page doc-py-api-page\nshift-heading-level-by: 0\nbread-crumbs: false\ntoc-depth: 3\ndescription-meta: >-\n  The first time column of interval data (R's time1), otherwise None.\npage-navigation: false\nhtml-table-processing: none\n---\n\n::: {#greenwood.Surv.lower}\n\n:::\n\n::: {.doc-subject}\n\nThe first time column of interval data (R's `time1`), otherwise `None`.\n:::\n\n::: {.doc-signature .doc-attribute}\n<code>[Surv.lower]{.doc-parameter-name}[:]{.doc-parameter-annotation-sep} [[FloatArray](`greenwood._surv.FloatArray`){.gd-type-link} | None]{.doc-parameter-annotation}</code>\n:::\n\n::: {.doc-text}\n\nFor interval data this is the time that goes with each row's status: the censoring time\nfor right-censored rows, the event time for exact rows, the time by which the event had\nhappened for left-censored rows, and the lower bound for interval-censored rows (whose\nupper bound is in `stop`). For every other type it is `None`.\n:::\n\n## Examples {.doc-examples}\n\n::: {#4539c765 .cell execution_count=1}\n``` {.python .cell-code}\nimport numpy as np\nimport greenwood as gw\n\n# Rows: an interval (1, 2], right-censored at 2, an interval (3, 5]\ny = gw.Surv(time=[1, 2, 3], time2=[2, np.inf, 5], type=\"interval2\")\ny.lower, y.stop, y.status\n```\n\n::: {.cell-output .cell-output-display execution_count=1}\n```\n(array([1., 2., 3.]), array([2., 1., 5.]), array([3., 0., 3.]))\n```\n:::\n:::\n\n\n",
+    "supporting": [
+      "greenwood.Surv.lower_files"
+    ],
+    "filters": [],
+    "includes": {}
+  }
+}

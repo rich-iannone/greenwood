@@ -1,0 +1,12 @@
+{
+  "hash": "c4e1936c1b7ce227290dbd4d98ad1f46",
+  "result": {
+    "engine": "jupyter",
+    "markdown": "---\ntitle: >-\n  [Surv.n]{.doc-object-name .doc-attribute .doc-label .doc-label-property}\nbody-classes: doc-api-page doc-py-api-page\nshift-heading-level-by: 0\nbread-crumbs: false\ntoc-depth: 3\ndescription-meta: The number of rows, including any with missing values.\npage-navigation: false\nhtml-table-processing: none\n---\n\n::: {#greenwood.Surv.n}\n\n:::\n\n::: {.doc-subject}\n\nThe number of rows, including any with missing values.\n:::\n\n::: {.doc-signature .doc-attribute}\n<code>[Surv.n]{.doc-parameter-name}[:]{.doc-parameter-annotation-sep} [[int](`int`){.gd-type-link}]{.doc-parameter-annotation}</code>\n:::\n\n::: {.doc-text}\n\nEach row is one observation: one subject for most data, or one interval of a subject's\nfollow-up for counting-process data. Rows with missing values are counted here but dropped\nwhen a model is fitted, so a fit may use fewer rows. `len(y)` gives the same number.\n:::\n\n## Examples {.doc-examples}\n\n::: {#f11d2470 .cell execution_count=1}\n``` {.python .cell-code}\nimport greenwood as gw\n\ngw.Surv(time=[5, 6, 4, 9], event=[1, 0, 1, 0]).n\n```\n\n::: {.cell-output .cell-output-display execution_count=1}\n```\n4\n```\n:::\n:::\n\n\n",
+    "supporting": [
+      "greenwood.Surv.n_files"
+    ],
+    "filters": [],
+    "includes": {}
+  }
+}

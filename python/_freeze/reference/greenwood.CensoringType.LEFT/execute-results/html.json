@@ -1,0 +1,12 @@
+{
+  "hash": "831f060175726d30845f09b217cbaabf",
+  "result": {
+    "engine": "jupyter",
+    "markdown": "---\ntitle: >-\n  [CensoringType.LEFT]{.doc-object-name .doc-attribute .doc-label\n  .doc-label-constant}\nbody-classes: doc-api-page doc-py-api-page\nshift-heading-level-by: 0\nbread-crumbs: false\ntoc-depth: 3\ndescription-meta: >-\n  Left-censored data: the event may have happened before the recorded time.\npage-navigation: false\nhtml-table-processing: none\n---\n\n::: {#greenwood.CensoringType.LEFT}\n\n:::\n\n::: {.doc-subject}\n\nLeft-censored data: the event may have happened before the recorded time.\n:::\n\n::: {.doc-signature .doc-attribute}\n<code>[CensoringType.LEFT]{.doc-parameter-name}[=]{.doc-parameter-default-sep .op}[[&quot;left&quot;]{.st}]{.doc-parameter-default}</code>\n:::\n\n::: {.doc-text}\n\nEach row has a time and a status, using R's meaning: `1` is an event seen at that time, `0`\nmeans the event had already happened by then (left-censored). It must be asked for with\n`Surv(time=t, event=d, type=\"left\")`, and `as_surv()` gives it for an event-time vector with\nonly `\"e\"` and `\"l\"` codes. The response's columns are `time` and `status`, as in R.\n:::\n\n## Examples {.doc-examples}\n\n::: {#ff60b16e .cell execution_count=1}\n``` {.python .cell-code}\nimport greenwood as gw\n\ngw.Surv(time=[5, 6, 4], event=[1, 0, 1], type=\"left\").type\n```\n\n::: {.cell-output .cell-output-display execution_count=1}\n```\n<CensoringType.LEFT: 'left'>\n```\n:::\n:::\n\n\n",
+    "supporting": [
+      "greenwood.CensoringType.LEFT_files"
+    ],
+    "filters": [],
+    "includes": {}
+  }
+}

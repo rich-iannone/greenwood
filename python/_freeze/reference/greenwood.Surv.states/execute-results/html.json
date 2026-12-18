@@ -1,0 +1,12 @@
+{
+  "hash": "e7bec892b17850d6180ad98a3807e900",
+  "result": {
+    "engine": "jupyter",
+    "markdown": "---\ntitle: >-\n  [Surv.states]{.doc-object-name .doc-attribute .doc-label .doc-label-property}\nbody-classes: doc-api-page doc-py-api-page\nshift-heading-level-by: 0\nbread-crumbs: false\ntoc-depth: 3\ndescription-meta: >-\n  The names of the event states of a multi-state response, otherwise None.\npage-navigation: false\nhtml-table-processing: none\n---\n\n::: {#greenwood.Surv.states}\n\n:::\n\n::: {.doc-subject}\n\nThe names of the event states of a multi-state response, otherwise `None`.\n:::\n\n::: {.doc-signature .doc-attribute}\n<code>[Surv.states]{.doc-parameter-name}[:]{.doc-parameter-annotation-sep} [[tuple](`tuple`){.gd-type-link}[[str](`str`){.gd-type-link}, ...] | None]{.doc-parameter-annotation}</code>\n:::\n\n::: {.doc-text}\n\nA multi-state response comes from a categorical `event=` (or `first_event()`). Its first\ncategory means censored, and the remaining categories, in order, are the states. A row\nwith status `k` reached `states[k - 1]`. For single-event responses this is `None`.\n:::\n\n## Examples {.doc-examples}\n\n::: {#821295e2 .cell execution_count=1}\n``` {.python .cell-code}\nimport pandas as pd\nimport greenwood as gw\n\noutcome = pd.Categorical(\n    [\"death\", \"censor\", \"relapse\"], categories=[\"censor\", \"relapse\", \"death\"]\n)\ny = gw.Surv(time=[5, 6, 7], event=outcome)\ny.states, y.status\n```\n\n::: {.cell-output .cell-output-display execution_count=1}\n```\n(('relapse', 'death'), array([2., 0., 1.]))\n```\n:::\n:::\n\n\n",
+    "supporting": [
+      "greenwood.Surv.states_files"
+    ],
+    "filters": [],
+    "includes": {}
+  }
+}

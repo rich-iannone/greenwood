@@ -1,0 +1,12 @@
+{
+  "hash": "453240513bc9b4f7427108d99cc729bf",
+  "result": {
+    "engine": "jupyter",
+    "markdown": "---\ntitle: >-\n  [Parametric.mean()]{.doc-object-name .doc-function .doc-label\n  .doc-label-method}\nbody-classes: doc-api-page doc-py-api-page\nshift-heading-level-by: 0\nbread-crumbs: false\ntoc-depth: 3\ndescription-meta: Expected survival time \\$E\\[T\\]\\$.\npage-navigation: false\nhtml-table-processing: none\n---\n\n::: {#greenwood.Parametric.mean}\n\n:::\n\n::: {.doc-subject}\n\nExpected survival time $E[T]$.\n:::\n\n::: {.doc-usage-source}\nUsage\n\n[Source](https://github.com/rich-iannone/greenwood/blob/main/python/greenwood/_univariate.py#L536-L574){target=\"_blank\" rel=\"noopener\"}\n:::\n\n::: {.doc-signature .doc-function}\n```pythonsignature\nParametric.mean()\n```\n:::\n\n::: {.doc-text}\n\nReturns the mean (expected) survival time under the fitted distribution. This is the\narea under the survival curve from zero to infinity. For skewed survival distributions,\nthe mean can differ substantially from the median.\n:::\n\n## Returns {.doc-returns}\n\n::: {.doc-definition-items}\n<code> [[float](`float`){.gd-type-link}]{.doc-parameter-annotation}</code>\n\n:   The mean survival time under the fitted distribution. Returns `inf` for\n    log-logistic when $\\beta \\le 1$ (the mean is undefined in that regime).\n:::\n\n## Details {.doc-details}\n\nClosed-form expressions are used for each family:\n\n- Weibull / Exponential: $E[T] = e^\\mu\\,\\Gamma(1 + \\sigma)$\n- Log-normal: $E[T] = \\exp(\\mu + \\sigma^2/2)$\n- Log-logistic ($\\beta > 1$): $E[T] = \\alpha\\pi/\\beta\\,/\\,\\sin(\\pi/\\beta)$\n\n## Examples {.doc-examples}\n\nCompute the mean survival time under a fitted Weibull model:\n\n::: {#89eb93e8 .cell execution_count=1}\n``` {.python .cell-code}\nimport greenwood as gw\n\n# Load data and fit a Weibull distribution\nlung = gw.load_dataset(\"lung\", backend=\"polars\")\ndeath = gw.Outcome.surv(time=\"time\", event=\"status\")\nfit = gw.Parametric(dist=\"weibull\").fit(death, data=lung)\n\n# Compute the expected survival time\nfit.mean()\n```\n\n::: {.cell-output .cell-output-display execution_count=1}\n```\n384.85285283074927\n```\n:::\n:::\n\n\n",
+    "supporting": [
+      "greenwood.Parametric.mean_files"
+    ],
+    "filters": [],
+    "includes": {}
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "hash": "4168e779b38429828924be8b7d99c474",
+  "result": {
+    "engine": "jupyter",
+    "markdown": "---\ntitle: >-\n  [Surv.event]{.doc-object-name .doc-attribute .doc-label .doc-label-property}\nbody-classes: doc-api-page doc-py-api-page\nshift-heading-level-by: 0\nbread-crumbs: false\ntoc-depth: 3\ndescription-meta: Whether each row ended in an event, as a boolean array.\npage-navigation: false\nhtml-table-processing: none\n---\n\n::: {#greenwood.Surv.event}\n\n:::\n\n::: {.doc-subject}\n\nWhether each row ended in an event, as a boolean array.\n:::\n\n::: {.doc-signature .doc-attribute}\n<code>[Surv.event]{.doc-parameter-name}[:]{.doc-parameter-annotation-sep} [[npt.NDArray](`numpy.typing.NDArray`){.gd-type-link}[[np.bool_](`numpy.bool_`){.gd-type-link}]]{.doc-parameter-annotation}</code>\n:::\n\n::: {.doc-text}\n\nA row counts as an event when its status is `1` or more. For multi-state data that means\nany state, not a particular one. For interval data it means the event is known to have\nhappened (exactly, before a time, or within an interval), so only right-censored rows are\n`False`. Rows with a missing status are `False`.\n:::\n\n## Examples {.doc-examples}\n\n::: {#b0ab9c0d .cell execution_count=1}\n``` {.python .cell-code}\nimport greenwood as gw\n\ngw.Surv(time=[5, 6, 4, 9], event=[1, 0, 1, 0]).event\n```\n\n::: {.cell-output .cell-output-display execution_count=1}\n```\narray([ True, False,  True, False])\n```\n:::\n:::\n\n\n",
+    "supporting": [
+      "greenwood.Surv.event_files"
+    ],
+    "filters": [],
+    "includes": {}
+  }
+}

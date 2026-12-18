@@ -1,0 +1,12 @@
+{
+  "hash": "54fb9fe6730360ab9ec9b642767ef448",
+  "result": {
+    "engine": "jupyter",
+    "markdown": "---\ntitle: >-\n  [Surv.is_truncated]{.doc-object-name .doc-attribute .doc-label\n  .doc-label-property}\nbody-classes: doc-api-page doc-py-api-page\nshift-heading-level-by: 0\nbread-crumbs: false\ntoc-depth: 3\ndescription-meta: >-\n  Whether the response has start times (late entry or time-varying data).\npage-navigation: false\nhtml-table-processing: none\n---\n\n::: {#greenwood.Surv.is_truncated}\n\n:::\n\n::: {.doc-subject}\n\nWhether the response has start times (late entry or time-varying data).\n:::\n\n::: {.doc-signature .doc-attribute}\n<code>[Surv.is_truncated]{.doc-parameter-name}[:]{.doc-parameter-annotation-sep} [[bool](`bool`){.gd-type-link}]{.doc-parameter-annotation}</code>\n:::\n\n::: {.doc-text}\n\n`True` for counting-process responses, built as `Surv(time=start, time2=stop,\nevent=...)`, including multi-state ones. Estimators that can't handle delayed entry check\nthis and raise an error rather than silently ignoring the start times.\n:::\n\n## Examples {.doc-examples}\n\n::: {#21eb6a36 .cell execution_count=1}\n``` {.python .cell-code}\nimport greenwood as gw\n\ngw.Surv(time=[0, 2], time2=[5, 6], event=[1, 0]).is_truncated\n```\n\n::: {.cell-output .cell-output-display execution_count=1}\n```\nTrue\n```\n:::\n:::\n\n\n",
+    "supporting": [
+      "greenwood.Surv.is_truncated_files"
+    ],
+    "filters": [],
+    "includes": {}
+  }
+}

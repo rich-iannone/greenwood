@@ -1,0 +1,12 @@
+{
+  "hash": "2a5264112f7c7c750e5e6ba7ca5a25a6",
+  "result": {
+    "engine": "jupyter",
+    "markdown": "---\ntitle: >-\n  [Surv.status]{.doc-object-name .doc-attribute .doc-label .doc-label-property}\nbody-classes: doc-api-page doc-py-api-page\nshift-heading-level-by: 0\nbread-crumbs: false\ntoc-depth: 3\ndescription-meta: >-\n  The status column, one code per row, stored as floats as R stores it.\npage-navigation: false\nhtml-table-processing: none\n---\n\n::: {#greenwood.Surv.status}\n\n:::\n\n::: {.doc-subject}\n\nThe status column, one code per row, stored as floats as R stores it.\n:::\n\n::: {.doc-signature .doc-attribute}\n<code>[Surv.status]{.doc-parameter-name}[:]{.doc-parameter-annotation-sep} [[FloatArray](`greenwood._surv.FloatArray`){.gd-type-link}]{.doc-parameter-annotation}</code>\n:::\n\n::: {.doc-text}\n\nThe codes depend on the type:\n\n- Right and counting data: `1` for an event, `0` for censored. Logical status and R's\n  `1`/`2` coding are converted to these codes when the response is built.\n- Left data: `1` for an exact event, `0` for left-censored.\n- Interval data: `0` right-censored, `1` exact, `2` left-censored, `3` interval-censored.\n- Multi-state data: `0` for censored, `k` for the `k`-th entry of `states`.\n\nCodes that R doesn't accept become missing (`nan`) when the response is built, with a\nwarning, as do backwards intervals. Use `int(y.status[i])` when a code is used as an index.\n:::\n\n## Examples {.doc-examples}\n\nR's `1`/`2` coding (as in the `lung` data) becomes `0`/`1`:\n\n::: {#cdbb710e .cell execution_count=1}\n``` {.python .cell-code}\nimport greenwood as gw\n\ngw.Surv(time=[5, 6, 4], event=[2, 1, 2]).status\n```\n\n::: {.cell-output .cell-output-display execution_count=1}\n```\narray([1., 0., 1.])\n```\n:::\n:::\n\n\n",
+    "supporting": [
+      "greenwood.Surv.status_files"
+    ],
+    "filters": [],
+    "includes": {}
+  }
+}
