@@ -20,9 +20,16 @@ logo:
   light: assets/logo-light.png
   dark: assets/logo-dark.png
 
+# The homepage's logo draws itself in, over a Kaplan-Meier curve (scripts/readme_graphics.py
+# site-logo makes both files), and assets/homepage/ has the rest of the homepage's showcase
 hero:
   name: false
-  logo_height: 120px
+  logo:
+    light: assets/homepage/logo-hero.svg
+    dark: assets/homepage/logo-hero-dark.svg
+    alt: Greenwood logo
+  logo_height: 150px
+  tagline: "Survival analysis for Python and R, with one API in both"
   badges: false
 
 # Lucide icons prepended to user-guide sidebar entries (keyed by page title).
