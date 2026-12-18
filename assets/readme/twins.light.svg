@@ -1,0 +1,129 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="490" viewBox="0 0 960 490" role="img" aria-label="The same survival analysis of the lung dataset in Python and in R, line for line: Kaplan-Meier curves, a log-rank test and a Cox model. Each step lights up on both sides, with the same result from each: medians of 270 and 426 days, a chi-squared of 10.3267, and a hazard ratio of 0.598566. Across all 847 numbers the analysis gives, the largest gap between the two packages is 1.6e-12.">
+<title>The same survival analysis of the lung dataset in Python and in R, line for line: Kaplan-Meier curves, a log-rank test and a Cox model. Each step lights up on both sides, with the same result from each: medians of 270 and 426 days, a chi-squared of 10.3267, and a hazard ratio of 0.598566. Across all 847 numbers the analysis gives, the largest gap between the two packages is 1.6e-12.</title>
+<style>
+text { font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; }
+.mono { font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace; }
+.draw { stroke-dasharray: 1 2; animation: draw var(--d, 0.6s) cubic-bezier(0.65, 0, 0.35, 1) var(--t, 0s) both; }
+@keyframes draw { from { stroke-dashoffset: 1.01; } to { stroke-dashoffset: 0; } }
+.rise { animation: rise 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) var(--t, 0s) both; }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+.fade { animation: fade 0.8s ease-out var(--t, 0s) both; }
+@keyframes fade { from { opacity: 0; } }
+.loop { animation: var(--k) var(--c) linear infinite; }
+@keyframes hl02 { 0.00% { opacity: 0; } 6.00% { opacity: 0; } 8.00% { opacity: 1; } 27.33% { opacity: 1; } 29.33% { opacity: 0; } 100.00% { opacity: 0; } }
+@keyframes hl03 { 0.00% { opacity: 0; } 6.00% { opacity: 0; } 8.00% { opacity: 1; } 27.33% { opacity: 1; } 29.33% { opacity: 0; } 100.00% { opacity: 0; } }
+@keyframes hl04 { 0.00% { opacity: 0; } 6.00% { opacity: 0; } 8.00% { opacity: 1; } 27.33% { opacity: 1; } 29.33% { opacity: 0; } 100.00% { opacity: 0; } }
+@keyframes hl05 { 0.00% { opacity: 0; } 6.00% { opacity: 0; } 8.00% { opacity: 1; } 27.33% { opacity: 1; } 29.33% { opacity: 0; } 100.00% { opacity: 0; } }
+@keyframes hl06 { 0.00% { opacity: 0; } 27.33% { opacity: 0; } 29.33% { opacity: 1; } 48.67% { opacity: 1; } 50.67% { opacity: 0; } 100.00% { opacity: 0; } }
+@keyframes hl07 { 0.00% { opacity: 0; } 48.67% { opacity: 0; } 50.67% { opacity: 1; } 70.00% { opacity: 1; } 72.00% { opacity: 0; } 100.00% { opacity: 0; } }
+@keyframes hl08 { 0.00% { opacity: 0; } 48.67% { opacity: 0; } 50.67% { opacity: 1; } 70.00% { opacity: 1; } 72.00% { opacity: 0; } 100.00% { opacity: 0; } }
+@keyframes hl09 { 0.00% { opacity: 0; } 48.67% { opacity: 0; } 50.67% { opacity: 1; } 70.00% { opacity: 1; } 72.00% { opacity: 0; } 100.00% { opacity: 0; } }
+@keyframes hl010 { 0.00% { opacity: 0; } 48.67% { opacity: 0; } 50.67% { opacity: 1; } 70.00% { opacity: 1; } 72.00% { opacity: 0; } 100.00% { opacity: 0; } }
+@keyframes hl12 { 0.00% { opacity: 0; } 6.00% { opacity: 0; } 8.00% { opacity: 1; } 27.33% { opacity: 1; } 29.33% { opacity: 0; } 100.00% { opacity: 0; } }
+@keyframes hl13 { 0.00% { opacity: 0; } 6.00% { opacity: 0; } 8.00% { opacity: 1; } 27.33% { opacity: 1; } 29.33% { opacity: 0; } 100.00% { opacity: 0; } }
+@keyframes hl14 { 0.00% { opacity: 0; } 6.00% { opacity: 0; } 8.00% { opacity: 1; } 27.33% { opacity: 1; } 29.33% { opacity: 0; } 100.00% { opacity: 0; } }
+@keyframes hl15 { 0.00% { opacity: 0; } 6.00% { opacity: 0; } 8.00% { opacity: 1; } 27.33% { opacity: 1; } 29.33% { opacity: 0; } 100.00% { opacity: 0; } }
+@keyframes hl16 { 0.00% { opacity: 0; } 27.33% { opacity: 0; } 29.33% { opacity: 1; } 48.67% { opacity: 1; } 50.67% { opacity: 0; } 100.00% { opacity: 0; } }
+@keyframes hl17 { 0.00% { opacity: 0; } 48.67% { opacity: 0; } 50.67% { opacity: 1; } 70.00% { opacity: 1; } 72.00% { opacity: 0; } 100.00% { opacity: 0; } }
+@keyframes hl18 { 0.00% { opacity: 0; } 48.67% { opacity: 0; } 50.67% { opacity: 1; } 70.00% { opacity: 1; } 72.00% { opacity: 0; } 100.00% { opacity: 0; } }
+@keyframes hl19 { 0.00% { opacity: 0; } 48.67% { opacity: 0; } 50.67% { opacity: 1; } 70.00% { opacity: 1; } 72.00% { opacity: 0; } 100.00% { opacity: 0; } }
+@keyframes hl110 { 0.00% { opacity: 0; } 48.67% { opacity: 0; } 50.67% { opacity: 1; } 70.00% { opacity: 1; } 72.00% { opacity: 0; } 100.00% { opacity: 0; } }
+@keyframes res0 { 0.00% { opacity: 0; } 10.00% { opacity: 0; } 12.00% { opacity: 1; } 27.33% { opacity: 1; } 29.33% { opacity: 0; } 100.00% { opacity: 0; } }
+@keyframes res1 { 0.00% { opacity: 0; } 31.33% { opacity: 0; } 33.33% { opacity: 1; } 48.67% { opacity: 1; } 50.67% { opacity: 0; } 100.00% { opacity: 0; } }
+@keyframes res2 { 0.00% { opacity: 0; } 52.67% { opacity: 0; } 54.67% { opacity: 1; } 70.00% { opacity: 1; } 72.00% { opacity: 0; } 100.00% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+</style>
+<defs></defs>
+<rect x="0.5" y="0.5" width="959" height="489" rx="14" fill="#ffffff" stroke="#d8dee4"/>
+<text class="fade" x="32" y="42" font-size="17" font-weight="650" fill="#1f2328">One analysis, two languages</text>
+<text class="fade" x="928" y="42" text-anchor="end" font-size="13" fill="#656d76">the same names, the same options, the same numbers</text>
+<g class="rise" style="--t:0.2s">
+<rect x="32" y="64" width="436" height="260" rx="10" fill="#f6f8fa" stroke="#d8dee4"/>
+<circle cx="50" cy="83" r="4.5" fill="#05910e"/><text x="62" y="87" font-size="12.5" font-weight="650" fill="#1f2328">Python</text>
+</g>
+<text class="mono fade" x="50" y="114" font-size="11.5" fill="#1f2328" style="--t:0.40s"><tspan fill="#8250df">import</tspan> greenwood <tspan fill="#8250df">as</tspan> gw</text>
+<text class="mono fade" x="50" y="134" font-size="11.5" fill="#1f2328" style="--t:0.45s">lung = gw.load_dataset(<tspan fill="#0a3069">&quot;lung&quot;</tspan>)</text>
+<rect class="loop" opacity="0" x="40" y="140" width="420" height="20" rx="4" fill="#05910e" fill-opacity="0.12" style="--k:hl02;--c:15.0s"/>
+<text class="mono fade" x="50" y="154" font-size="11.5" fill="#1f2328" style="--t:0.50s">km = gw.<tspan fill="#05910e">KaplanMeier</tspan>().fit(</text>
+<rect class="loop" opacity="0" x="40" y="160" width="420" height="20" rx="4" fill="#05910e" fill-opacity="0.12" style="--k:hl03;--c:15.0s"/>
+<text class="mono fade" x="50" y="174" font-size="11.5" fill="#1f2328" style="--t:0.55s">    <tspan fill="#0a3069">&quot;Surv(time, status) ~ sex&quot;</tspan>, data=lung</text>
+<rect class="loop" opacity="0" x="40" y="180" width="420" height="20" rx="4" fill="#05910e" fill-opacity="0.12" style="--k:hl04;--c:15.0s"/>
+<text class="mono fade" x="50" y="194" font-size="11.5" fill="#1f2328" style="--t:0.60s">)</text>
+<rect class="loop" opacity="0" x="40" y="200" width="420" height="20" rx="4" fill="#05910e" fill-opacity="0.12" style="--k:hl05;--c:15.0s"/>
+<text class="mono fade" x="50" y="214" font-size="11.5" fill="#1f2328" style="--t:0.65s">km.<tspan fill="#05910e">median</tspan>()</text>
+<rect class="loop" opacity="0" x="40" y="220" width="420" height="20" rx="4" fill="#05910e" fill-opacity="0.12" style="--k:hl06;--c:15.0s"/>
+<text class="mono fade" x="50" y="234" font-size="11.5" fill="#1f2328" style="--t:0.70s">gw.<tspan fill="#05910e">logrank_test</tspan>(<tspan fill="#0a3069">&quot;Surv(time, status) ~ sex&quot;</tspan>, ...)</text>
+<rect class="loop" opacity="0" x="40" y="240" width="420" height="20" rx="4" fill="#05910e" fill-opacity="0.12" style="--k:hl07;--c:15.0s"/>
+<text class="mono fade" x="50" y="254" font-size="11.5" fill="#1f2328" style="--t:0.75s">cox = gw.<tspan fill="#05910e">CoxPH</tspan>().fit(</text>
+<rect class="loop" opacity="0" x="40" y="260" width="420" height="20" rx="4" fill="#05910e" fill-opacity="0.12" style="--k:hl08;--c:15.0s"/>
+<text class="mono fade" x="50" y="274" font-size="11.5" fill="#1f2328" style="--t:0.80s">    <tspan fill="#0a3069">&quot;Surv(time, status) ~ age + sex&quot;</tspan>, data=lung</text>
+<rect class="loop" opacity="0" x="40" y="280" width="420" height="20" rx="4" fill="#05910e" fill-opacity="0.12" style="--k:hl09;--c:15.0s"/>
+<text class="mono fade" x="50" y="294" font-size="11.5" fill="#1f2328" style="--t:0.85s">)</text>
+<rect class="loop" opacity="0" x="40" y="300" width="420" height="20" rx="4" fill="#05910e" fill-opacity="0.12" style="--k:hl010;--c:15.0s"/>
+<text class="mono fade" x="50" y="314" font-size="11.5" fill="#1f2328" style="--t:0.90s">gw.<tspan fill="#05910e">tidy</tspan>(cox, exponentiate=<tspan fill="#8250df">True</tspan>)</text>
+<g class="rise" style="--t:0.3s">
+<rect x="492" y="64" width="436" height="260" rx="10" fill="#f6f8fa" stroke="#d8dee4"/>
+<circle cx="510" cy="83" r="4.5" fill="#8d5c00"/><text x="522" y="87" font-size="12.5" font-weight="650" fill="#1f2328">R</text>
+</g>
+<text class="mono fade" x="510" y="114" font-size="11.5" fill="#1f2328" style="--t:0.40s"><tspan fill="#8250df">library</tspan>(greenwood)</text>
+<text class="mono fade" x="510" y="134" font-size="11.5" fill="#1f2328" style="--t:0.45s"><tspan fill="#8c959f"># lung comes with the package</tspan></text>
+<rect class="loop" opacity="0" x="500" y="140" width="420" height="20" rx="4" fill="#8d5c00" fill-opacity="0.12" style="--k:hl12;--c:15.0s"/>
+<text class="mono fade" x="510" y="154" font-size="11.5" fill="#1f2328" style="--t:0.50s">km &lt;- <tspan fill="#8d5c00">kaplan_meier</tspan>(</text>
+<rect class="loop" opacity="0" x="500" y="160" width="420" height="20" rx="4" fill="#8d5c00" fill-opacity="0.12" style="--k:hl13;--c:15.0s"/>
+<text class="mono fade" x="510" y="174" font-size="11.5" fill="#1f2328" style="--t:0.55s">  Surv(time, status) ~ sex, data = lung</text>
+<rect class="loop" opacity="0" x="500" y="180" width="420" height="20" rx="4" fill="#8d5c00" fill-opacity="0.12" style="--k:hl14;--c:15.0s"/>
+<text class="mono fade" x="510" y="194" font-size="11.5" fill="#1f2328" style="--t:0.60s">)</text>
+<rect class="loop" opacity="0" x="500" y="200" width="420" height="20" rx="4" fill="#8d5c00" fill-opacity="0.12" style="--k:hl15;--c:15.0s"/>
+<text class="mono fade" x="510" y="214" font-size="11.5" fill="#1f2328" style="--t:0.65s"><tspan fill="#8d5c00">median</tspan>(km)</text>
+<rect class="loop" opacity="0" x="500" y="220" width="420" height="20" rx="4" fill="#8d5c00" fill-opacity="0.12" style="--k:hl16;--c:15.0s"/>
+<text class="mono fade" x="510" y="234" font-size="11.5" fill="#1f2328" style="--t:0.70s"><tspan fill="#8d5c00">logrank_test</tspan>(Surv(time, status) ~ sex, ...)</text>
+<rect class="loop" opacity="0" x="500" y="240" width="420" height="20" rx="4" fill="#8d5c00" fill-opacity="0.12" style="--k:hl17;--c:15.0s"/>
+<text class="mono fade" x="510" y="254" font-size="11.5" fill="#1f2328" style="--t:0.75s">cox &lt;- <tspan fill="#8d5c00">cox_ph</tspan>(</text>
+<rect class="loop" opacity="0" x="500" y="260" width="420" height="20" rx="4" fill="#8d5c00" fill-opacity="0.12" style="--k:hl18;--c:15.0s"/>
+<text class="mono fade" x="510" y="274" font-size="11.5" fill="#1f2328" style="--t:0.80s">  Surv(time, status) ~ age + sex, data = lung</text>
+<rect class="loop" opacity="0" x="500" y="280" width="420" height="20" rx="4" fill="#8d5c00" fill-opacity="0.12" style="--k:hl19;--c:15.0s"/>
+<text class="mono fade" x="510" y="294" font-size="11.5" fill="#1f2328" style="--t:0.85s">)</text>
+<rect class="loop" opacity="0" x="500" y="300" width="420" height="20" rx="4" fill="#8d5c00" fill-opacity="0.12" style="--k:hl110;--c:15.0s"/>
+<text class="mono fade" x="510" y="314" font-size="11.5" fill="#1f2328" style="--t:0.90s"><tspan fill="#8d5c00">tidy</tspan>(cox, exponentiate = <tspan fill="#8250df">TRUE</tspan>)</text>
+<g class="rise" style="--t:0.6s">
+<rect x="32" y="342" width="288" height="92" rx="10" fill="#f6f8fa" stroke="#d8dee4"/>
+<text x="46" y="364" font-size="12.5" font-weight="650" fill="#1f2328">Median survival</text>
+<text x="306" y="364" text-anchor="end" font-size="11" fill="#656d76">days</text>
+<text x="46" y="390" font-size="11.5" fill="#656d76">Men</text>
+<text class="mono" x="98" y="390" font-size="12.5" fill="#1f2328" font-weight="600"><tspan fill="#05910e">270</tspan></text>
+<text class="mono" x="206" y="390" font-size="12.5" fill="#1f2328" font-weight="600"><tspan fill="#8d5c00">270</tspan></text>
+<text x="46" y="416" font-size="11.5" fill="#656d76">Women</text>
+<text class="mono" x="98" y="416" font-size="12.5" fill="#1f2328" font-weight="600"><tspan fill="#05910e">426</tspan></text>
+<text class="mono" x="206" y="416" font-size="12.5" fill="#1f2328" font-weight="600"><tspan fill="#8d5c00">426</tspan></text>
+<text x="98" y="430" font-size="9.5" fill="#8c959f">Python</text><text x="206" y="430" font-size="9.5" fill="#8c959f">R</text>
+</g>
+<rect class="loop" opacity="0" x="32" y="342" width="288" height="92" rx="10" fill="none" stroke="#05910e" stroke-width="1.8" style="--k:res0;--c:15.0s"/>
+<g class="loop" opacity="0" style="--k:res0;--c:15.0s"><circle cx="298" cy="408" r="9" fill="#05910e"/><path d="M294,408 l3,3 l5,-6" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g class="rise" style="--t:0.7s">
+<rect x="332" y="342" width="288" height="92" rx="10" fill="#f6f8fa" stroke="#d8dee4"/>
+<text x="346" y="364" font-size="12.5" font-weight="650" fill="#1f2328">Log-rank test</text>
+<text x="346" y="390" font-size="11.5" fill="#656d76">χ²</text>
+<text class="mono" x="398" y="390" font-size="12.5" fill="#1f2328" font-weight="600"><tspan fill="#05910e">10.3267</tspan></text>
+<text class="mono" x="506" y="390" font-size="12.5" fill="#1f2328" font-weight="600"><tspan fill="#8d5c00">10.3267</tspan></text>
+<text x="346" y="416" font-size="11.5" fill="#656d76">p</text>
+<text class="mono" x="398" y="416" font-size="12.5" fill="#1f2328" font-weight="600"><tspan fill="#05910e">0.001311</tspan></text>
+<text class="mono" x="506" y="416" font-size="12.5" fill="#1f2328" font-weight="600"><tspan fill="#8d5c00">0.001311</tspan></text>
+<text x="398" y="430" font-size="9.5" fill="#8c959f">Python</text><text x="506" y="430" font-size="9.5" fill="#8c959f">R</text>
+</g>
+<rect class="loop" opacity="0" x="332" y="342" width="288" height="92" rx="10" fill="none" stroke="#05910e" stroke-width="1.8" style="--k:res1;--c:15.0s"/>
+<g class="loop" opacity="0" style="--k:res1;--c:15.0s"><circle cx="598" cy="408" r="9" fill="#05910e"/><path d="M594,408 l3,3 l5,-6" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g class="rise" style="--t:0.8s">
+<rect x="632" y="342" width="288" height="92" rx="10" fill="#f6f8fa" stroke="#d8dee4"/>
+<text x="646" y="364" font-size="12.5" font-weight="650" fill="#1f2328">Hazard ratio, women</text>
+<text x="646" y="390" font-size="11.5" fill="#656d76">HR</text>
+<text class="mono" x="698" y="390" font-size="12.5" fill="#1f2328" font-weight="600"><tspan fill="#05910e">0.598566</tspan></text>
+<text class="mono" x="806" y="390" font-size="12.5" fill="#1f2328" font-weight="600"><tspan fill="#8d5c00">0.598566</tspan></text>
+<text x="646" y="416" font-size="11.5" fill="#656d76">SE</text>
+<text class="mono" x="698" y="416" font-size="12.5" fill="#1f2328" font-weight="600"><tspan fill="#05910e">0.167458</tspan></text>
+<text class="mono" x="806" y="416" font-size="12.5" fill="#1f2328" font-weight="600"><tspan fill="#8d5c00">0.167458</tspan></text>
+<text x="698" y="430" font-size="9.5" fill="#8c959f">Python</text><text x="806" y="430" font-size="9.5" fill="#8c959f">R</text>
+</g>
+<rect class="loop" opacity="0" x="632" y="342" width="288" height="92" rx="10" fill="none" stroke="#05910e" stroke-width="1.8" style="--k:res2;--c:15.0s"/>
+<g class="loop" opacity="0" style="--k:res2;--c:15.0s"><circle cx="898" cy="408" r="9" fill="#05910e"/><path d="M894,408 l3,3 l5,-6" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text class="rise" x="480" y="468" text-anchor="middle" font-size="13" fill="#656d76" style="--t:1.0s">The two packages give these 847 numbers (curves, bands, tests and coefficients), and the largest gap between them is <tspan fill="#1f2328" font-weight="650">1.6 × 10<tspan dy="-6" font-size="10">-12</tspan></tspan></text>
+</svg>
