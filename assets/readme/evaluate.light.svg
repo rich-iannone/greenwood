@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="430" viewBox="0 0 960 430" role="img" aria-label="Four models of the pbc dataset fitted on 207 patients and scored on 103 held out: the Brier score of each over ten years drawn in turn, and a leaderboard by integrated Brier score and concordance: Random forest, IBS 0.1169, C-index 0.807; Cox, IBS 0.1184, C-index 0.810; Boosting, IBS 0.1260, C-index 0.806; Kaplan-Meier, IBS 0.1872, C-index 0.500.">
+<title>Four models of the pbc dataset fitted on 207 patients and scored on 103 held out: the Brier score of each over ten years drawn in turn, and a leaderboard by integrated Brier score and concordance: Random forest, IBS 0.1169, C-index 0.807; Cox, IBS 0.1184, C-index 0.810; Boosting, IBS 0.1260, C-index 0.806; Kaplan-Meier, IBS 0.1872, C-index 0.500.</title>
+<style>
+text { font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; }
+.mono { font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace; }
+.draw { stroke-dasharray: 1 2; animation: draw var(--d, 0.6s) cubic-bezier(0.65, 0, 0.35, 1) var(--t, 0s) both; }
+@keyframes draw { from { stroke-dashoffset: 1.01; } to { stroke-dashoffset: 0; } }
+.rise { animation: rise 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) var(--t, 0s) both; }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+.fade { animation: fade 0.8s ease-out var(--t, 0s) both; }
+@keyframes fade { from { opacity: 0; } }
+.loop { animation: var(--k) var(--c) linear infinite; }
+@keyframes b0 { 0.00% { stroke-dashoffset: 1.01; opacity: 1; } 4.00% { stroke-dashoffset: 1.01; opacity: 1; } 13.33% { stroke-dashoffset: 0; opacity: 1; } 92.00% { stroke-dashoffset: 0; opacity: 1; } 94.67% { stroke-dashoffset: 0; opacity: 0; } 100.00% { stroke-dashoffset: 0; opacity: 0; } }
+@keyframes b1 { 0.00% { stroke-dashoffset: 1.01; opacity: 1; } 11.33% { stroke-dashoffset: 1.01; opacity: 1; } 20.67% { stroke-dashoffset: 0; opacity: 1; } 92.00% { stroke-dashoffset: 0; opacity: 1; } 94.67% { stroke-dashoffset: 0; opacity: 0; } 100.00% { stroke-dashoffset: 0; opacity: 0; } }
+@keyframes b2 { 0.00% { stroke-dashoffset: 1.01; opacity: 1; } 18.67% { stroke-dashoffset: 1.01; opacity: 1; } 28.00% { stroke-dashoffset: 0; opacity: 1; } 92.00% { stroke-dashoffset: 0; opacity: 1; } 94.67% { stroke-dashoffset: 0; opacity: 0; } 100.00% { stroke-dashoffset: 0; opacity: 0; } }
+@keyframes b3 { 0.00% { stroke-dashoffset: 1.01; opacity: 1; } 26.00% { stroke-dashoffset: 1.01; opacity: 1; } 35.33% { stroke-dashoffset: 0; opacity: 1; } 92.00% { stroke-dashoffset: 0; opacity: 1; } 94.67% { stroke-dashoffset: 0; opacity: 0; } 100.00% { stroke-dashoffset: 0; opacity: 0; } }
+@keyframes row0 { 0.00% { opacity: 0; } 24.00% { opacity: 0; } 26.67% { opacity: 1; } 92.00% { opacity: 1; } 94.67% { opacity: 0; } 100.00% { opacity: 0; } }
+@keyframes row1 { 0.00% { opacity: 0; } 16.67% { opacity: 0; } 19.33% { opacity: 1; } 92.00% { opacity: 1; } 94.67% { opacity: 0; } 100.00% { opacity: 0; } }
+@keyframes row2 { 0.00% { opacity: 0; } 31.33% { opacity: 0; } 34.00% { opacity: 1; } 92.00% { opacity: 1; } 94.67% { opacity: 0; } 100.00% { opacity: 0; } }
+@keyframes row3 { 0.00% { opacity: 0; } 9.33% { opacity: 0; } 12.00% { opacity: 1; } 92.00% { opacity: 1; } 94.67% { opacity: 0; } 100.00% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+</style>
+<defs></defs>
+<rect x="0.5" y="0.5" width="959" height="429" rx="14" fill="#ffffff" stroke="#d8dee4"/>
+<text class="fade" x="32" y="42" font-size="17" font-weight="650" fill="#1f2328">Which model predicts best?</text>
+<text class="fade" x="928" y="42" text-anchor="end" font-size="13" fill="#656d76">pbc: fitted on 207 patients, scored on 103 held out</text>
+<text class="mono fade" x="32" y="70" font-size="12" fill="#1f2328">gw.<tspan fill="#05910e">brier_score</tspan>(outcome, survival_prob=probs, times=times, data=test)</text>
+<line x1="70" y1="362" x2="560" y2="362" stroke="#d8dee4" stroke-dasharray="3 4"/>
+<text class="mono" x="62" y="366" font-size="11" fill="#8c959f" text-anchor="end">0.00</text>
+<line x1="70" y1="319.7" x2="560" y2="319.7" stroke="#d8dee4" stroke-dasharray="3 4"/>
+<text class="mono" x="62" y="323.7" font-size="11" fill="#8c959f" text-anchor="end">0.05</text>
+<line x1="70" y1="277.5" x2="560" y2="277.5" stroke="#d8dee4" stroke-dasharray="3 4"/>
+<text class="mono" x="62" y="281.5" font-size="11" fill="#8c959f" text-anchor="end">0.10</text>
+<line x1="70" y1="235.2" x2="560" y2="235.2" stroke="#d8dee4" stroke-dasharray="3 4"/>
+<text class="mono" x="62" y="239.2" font-size="11" fill="#8c959f" text-anchor="end">0.15</text>
+<line x1="70" y1="193" x2="560" y2="193" stroke="#d8dee4" stroke-dasharray="3 4"/>
+<text class="mono" x="62" y="197" font-size="11" fill="#8c959f" text-anchor="end">0.20</text>
+<line x1="70" y1="150.7" x2="560" y2="150.7" stroke="#d8dee4" stroke-dasharray="3 4"/>
+<text class="mono" x="62" y="154.7" font-size="11" fill="#8c959f" text-anchor="end">0.25</text>
+<text class="mono" x="70" y="380" font-size="11" fill="#8c959f" text-anchor="middle">0</text>
+<text class="mono" x="166.7" y="380" font-size="11" fill="#8c959f" text-anchor="middle">2 y</text>
+<text class="mono" x="263.5" y="380" font-size="11" fill="#8c959f" text-anchor="middle">4 y</text>
+<text class="mono" x="360.2" y="380" font-size="11" fill="#8c959f" text-anchor="middle">6 y</text>
+<text class="mono" x="457" y="380" font-size="11" fill="#8c959f" text-anchor="middle">8 y</text>
+<text class="mono" x="553.7" y="380" font-size="11" fill="#8c959f" text-anchor="middle">10 y</text>
+<text x="70" y="102" font-size="11" fill="#656d76">Brier score over time (lower is better)</text>
+<path class="draw loop" pathLength="1" d="M96.5,330.5 L109.7,322.9 L123,308.3 L136.2,308.2 L149.5,301 L162.7,287.8 L175.9,274.5 L189.2,267.9 L202.4,239.7 L215.7,229.2 L228.9,229 L242.2,215.1 L255.4,205 L268.6,191.3 L281.9,181.5 L295.1,178.2 L308.4,179.2 L321.6,180 L334.9,180.2 L348.1,180.5 L361.4,180.4 L374.6,171.2 L387.8,171 L401.1,167 L414.3,164.8 L427.6,163.6 L440.8,160.5 L454.1,158.5 L467.3,158.5 L480.5,155 L493.8,153.4 L507,146.1 L520.3,145.4 L533.5,138.8 L546.8,140.9" fill="none" stroke="#8c959f" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4" style="--k:b0;--c:15.0s"/>
+<path class="draw loop" pathLength="1" d="M96.5,329.7 L109.7,329.7 L123,316.5 L136.2,314.2 L149.5,313 L162.7,300.5 L175.9,281.3 L189.2,286.6 L202.4,276.4 L215.7,272.1 L228.9,271.7 L242.2,258 L255.4,260.3 L268.6,248.8 L281.9,243.5 L295.1,244.9 L308.4,255.5 L321.6,259.6 L334.9,260 L348.1,259.4 L361.4,261.8 L374.6,258.5 L387.8,257.1 L401.1,248.6 L414.3,239.2 L427.6,236.5 L440.8,226.5 L454.1,224.3 L467.3,236.5 L480.5,253 L493.8,250.1 L507,235.3 L520.3,230.4 L533.5,217.5 L546.8,226.4" fill="none" stroke="#2f6fc0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="--k:b1;--c:15.0s"/>
+<path class="draw loop" pathLength="1" d="M96.5,333.5 L109.7,328.3 L123,316.5 L136.2,315.3 L149.5,315.7 L162.7,303.4 L175.9,290.6 L189.2,286.9 L202.4,276 L215.7,271.4 L228.9,268.7 L242.2,258.5 L255.4,262.2 L268.6,259.4 L281.9,255.7 L295.1,256.3 L308.4,263.2 L321.6,269 L334.9,266.9 L348.1,265.1 L361.4,264.1 L374.6,258.3 L387.8,257.2 L401.1,245.3 L414.3,239.6 L427.6,236.2 L440.8,229.8 L454.1,229.5 L467.3,230.9 L480.5,238.7 L493.8,236.3 L507,219.6 L520.3,233.3 L533.5,219.5 L546.8,227.6" fill="none" stroke="#05910e" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" style="--k:b2;--c:15.0s"/>
+<path class="draw loop" pathLength="1" d="M96.5,333.1 L109.7,328.9 L123,313.8 L136.2,312.4 L149.5,311.3 L162.7,296.1 L175.9,277.6 L189.2,277.8 L202.4,263.4 L215.7,263.7 L228.9,260.4 L242.2,250 L255.4,258.8 L268.6,251.3 L281.9,249.1 L295.1,248.4 L308.4,257.1 L321.6,264.6 L334.9,262.7 L348.1,261.9 L361.4,258.7 L374.6,260.9 L387.8,258 L401.1,247.6 L414.3,240.4 L427.6,233.3 L440.8,222.3 L454.1,210.2 L467.3,205.9 L480.5,222 L493.8,216.3 L507,196.8 L520.3,221.3 L533.5,206.5 L546.8,223.6" fill="none" stroke="#8d5c00" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="--k:b3;--c:15.0s"/>
+<rect x="600" y="64" width="328" height="324" rx="10" fill="#f6f8fa" stroke="#d8dee4"/>
+<text x="616" y="88" font-size="13.5" font-weight="650" fill="#1f2328">Leaderboard</text>
+<text x="750" y="88" font-size="10.5" fill="#656d76">Integrated Brier ↓</text>
+<text x="912" y="88" text-anchor="end" font-size="10.5" fill="#656d76">C-index ↑</text>
+<line x1="616" y1="100" x2="912" y2="100" stroke="#d8dee4"/>
+<g class="loop" style="--k:row0;--c:15.0s">
+<text x="616" y="132" font-size="12.5" font-weight="650" fill="#1f2328">1. Random forest</text>
+<rect x="750" y="142" width="47.5" height="8" rx="4" fill="#05910e" fill-opacity="0.8"/>
+<text class="mono" x="750" y="132" font-size="12" fill="#1f2328" font-weight="600">0.1169</text>
+<rect x="844" y="142" width="68" height="8" rx="4" fill="#d8dee4"/><rect x="844" y="142" width="41.7" height="8" rx="4" fill="#05910e" fill-opacity="0.8"/>
+<text class="mono" x="912" y="132" font-size="12" fill="#1f2328" text-anchor="end" font-weight="600">0.807</text>
+<line x1="616" y1="154" x2="640" y2="154" stroke="#05910e" stroke-width="2.4"/></g>
+<g class="loop" style="--k:row1;--c:15.0s">
+<text x="616" y="198" font-size="12.5" font-weight="650" fill="#1f2328">2. Cox</text>
+<rect x="750" y="208" width="48.1" height="8" rx="4" fill="#2f6fc0" fill-opacity="0.8"/>
+<text class="mono" x="750" y="198" font-size="12" fill="#1f2328" font-weight="600">0.1184</text>
+<rect x="844" y="208" width="68" height="8" rx="4" fill="#d8dee4"/><rect x="844" y="208" width="42.1" height="8" rx="4" fill="#2f6fc0" fill-opacity="0.8"/>
+<text class="mono" x="912" y="198" font-size="12" fill="#1f2328" text-anchor="end" font-weight="600">0.810</text>
+<line x1="616" y1="220" x2="640" y2="220" stroke="#2f6fc0" stroke-width="2.4"/></g>
+<g class="loop" style="--k:row2;--c:15.0s">
+<text x="616" y="264" font-size="12.5" font-weight="650" fill="#1f2328">3. Boosting</text>
+<rect x="750" y="274" width="51.2" height="8" rx="4" fill="#8d5c00" fill-opacity="0.8"/>
+<text class="mono" x="750" y="264" font-size="12" fill="#1f2328" font-weight="600">0.1260</text>
+<rect x="844" y="274" width="68" height="8" rx="4" fill="#d8dee4"/><rect x="844" y="274" width="41.6" height="8" rx="4" fill="#8d5c00" fill-opacity="0.8"/>
+<text class="mono" x="912" y="264" font-size="12" fill="#1f2328" text-anchor="end" font-weight="600">0.806</text>
+<line x1="616" y1="286" x2="640" y2="286" stroke="#8d5c00" stroke-width="2.4"/></g>
+<g class="loop" style="--k:row3;--c:15.0s">
+<text x="616" y="330" font-size="12.5" font-weight="650" fill="#1f2328">4. Kaplan-Meier</text>
+<rect x="750" y="340" width="76" height="8" rx="4" fill="#8c959f" fill-opacity="0.8"/>
+<text class="mono" x="750" y="330" font-size="12" fill="#1f2328" font-weight="600">0.1872</text>
+<rect x="844" y="340" width="68" height="8" rx="4" fill="#d8dee4"/><rect x="844" y="340" width="0.1" height="8" rx="4" fill="#8c959f" fill-opacity="0.8"/>
+<text class="mono" x="912" y="330" font-size="12" fill="#1f2328" text-anchor="end" font-weight="600">0.500</text>
+<line x1="616" y1="352" x2="640" y2="352" stroke="#8c959f" stroke-width="2.4" stroke-dasharray="4 3"/></g>
+</svg>
