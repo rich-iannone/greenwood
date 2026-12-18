@@ -1,0 +1,769 @@
+/* The homepage's showcase (with assets/homepage/homepage.js and backdrop.js) */
+
+.gd-homepage {
+  --gwh-accent: #05910e;
+  --gwh-accent-hover: #047a0c;
+  --gwh-accent-soft: rgba(5, 145, 14, 0.08);
+  --gwh-accent-line: rgba(5, 145, 14, 0.4);
+  --gwh-on-accent: #fff;
+  --gwh-wood: #8d5c00;
+  --gwh-wood-soft: rgba(141, 92, 0, 0.09);
+  --gwh-surface: var(--gd-bg-secondary, #f7f7f9);
+  --gwh-border: var(--gd-border-color, #e3e3e8);
+  --gwh-muted: var(--gd-text-muted, #6c6c78);
+  --gwh-radius: 12px;
+}
+
+/* The hero's animated backdrop (backdrop.js): across the page, from under the navbar to below the
+   hero (fading out there), behind the page's content */
+
+.gd-homepage .gd-hero > #gwh-backdrop {
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.8s ease;
+  -webkit-mask-image: linear-gradient(to bottom, #000 55%, transparent);
+  mask-image: linear-gradient(to bottom, #000 55%, transparent);
+}
+
+.gd-homepage .gd-hero > #gwh-backdrop.gwh-on {
+  opacity: 1;
+}
+
+/* (In dark mode, the page's background is <html>'s alone, so that the backdrop shows over it) */
+body.quarto-dark.gd-homepage,
+body.quarto-dark.gd-homepage :is(#quarto-content, main.content, #quarto-document-content) {
+  background-color: transparent;
+}
+
+@media print {
+  .gd-homepage .gd-hero > #gwh-backdrop {
+    display: none;
+  }
+}
+
+.gd-homepage .gd-hero-name {
+  letter-spacing: -0.02em;
+}
+
+.gd-homepage .gd-hero-tagline {
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+/* The lead and the calls to action (the links' rules start with `.gd-homepage a`, to win over the
+   dark theme's color for links in paragraphs) */
+
+.gd-homepage #quarto-document-content > p:first-of-type {
+  font-size: 1.15rem;
+  line-height: 1.6;
+}
+
+.gwh-cta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 1.4rem 0 2rem;
+}
+
+.gwh-cta > p {
+  display: contents;
+}
+
+.gd-homepage a.gwh-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.5rem 1.05rem;
+  border: 1px solid var(--gwh-border);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--gd-bg-primary, #fff) 80%, transparent);
+  color: inherit;
+  font-weight: 600;
+  font-size: 0.95rem;
+  text-decoration: none;
+  transition: border-color 0.15s, background-color 0.15s, transform 0.15s;
+}
+
+.gd-homepage a.gwh-btn:hover {
+  border-color: var(--gwh-accent);
+  color: inherit;
+  transform: translateY(-1px);
+}
+
+.gd-homepage a.gwh-btn-primary {
+  background: var(--gwh-accent);
+  border-color: var(--gwh-accent);
+  color: var(--gwh-on-accent);
+}
+
+.gd-homepage a.gwh-btn-primary:hover {
+  background: var(--gwh-accent-hover);
+  border-color: var(--gwh-accent-hover);
+  color: var(--gwh-on-accent);
+}
+
+.gwh-install {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.45rem 0.85rem;
+  border: 1px dashed var(--gwh-border);
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font-size: 0.9rem;
+}
+
+.gd-homepage .gwh-install code {
+  background: none;
+  color: inherit;
+  padding: 0;
+  font-size: 0.9em;
+}
+
+.gwh-install:hover,
+.gwh-install.gwh-copied {
+  border-color: var(--gwh-accent);
+}
+
+.gwh-install .bi,
+.gwh-prompt {
+  color: var(--gwh-muted);
+}
+
+.gwh-copied .bi {
+  color: var(--gwh-accent);
+}
+
+/* The numbers: counted up when they come into view */
+
+.gwh-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin: 0 0 2.4rem;
+  padding: 0.9rem 0.6rem;
+  border: 1px solid var(--gwh-border);
+  border-radius: var(--gwh-radius);
+  background: color-mix(in srgb, var(--gwh-surface) 82%, transparent);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+
+.gwh-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.gwh-stat + .gwh-stat {
+  border-left: 1px solid var(--gwh-border);
+}
+
+.gwh-stat-num {
+  color: var(--gwh-accent);
+  font-size: 1.55rem;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+}
+
+.gwh-stat-label {
+  color: var(--gwh-muted);
+  font-size: 0.82rem;
+}
+
+/* The section headings */
+
+.gd-homepage h2.gwh-heading {
+  margin-top: 3.2rem;
+  border-bottom: none;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.gd-homepage h2.gwh-heading::after {
+  content: "";
+  display: block;
+  width: 2.4rem;
+  height: 3px;
+  margin-top: 0.45rem;
+  border-radius: 3px;
+  background: linear-gradient(to right, var(--gwh-accent) 70%, var(--gwh-wood) 70%);
+}
+
+.gwh-more {
+  display: inline-block;
+  margin-right: 1.2rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+/* The stepper and the switches: tabs (or chips) over panels */
+
+.gwh-stepper,
+.gwh-switch {
+  margin: 1.2rem 0 1rem;
+}
+
+.gwh-tabs {
+  display: flex;
+  gap: 0.35rem;
+  margin-bottom: 1rem;
+  padding: 0.3rem;
+  border: 1px solid var(--gwh-border);
+  border-radius: 999px;
+  background: var(--gwh-surface);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.gwh-tab {
+  position: relative;
+  flex: 1 1 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-width: max-content;
+  padding: 0.45rem 0.8rem;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--gwh-muted);
+  font-weight: 600;
+  font-size: 0.92rem;
+  cursor: pointer;
+  overflow: hidden;
+  transition: background-color 0.2s, color 0.2s, box-shadow 0.2s;
+}
+
+.gwh-tab:hover {
+  color: var(--gd-text-primary, #222);
+}
+
+.gwh-tab:focus-visible,
+.gwh-chip:focus-visible {
+  outline: 2px solid var(--gwh-accent);
+  outline-offset: 1px;
+}
+
+.gwh-tab-num {
+  display: inline-grid;
+  place-items: center;
+  width: 1.45rem;
+  height: 1.45rem;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  font-size: 0.75rem;
+  line-height: 1;
+}
+
+.gwh-tab.gwh-done .gwh-tab-num {
+  border-color: var(--gwh-accent-line);
+  color: var(--gwh-accent);
+}
+
+.gwh-tab[aria-selected="true"] {
+  background: var(--gd-bg-primary, #fff);
+  color: var(--gd-text-primary, #222);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+}
+
+.gwh-tab[aria-selected="true"] .gwh-tab-num {
+  border-color: var(--gwh-accent);
+  background: var(--gwh-accent);
+  color: var(--gwh-on-accent);
+}
+
+.gwh-tab-progress {
+  position: absolute;
+  left: 18%;
+  right: 18%;
+  bottom: 3px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--gwh-accent);
+  transform: scaleX(0);
+  transform-origin: left;
+  opacity: 0;
+}
+
+.gwh-playing .gwh-tab[aria-selected="true"] .gwh-tab-progress {
+  opacity: 0.7;
+  animation: gwh-progress var(--gwh-dwell, 5s) linear forwards;
+}
+
+@keyframes gwh-progress {
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.gwh-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-bottom: 0.9rem;
+}
+
+.gwh-chip {
+  padding: 0.32rem 0.85rem;
+  border: 1px solid var(--gwh-border);
+  border-radius: 999px;
+  background: var(--gd-bg-primary, #fff);
+  color: inherit;
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s, background-color 0.15s, color 0.15s;
+}
+
+.gwh-chip:hover {
+  border-color: var(--gwh-accent);
+}
+
+.gwh-chip[aria-selected="true"] {
+  border-color: var(--gwh-accent);
+  background: var(--gwh-accent);
+  color: var(--gwh-on-accent);
+}
+
+/* The panels are stacked in one place, so that each is laid out all along (and its chart drawn at
+   its width); the stepper is as tall as the one shown. The others are see-through and inert */
+
+.gwh-panels {
+  position: relative;
+  overflow: hidden;
+  transition: height 0.35s ease;
+}
+
+.gwh-stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+}
+
+.gwh-ready .gwh-panel {
+  grid-area: 1 / 1;
+  min-width: 0;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(6px);
+  transition: opacity 0.3s ease, transform 0.3s ease;
+}
+
+.gwh-ready .gwh-panel.gwh-active {
+  opacity: 1;
+  pointer-events: auto;
+  transform: none;
+  transition: opacity 0.35s ease, transform 0.35s ease;
+  z-index: 1;
+}
+
+.gwh-panel > p {
+  margin-bottom: 0.8rem;
+  color: var(--gwh-muted);
+}
+
+.gwh-panel .cell {
+  border: 1px solid var(--gwh-border);
+  border-radius: var(--gwh-radius);
+  overflow: hidden;
+  background: var(--gd-bg-primary, #fff);
+}
+
+/* (A margin, not padding, around the output: tables are scaled to the output's width) */
+.gwh-panel .cell-output-display,
+.gwh-panel .cell-output-stdout {
+  margin: 1rem 1rem 0.6rem;
+  overflow-x: auto;
+}
+
+.gwh-panel .cell-output-display.scale-to-fit {
+  width: auto;
+}
+
+.gwh-panel .cell-output-stdout pre {
+  max-height: 22rem;
+  margin: 0;
+  overflow-y: auto;
+  border: none;
+  background: none;
+}
+
+.gwh-panel .cell-code {
+  position: relative;
+  margin: 0;
+  border-radius: 0;
+}
+
+.gwh-stepper .gwh-panel .cell-code {
+  border-top: 1px solid var(--gwh-border);
+}
+
+.gwh-switch .gwh-panel .cell-code {
+  border-bottom: 1px solid var(--gwh-border);
+}
+
+.gwh-panel .cell-code pre {
+  max-height: 15.5rem;
+  margin: 0;
+  border: none;
+  border-radius: 0;
+  overflow-y: auto;
+}
+
+.gwh-panel .cell-code pre code {
+  display: block;
+  min-width: max-content;
+}
+
+.gwh-panel .cell-code pre code > span {
+  display: block;
+  margin-left: -0.6rem;
+  padding-left: 0.6rem;
+  border-left: 3px solid transparent;
+}
+
+.gwh-panel .cell-code pre code > span.gwh-new {
+  border-left-color: var(--gwh-accent);
+  background: var(--gwh-accent-soft);
+}
+
+.gwh-panel .cell-code pre code > span.gwh-folded {
+  display: none;
+}
+
+.gwh-panel .cell-code pre code > span.gwh-fold-mark {
+  height: 1.5em;
+  overflow: hidden;
+  color: transparent;
+  cursor: pointer;
+  user-select: none;
+}
+
+.gwh-panel .cell-code pre code > span.gwh-fold-mark * {
+  color: transparent !important;
+}
+
+.gwh-panel .cell-code pre code > span.gwh-fold-mark::before {
+  content: "⋯ " attr(data-fold);
+  display: block;
+  color: var(--gwh-muted);
+  font-style: italic;
+}
+
+.gwh-panel .cell-code pre code > span.gwh-fold-mark:hover::before,
+.gwh-panel .cell-code pre code > span.gwh-fold-mark:focus-visible::before {
+  color: var(--gwh-accent);
+}
+
+.gwh-panel .cell-code pre code > span.gwh-fold-mark:focus-visible {
+  outline: 2px solid var(--gwh-accent);
+  outline-offset: -2px;
+}
+
+.gwh-new-count {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.9rem;
+  z-index: 2;
+  padding: 0.1rem 0.55rem;
+  border-radius: 999px;
+  background: var(--gwh-accent);
+  color: var(--gwh-on-accent);
+  font-size: 0.72rem;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+/* The features */
+
+.gwh-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15.5rem, 1fr));
+  gap: 1rem;
+  margin: 1.2rem 0 1rem;
+}
+
+.gwh-card {
+  display: flex;
+  flex-direction: column;
+  padding: 1.1rem 1.15rem 0.9rem;
+  border: 1px solid var(--gwh-border);
+  border-radius: var(--gwh-radius);
+  transition: border-color 0.2s, transform 0.2s, box-shadow 0.2s;
+}
+
+.gwh-card:hover {
+  border-color: var(--gwh-accent-line);
+  transform: translateY(-2px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.06);
+}
+
+.gwh-card > p {
+  margin-bottom: 0.6rem;
+  font-size: 0.93rem;
+}
+
+.gwh-card > p:last-child {
+  margin-top: auto;
+  margin-bottom: 0;
+}
+
+.gwh-card > p:last-child a {
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.gd-homepage .gwh-card h4 {
+  margin: 0.5rem 0 0.35rem;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.gwh-card-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 2.3rem;
+  height: 2.3rem;
+  border-radius: 10px;
+  background: var(--gwh-accent-soft);
+  color: var(--gwh-accent);
+  font-size: 1.15rem;
+}
+
+/* Getting started, with the main parts of the docs beside it */
+
+.gwh-start {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 1rem 2.5rem;
+  margin-bottom: 2rem;
+}
+
+.gwh-start-text > :last-child {
+  margin-bottom: 0;
+}
+
+.gwh-start-links {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 12rem;
+  margin-right: 1rem;
+}
+
+.gwh-start-links > p {
+  display: contents;
+}
+
+.gd-homepage .gwh-start-links a {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.55rem 0.9rem;
+  border: 1px solid var(--gwh-border);
+  border-radius: 10px;
+  color: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  transition: border-color 0.15s, transform 0.15s;
+}
+
+.gd-homepage .gwh-start-links a:hover {
+  border-color: var(--gwh-accent);
+  transform: translateX(2px);
+}
+
+.gwh-start-links .bi {
+  color: var(--gwh-accent);
+}
+
+/* (Every other card in wood, after the logo's two colors) */
+.gwh-card:nth-child(even) .gwh-card-icon {
+  background: var(--gwh-wood-soft);
+  color: var(--gwh-wood);
+}
+
+/* The same analysis in Python and in R, side by side: their lines pair up, and a line lights up
+   with its twin (homepage.js) */
+
+.gwh-twins {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  margin: 1.2rem 0 1rem;
+}
+
+.gwh-twin {
+  min-width: 0;
+  border: 1px solid var(--gwh-border);
+  border-radius: var(--gwh-radius);
+  overflow: hidden;
+  background: var(--gd-bg-primary, #fff);
+}
+
+.gwh-twin > p:first-child {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0.5rem 0.9rem;
+  border-bottom: 1px solid var(--gwh-border);
+  font-size: 0.9rem;
+  font-weight: 650;
+}
+
+.gwh-twin > p:first-child::before {
+  content: "";
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  background: var(--gwh-accent);
+}
+
+.gwh-twin-r > p:first-child::before {
+  background: var(--gwh-wood);
+}
+
+.gwh-twin div.sourceCode {
+  margin: 0;
+  border: none;
+  border-radius: 0;
+}
+
+.gwh-twin pre {
+  margin: 0;
+  border: none;
+  border-radius: 0;
+}
+
+.gwh-twin pre code {
+  display: block;
+  min-width: max-content;
+  font-size: 0.85em;
+}
+
+.gwh-twin pre code > span {
+  display: block;
+  margin-left: -0.6rem;
+  padding-left: 0.6rem;
+  border-left: 3px solid transparent;
+  transition: background-color 0.25s, border-color 0.25s;
+}
+
+.gwh-twin pre code > span.gwh-pair {
+  border-left-color: var(--gwh-accent);
+  background: var(--gwh-accent-soft);
+}
+
+.gwh-twin-r pre code > span.gwh-pair {
+  border-left-color: var(--gwh-wood);
+  background: var(--gwh-wood-soft);
+}
+
+/* What both give: the same numbers */
+
+.gwh-parity .gwh-stat-num {
+  font-family: var(--bs-font-monospace, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 1.2rem;
+}
+
+.gwh-parity .gwh-stat:last-child .gwh-stat-num {
+  color: var(--gwh-wood);
+}
+
+/* Dark mode */
+
+body.quarto-dark.gd-homepage,
+html.quarto-dark .gd-homepage {
+  --gwh-accent: #4cc35a;
+  --gwh-accent-hover: #6fd67b;
+  --gwh-accent-soft: rgba(76, 195, 90, 0.14);
+  --gwh-accent-line: rgba(76, 195, 90, 0.5);
+  --gwh-on-accent: #0b1f0d;
+  --gwh-wood: #d9a24c;
+  --gwh-wood-soft: rgba(217, 162, 76, 0.15);
+  --gwh-surface: var(--gd-bg-secondary, #1d1f24);
+  --gwh-border: var(--gd-border-color, #33363d);
+}
+
+body.quarto-dark .gwh-tab[aria-selected="true"],
+html.quarto-dark .gwh-tab[aria-selected="true"] {
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+}
+
+body.quarto-dark .gwh-card:hover,
+html.quarto-dark .gwh-card:hover {
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gwh-panels,
+  .gwh-ready .gwh-panel,
+  .gwh-ready .gwh-panel.gwh-active,
+  .gwh-card,
+  .gd-homepage a.gwh-btn,
+  .gd-homepage .gwh-start-links a,
+  .gd-homepage .gd-hero > #gwh-backdrop,
+  .gwh-twin pre code > span {
+    transition: none;
+  }
+
+  .gwh-playing .gwh-tab[aria-selected="true"] .gwh-tab-progress {
+    animation: none;
+  }
+}
+
+@media (max-width: 767.98px) {
+  .gwh-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 0.9rem;
+  }
+
+  .gwh-stat:nth-child(3) {
+    border-left: none;
+  }
+
+  .gwh-twins {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 575.98px) {
+  .gwh-tab {
+    padding: 0.4rem 0.6rem;
+  }
+
+  .gwh-tab-name {
+    display: none;
+  }
+
+  .gwh-tab[aria-selected="true"] .gwh-tab-name {
+    display: inline;
+  }
+
+  .gwh-panel :is(.cell-output-display, .cell-output-stdout) {
+    margin: 0.6rem 0.5rem 0.4rem;
+  }
+
+  .gwh-new-count {
+    display: none;
+  }
+
+  .gwh-start {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .gwh-start-links {
+    margin-right: 0;
+  }
+}
