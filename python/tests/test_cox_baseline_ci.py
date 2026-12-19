@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import numpy as np
 import pytest
+from scipy.stats import norm
 
 import greenwood as gw
 from greenwood import CoxPH, Surv
@@ -149,6 +151,62 @@ def test_baseline_hazard_ci_stratified(lung_surv) -> None:  # type: ignore[no-un
         subset = bh[bh["strata"] == strata_val]
         assert (subset["cumhaz_lower"] <= subset["cumhaz"]).all()
         assert (subset["cumhaz"] <= subset["cumhaz_upper"]).all()
+
+
+def test_baseline_hazard_ci_stratified_matches_r(lung_surv) -> None:  # type: ignore[no-untyped-def]
+    """Stratified baseline_hazard(ci=True) uses each stratum's risk set and matches R survival."""
+    df, y = lung_surv
+    cox = CoxPH(ties="breslow").fit(y, df[["age"]], strata=df["sex"])
+    bh_plain = cox.baseline_hazard(ci=True, conf_type="plain", format="pandas")
+    bh_ll = cox.baseline_hazard(ci=True, conf_type="log-log", format="pandas")
+    z = float(norm.ppf(0.975))
+
+    # Reference values from R:
+    # cm <- coxph(Surv(time, status) ~ age + strata(sex), data = lung, ties = "breslow")
+    # survfit(cm, newdata = data.frame(age = 0), conf.type = "log-log")
+    expected = {
+        "sex=1": {
+            "strata_val": 1,
+            "query": np.array([100.0, 200.0, 365.0, 500.0]),
+            "se": np.array([0.042359292864, 0.107181182090, 0.232099633137, 0.318407536763]),
+            "lower": np.array([0.794172683165, 0.560176857176, 0.285566892121, 0.179322789994]),
+            "upper": np.array([0.980067734491, 0.946914089107, 0.886903603738, 0.847415933725]),
+        },
+        "sex=2": {
+            "strata_val": 2,
+            "query": np.array([100.0, 200.0, 365.0, 500.0]),
+            "se": np.array([0.020377970387, 0.052092790936, 0.139903783031, 0.192686669014]),
+            "lower": np.array([0.892301812643, 0.753473245785, 0.469383608967, 0.352787347865]),
+            "upper": np.array([0.992281599592, 0.975237434015, 0.931179342081, 0.906673659142]),
+        },
+    }
+
+    for label, ref in expected.items():
+        sub_p = bh_plain[bh_plain["strata"] == label]
+        sub_l = bh_ll[bh_ll["strata"] == label]
+        times = sub_p["time"].to_numpy()
+        idx = np.searchsorted(times, ref["query"], side="right") - 1
+
+        se_plain = (sub_p["cumhaz_upper"].to_numpy()[idx] - sub_p["cumhaz"].to_numpy()[idx]) / z
+        np.testing.assert_allclose(se_plain, ref["se"], rtol=1e-9, atol=1e-9)
+        np.testing.assert_allclose(
+            sub_l["survival_lower"].to_numpy()[idx], ref["lower"], rtol=1e-9, atol=1e-9
+        )
+        np.testing.assert_allclose(
+            sub_l["survival_upper"].to_numpy()[idx], ref["upper"], rtol=1e-9, atol=1e-9
+        )
+
+        # Should also match predict(x=0, type="survival", ci=True) for the same stratum.
+        pred = cox.predict(
+            np.zeros((1, 1)),
+            type="survival",
+            times=times[idx],
+            strata=[ref["strata_val"]],
+            ci=True,
+            format="pandas",
+        )
+        se_pred = np.log(pred["subject_1"].to_numpy() / pred["subject_1_lower"].to_numpy()) / z
+        np.testing.assert_allclose(se_plain, se_pred, rtol=1e-12, atol=1e-12)
 
 
 def test_baseline_hazard_ci_monotonicity(lung_surv) -> None:  # type: ignore[no-untyped-def]
