@@ -10,9 +10,9 @@ error $W$ follows a standard distribution chosen by `dist`:
   the log-normal (`Q = 0`).
 
 Coefficients are on the log-time scale (with an intercept), matching R's `survreg`. The model is fit
-by maximum likelihood for right-censored data, and the coefficients, scale, standard errors, and
-log-likelihood are validated to tolerance against `survreg` (and the generalized gamma against
-flexsurv's likelihood).
+by maximum likelihood to right-, left-, or interval-censored data. The coefficients, scale, standard
+errors, and log-likelihood are validated to tolerance against `survreg`, and the generalized gamma
+against flexsurv's likelihood.
 """
 
 from __future__ import annotations
@@ -72,18 +72,6 @@ def _cdf(dist: str, z: Array, *, Q: float = 0.0) -> Array:
     return -np.expm1(log_s)
 
 
-def _dlogf_dz(dist: str, z: Array, *, Q: float = 0.0) -> Array:
-    """Derivative of the standardized log-density w.r.t. `z`."""
-    if dist in ("weibull", "exponential"):
-        return 1.0 - np.exp(z)
-    if dist == "lognormal":
-        return -z
-    if dist == "gengamma":
-        return _gengamma_slope(z, Q)
-    # loglogistic
-    return 1.0 - 2.0 * logistic.cdf(z)
-
-
 def _gengamma_log_density(z: Array, Q: float) -> Array:
     r"""Log-density of the generalized gamma error at standardized `z`.
 
@@ -126,6 +114,18 @@ def _gengamma_log_survival(z: Array, Q: float) -> Array:
         return np.log(np.clip(tail, 1e-300, None))
 
 
+def _gengamma_log_cdf(z: Array, Q: float) -> Array:
+    """Log-CDF of the generalized gamma error at standardized `z`, from the lower tail."""
+    if Q == 0.0:
+        return norm.logcdf(z)
+    k = Q ** (-2.0)
+    with np.errstate(over="ignore"):
+        u = np.exp(Q * z + np.log(k))
+    tail = _sp_gammainc(k, u) if Q > 0 else _sp_gammaincc(k, u)
+    with np.errstate(divide="ignore"):
+        return np.log(np.clip(tail, 1e-300, None))
+
+
 def _gengamma_slope(z: Array, Q: float) -> Array:
     r"""Derivative of the generalized gamma log-density in `z`, $-(e^{Qz} - 1) / Q$."""
     if Q == 0.0:
@@ -156,68 +156,203 @@ def _gengamma_log_moment(k: float, shift: float) -> float:
     )
 
 
-def _error_pieces(
-    dist: str, z: Array, event: Array, *, Q: float = 0.0
-) -> tuple[Array, Array, Array]:
-    """Each row's log-likelihood term on the `z` scale, with its first two derivatives in `z`.
+class _Response:
+    """A censored response on the log-time scale, as the AFT likelihood uses it.
 
-    Events contribute the error's log-density and censored rows its log-survival.
+    `code` follows R's interval coding: 0 for right-censored, 1 for exact, 2 for left-censored,
+    and 3 for interval-censored. `log_t` is the log of the observed time, the censoring time, or
+    the interval's lower bound, except for a left-censored row, where it's the log of the upper
+    bound. `log_t2` is the log of an interval's upper bound, and equals `log_t` on the other rows.
     """
-    is_event = event == 1
+
+    __slots__ = ("code", "log_t", "log_t2")
+
+    def __init__(self, log_t: Array, log_t2: Array, code: Array) -> None:
+        self.log_t = log_t
+        self.log_t2 = log_t2
+        self.code = code
+
+    @property
+    def exact(self) -> Array:
+        return self.code == 1
+
+    @property
+    def is_right(self) -> bool:
+        """Whether every row is exact or right-censored."""
+        return bool(np.all(self.code <= 1))
+
+
+def _censored_times(surv: Surv, *, estimator: str) -> tuple[Array, Array, Array]:
+    """Each row's time, the upper bound of its interval, and its censoring code.
+
+    The codes are R's interval codes (see `_Response`), and `time2` equals `time` on the rows that
+    aren't interval-censored. An interval with a lower bound of 0 or less says only that the event
+    came before its upper bound, so it becomes left-censored at that bound. An interval whose two
+    bounds are equal is an exact time.
+    """
+    from ._surv import CensoringType
+
+    status = surv.status
+    if surv.type is CensoringType.RIGHT:
+        time = surv.stop
+        code = np.where(status == 1, 1.0, np.where(status == 0, 0.0, np.nan))
+        return time, time, code
+    if surv.type is CensoringType.LEFT:
+        time = surv.stop
+        code = np.where(status == 1, 1.0, np.where(status == 0, 2.0, np.nan))
+        return time, time, code
+    if surv.type is CensoringType.INTERVAL:
+        lower = surv.lower
+        assert lower is not None
+        upper = surv.stop
+        code = status.copy()
+        with np.errstate(invalid="ignore"):
+            open_below = (code == 3) & (lower <= 0)
+            point = (code == 3) & (lower == upper)
+        time = np.where(open_below, upper, lower)
+        code = np.where(open_below, 2.0, np.where(point, 1.0, code))
+        time2 = np.where(code == 3, upper, time)
+        return time, time2, code
+    raise NotImplementedError(
+        f"{estimator} supports right-, left-, and interval-censored responses, "
+        f"not {surv.type.value!r}."
+    )
+
+
+def _error_parts(
+    dist: str, z: Array, *, Q: float = 0.0
+) -> tuple[Array, Array, Array, Array, Array]:
+    """The error's log-density, log-survival, and log-CDF at `z`, with the first two derivatives
+    of its log-density (the slope and the curvature)."""
     if dist in ("weibull", "exponential"):
-        e = np.exp(z)
-        return np.where(is_event, z - e, -e), np.where(is_event, 1.0 - e, -e), -e
-    if dist == "loglogistic":
-        f = logistic.cdf(z)
-        g = np.where(is_event, logistic.logpdf(z), logistic.logsf(z))
-        d1 = np.where(is_event, 1.0 - 2.0 * f, -f)
-        d2 = np.where(is_event, -2.0 * f * (1.0 - f), -f * (1.0 - f))
-        return g, d1, d2
+        with np.errstate(over="ignore"):
+            e = np.exp(z)
+        log_s = -e
+        with np.errstate(divide="ignore"):
+            log_cdf = np.log(-np.expm1(log_s))
+        return z - e, log_s, log_cdf, 1.0 - e, -e
     if dist == "lognormal":
-        log_f, log_s, slope, curve = norm.logpdf(z), norm.logsf(z), -z, -np.ones_like(z)
-    else:
-        log_f, log_s = _gengamma_log_density_survival(z, Q)
-        slope = _gengamma_slope(z, Q)
+        return norm.logpdf(z), norm.logsf(z), norm.logcdf(z), -z, -np.ones_like(z)
+    if dist == "gengamma":
         with np.errstate(over="ignore"):
             curve = -np.exp(Q * z)
+        return (
+            _gengamma_log_density(z, Q),
+            _gengamma_log_survival(z, Q),
+            _gengamma_log_cdf(z, Q),
+            _gengamma_slope(z, Q),
+            curve,
+        )
+    f = logistic.cdf(z)
+    return (
+        logistic.logpdf(z),
+        logistic.logsf(z),
+        logistic.logcdf(z),
+        1.0 - 2.0 * f,
+        -2.0 * f * (1.0 - f),
+    )
+
+
+def _log_between(log_s1: Array, log_s2: Array, log_c1: Array, log_c2: Array, z1: Array) -> Array:
+    """The log of $S(z_1) - S(z_2)$, from the upper tail above 0 and the lower tail below it.
+
+    `log_s` and `log_c` are the log-survival and the log-CDF at each bound.
+    """
+    with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+        upper = log_s1 + np.log(-np.expm1(log_s2 - log_s1))
+        lower = log_c2 + np.log(-np.expm1(log_c1 - log_c2))
+    return np.where(z1 > 0, upper, lower)
+
+
+def _row_pieces(
+    dist: str, z1: Array, z2: Array, code: Array, *, Q: float = 0.0
+) -> tuple[Array, Array, Array, Array, Array, Array]:
+    r"""Each row's log-likelihood term on the `z` scale, with its derivatives in `z1` and `z2`.
+
+    Returns `(g, g1, g2, g11, g12, g22)`. An exact row contributes the error's log-density at
+    `z1`, a right-censored row its log-survival, a left-censored row its log-CDF, and an
+    interval-censored row $\log(S(z_1) - S(z_2))$. Only interval rows depend on `z2`, so `g2`,
+    `g12`, and `g22` are 0 on the other rows.
+    """
+    log_f1, log_s1, log_c1, slope1, curve1 = _error_parts(dist, z1, Q=Q)
+    exact = code == 1
+    right = code == 0
+    interval = code == 3
+    g = np.where(exact, log_f1, np.where(right, log_s1, log_c1))
     with np.errstate(over="ignore", invalid="ignore"):
-        h = np.exp(log_f - log_s)
-        d2 = np.where(is_event, curve, -h * (h + slope))
-    g = np.where(is_event, log_f, log_s)
-    d1 = np.where(is_event, slope, -h)
-    return g, d1, d2
+        h = np.exp(log_f1 - log_s1)
+        r = np.exp(log_f1 - log_c1)
+    g1 = np.where(exact, slope1, np.where(right, -h, r))
+    with np.errstate(over="ignore", invalid="ignore"):
+        g11 = np.where(exact, curve1, np.where(right, -h * (h + slope1), r * (slope1 - r)))
+    g2 = np.zeros_like(z1)
+    g12 = np.zeros_like(z1)
+    g22 = np.zeros_like(z1)
+    if interval.any():
+        zi1 = z1[interval]
+        zi2 = z2[interval]
+        log_f2, log_s2, log_c2, slope2, _ = _error_parts(dist, zi2, Q=Q)
+        log_gap = _log_between(log_s1[interval], log_s2, log_c1[interval], log_c2, zi1)
+        with np.errstate(over="ignore", invalid="ignore"):
+            u1 = np.exp(log_f1[interval] - log_gap)
+            u2 = np.exp(log_f2 - log_gap)
+            g11[interval] = -u1 * slope1[interval] - u1**2
+            g12[interval] = u1 * u2
+            g22[interval] = u2 * slope2 - u2**2
+        g[interval] = log_gap
+        g1[interval] = -u1
+        g2[interval] = u2
+    return g, g1, g2, g11, g12, g22
 
 
 def _aft_terms(
-    theta: Array, x: Array, log_t: Array, event: Array, dist: str, *, Q: float = 0.0
+    theta: Array, x: Array, response: _Response, dist: str, *, Q: float = 0.0
 ) -> tuple[float, Array, Array]:
     """Log-likelihood of the AFT model with its gradient and Hessian in `theta`.
 
     `theta` is `(beta, log sigma)`, or `beta` alone for the exponential. The density is on the
-    time scale, so events carry the Jacobian `-log(sigma) - log(t)`.
+    time scale, so exact rows carry the Jacobian `-log(sigma) - log(t)`.
     """
     p = x.shape[1]
     fixed_scale = dist == "exponential"
     s = 0.0 if fixed_scale else float(theta[p])
     sigma = np.exp(s)
-    z = (log_t - x @ theta[:p]) / sigma
-    g, d1, d2 = _error_pieces(dist, z, event, Q=Q)
-    loglik = float(np.sum(g - event * (s + log_t)))
+    eta = x @ theta[:p]
+    z1 = (response.log_t - eta) / sigma
+    z2 = (response.log_t2 - eta) / sigma
+    exact = response.exact
+    g, g1, g2, g11, g12, g22 = _row_pieces(dist, z1, z2, response.code, Q=Q)
+    loglik = float(np.sum(g) - np.sum(np.where(exact, s + response.log_t, 0.0)))
     if not np.isfinite(loglik):
         return -np.inf, np.zeros(0), np.zeros((0, 0))
-    gradient = x.T @ (-d1 / sigma)
-    hessian = (x * (d2 / sigma**2)[:, None]).T @ x
+    a: Array = g1 + g2
+    c = g11 + 2.0 * g12 + g22
+    gradient = x.T @ (-a / sigma)
+    hessian = (x * (c / sigma**2)[:, None]).T @ x
     if not fixed_scale:
-        h_bs = x.T @ ((d2 * z + d1) / sigma)
-        h_ss = float(np.sum(d2 * z**2 + d1 * z))
-        gradient = np.append(gradient, np.sum(-d1 * z - event))
+        b = g1 * z1 + g2 * z2
+        d = (g11 + g12) * z1 + (g12 + g22) * z2
+        e = g11 * z1**2 + 2.0 * g12 * z1 * z2 + g22 * z2**2
+        h_bs = x.T @ ((d + a) / sigma)
+        h_ss = float(np.sum(e + b))
+        gradient = np.append(gradient, -np.sum(b) - np.sum(exact))
         hessian = np.block([[hessian, h_bs[:, None]], [h_bs[None, :], np.array([[h_ss]])]])
     return loglik, gradient, hessian
 
 
-def _gengamma_terms(
-    theta: Array, x: Array, log_t: Array, event: Array
-) -> tuple[float, Array, Array]:
+def _aft_loglik(
+    beta: Array, sigma: float, x: Array, response: _Response, dist: str, *, Q: float = 0.0
+) -> float:
+    """The AFT log-likelihood alone, for the quasi-Newton searches."""
+    eta = x @ beta
+    z1 = (response.log_t - eta) / sigma
+    z2 = (response.log_t2 - eta) / sigma
+    g = _row_pieces(dist, z1, z2, response.code, Q=Q)[0]
+    exact = response.exact
+    return float(np.sum(g) - np.sum(np.where(exact, np.log(sigma) + response.log_t, 0.0)))
+
+
+def _gengamma_terms(theta: Array, x: Array, response: _Response) -> tuple[float, Array, Array]:
     """Generalized gamma log-likelihood with its gradient and Hessian in `(beta, log sigma, Q)`.
 
     The derivatives in `(beta, log sigma)` are exact at each `Q`, and those in `Q` are five-point
@@ -225,9 +360,9 @@ def _gengamma_terms(
     """
     Q = float(theta[-1])
     rest = theta[:-1]
-    mid = _aft_terms(rest, x, log_t, event, "gengamma", Q=Q)
+    mid = _aft_terms(rest, x, response, "gengamma", Q=Q)
     h = 1e-3
-    sides = [_aft_terms(rest, x, log_t, event, "gengamma", Q=Q + d * h) for d in (-2, -1, 1, 2)]
+    sides = [_aft_terms(rest, x, response, "gengamma", Q=Q + d * h) for d in (-2, -1, 1, 2)]
     values = [side[0] for side in sides]
     if not np.isfinite(mid[0]) or not np.all(np.isfinite(values)):
         return -np.inf, np.zeros(0), np.zeros((0, 0))
@@ -282,28 +417,45 @@ def _newton_maximize(
             step = step / 2.0
             halvings += 1
             candidate = terms(theta + step)
+        if not (np.isfinite(candidate[0]) and candidate[0] >= current[0] - 1e-12):
+            # No step along the Newton direction keeps the log-likelihood finite and no lower,
+            # which happens when it's unbounded (a scale heading to 0, say).
+            break
         change = candidate[0] - current[0]
         theta = theta + step
         current = candidate
         if abs(change) <= tol * (abs(current[0]) + tol):
             converged = True
             break
+    if converged:
+        # The log-likelihood settles before the estimates do, so one more step brings them to
+        # their limit (Newton-Raphson converges quadratically there).
+        step = _newton_step(-current[2], current[1])
+        candidate = terms(theta + step)
+        if np.isfinite(candidate[0]) and candidate[0] >= current[0] - 1e-12:
+            theta = theta + step
+            current = candidate
     return theta, float(current[0]), -current[2], converged
 
 
 def _aft_newton(
-    x: Array, log_t: Array, event: Array, dist: str, *, Q: float = 0.0
+    x: Array, response: _Response, dist: str, *, Q: float = 0.0
 ) -> tuple[Array, float, Array, bool]:
-    """Fit the AFT model by Newton-Raphson, starting from least squares on all the rows."""
-    beta, *_ = np.linalg.lstsq(x, log_t, rcond=None)
+    """Fit the AFT model by Newton-Raphson, starting from least squares on all the rows.
+
+    Least squares takes each interval at the midpoint of its log bounds.
+    """
+    interval = response.code == 3
+    center = np.where(interval, (response.log_t + response.log_t2) / 2.0, response.log_t)
+    beta, *_ = np.linalg.lstsq(x, center, rcond=None)
     theta = np.asarray(beta, dtype=float)
     if dist != "exponential":
-        spread = float(np.sqrt(np.mean((log_t - x @ theta) ** 2)))
+        spread = float(np.sqrt(np.mean((center - x @ theta) ** 2)))
         theta = np.append(theta, np.log(max(spread, 1e-3)))
-    return _newton_maximize(theta, lambda th: _aft_terms(th, x, log_t, event, dist, Q=Q))
+    return _newton_maximize(theta, lambda th: _aft_terms(th, x, response, dist, Q=Q))
 
 
-def _gengamma_newton(x: Array, log_t: Array, event: Array) -> tuple[Array, float, Array, bool]:
+def _gengamma_newton(x: Array, response: _Response) -> tuple[Array, float, Array, bool]:
     """Fit the generalized gamma, with `theta = (beta, log sigma, Q)`.
 
     The start is the best of the fits over a grid of fixed values of `Q`, and Newton-Raphson then
@@ -312,7 +464,7 @@ def _gengamma_newton(x: Array, log_t: Array, event: Array) -> tuple[Array, float
     best: tuple[float, Array, float] | None = None
     for q in np.arange(-6, 7) * 0.5:
         try:
-            theta_q, loglik_q, _, _ = _aft_newton(x, log_t, event, "gengamma", Q=float(q))
+            theta_q, loglik_q, _, _ = _aft_newton(x, response, "gengamma", Q=float(q))
         except (ValueError, np.linalg.LinAlgError):
             continue
         if np.isfinite(loglik_q) and (best is None or loglik_q > best[0]):
@@ -320,7 +472,7 @@ def _gengamma_newton(x: Array, log_t: Array, event: Array) -> tuple[Array, float
     if best is None:
         raise ValueError("The generalized gamma likelihood isn't finite for any starting Q.")
     start = np.append(best[1], best[2])
-    return _newton_maximize(start, lambda th: _gengamma_terms(th, x, log_t, event))
+    return _newton_maximize(start, lambda th: _gengamma_terms(th, x, response))
 
 
 def _error_quantile(dist: str, p: Array, *, Q: float = 0.0) -> Array:
@@ -564,10 +716,9 @@ class AFT:
     AFT models are useful when you want explicit, interpretable survival time predictions or when
     the parametric assumptions are reasonable. Unlike Cox models, they require choosing a
     distributional family (Weibull, exponential, lognormal, loglogistic, or generalized gamma).
-    Call `fit()` with a
-    right-censored `Surv` response and a design matrix. The model automatically adds an intercept
-    and estimates coefficients (on the log-time scale), the scale parameter, and standard errors via
-    maximum likelihood.
+    Call `fit()` with a right-, left-, or interval-censored `Surv` response and a design matrix. The
+    model automatically adds an intercept and estimates coefficients (on the log-time scale), the
+    scale parameter, and standard errors via maximum likelihood.
 
     The likelihood is maximized by Newton-Raphson with exact derivatives in the coefficients and
     the log scale. Coefficients on the log-time scale can be exponentiated to obtain
@@ -610,10 +761,11 @@ class AFT:
 
     Details
     -------
-    Call `fit(surv, covariates)` with a right-censored `Surv` response and a covariate design (a 2-D
-    array or a dataframe). An intercept is added automatically; rows with missing covariates are
-    dropped. Results are exposed as arrays (`coef_`, `scale_`, `std_error_`{.gd-no-link}, `z_`,
-    `p_value_`) and as tidy frames via `to_frame()` (optionally `format=`) and `greenwood.tidy`.
+    Call `fit(surv, covariates)` with a right-, left-, or interval-censored `Surv` response and a
+    covariate design (a 2-D array or a dataframe). An intercept is added automatically, and rows
+    with missing covariates are dropped. Results are exposed as arrays (`coef_`, `scale_`,
+    `std_error_`{.gd-no-link}, `z_`, `p_value_`) and as tidy frames via `to_frame()` (optionally
+    `format=`) and `greenwood.tidy`.
 
     Examples
     --------
@@ -699,10 +851,11 @@ class AFT:
     def fit(self, surv: Surv | Outcome | str, covariates: Any = None, *, data: Any = None) -> AFT:
         r"""Fit the accelerated failure time model to survival data.
 
-        Fits a parametric accelerated failure time (AFT) model to a right-censored response and
-        covariates. The AFT models the log-survival time as a linear regression on covariates plus a
-        random error from a specified parametric distribution (Weibull, exponential, log-normal,
-        log-logistic, or generalized gamma). An intercept is added automatically.
+        Fits a parametric accelerated failure time (AFT) model to a right-, left-, or
+        interval-censored response and covariates. The AFT models the log-survival time as a
+        linear regression on covariates plus a random error from a specified parametric
+        distribution (Weibull, exponential, log-normal, log-logistic, or generalized gamma). An
+        intercept is added automatically.
 
         The AFT is a parametric alternative to Cox regression, providing a fully specified survival
         distribution at the cost of stronger distributional assumptions. Unlike Cox, AFT supports
@@ -713,10 +866,12 @@ class AFT:
         Parameters
         ----------
         surv
-            A right-censored `Surv` response, built with `gw.Surv(time=..., event=...)`.
-            Interval-censored or other response types raise `NotImplementedError`.
-            An `Outcome` or a formula string such as `'Surv(time, status == 2) ~ age + sex'` is also
-            accepted, with its columns read from `data`. The right-hand side sets `covariates`.
+            A `Surv` response. A right-censored one is built with `gw.Surv(time=..., event=...)`,
+            a left-censored one with `type="left"`, and an interval-censored one with
+            `type="interval"` or `type="interval2"`. A counting-process (start, stop] response
+            raises `NotImplementedError`. An `Outcome` or a formula string such as
+            `'Surv(time, status == 2) ~ age + sex'` is also accepted, with its columns read from
+            `data`. The right-hand side sets `covariates`.
         covariates
             A dataframe (pandas or polars), a 2-D array, or a formula string (e.g., `"age + sex"`)
             evaluated against the `data` argument.
@@ -724,8 +879,9 @@ class AFT:
         data
             A data frame (pandas, Polars, PyArrow, DuckDB, a lazy frame, ...) holding the columns
             named by the response and `covariates`. When `surv`{.gd-no-link} is an `Outcome` or a
-            formula, rows with a missing value in any column used are dropped before fitting.
-            Covariate formula strings and lists of column names are also resolved here.
+            formula, rows with a missing value in any column used are dropped before fitting. A
+            missing interval bound is the exception, since it leaves that side of the interval
+            open. Covariate formula strings and lists of column names are also resolved here.
 
         Returns
         -------
@@ -752,6 +908,13 @@ class AFT:
         statistics on the CDF scale, which stays bounded where the ordinary likelihood can diverge
         as $\gamma$ approaches the smallest observed time.
 
+        Each row adds the log-likelihood of what's known about it. An exact time adds its log
+        density, a right-censored one its log survival, a left-censored one its log CDF, and an
+        interval the log of the probability between its bounds. An interval whose lower bound is 0
+        (or missing) is left-censored at its upper bound, one with no upper bound is right-censored,
+        and one whose bounds are equal is an exact time. Under `method="mps"`, only exact rows enter
+        the spacings, and every censored row keeps its log-likelihood term.
+
         Examples
         --------
         Fit a log-normal AFT model on the bundled `lung` dataset with `age` and `sex` as covariates:
@@ -774,6 +937,24 @@ class AFT:
         aft_weibull = gw.AFT(dist="weibull").fit(death, covariates="age + sex", data=lung)
         aft_weibull
         ```
+
+        When deaths are only known to fall between clinic visits, give each one the visits on
+        either side of it. Here visits come every 90 days. A death before the first visit has a
+        lower bound of 0, so it's left-censored at 90 days. A censored patient has no upper bound,
+        so a missing `upper` keeps that row right-censored:
+
+        ```{python}
+        import polars as pl
+
+        visit = ((pl.col("time") - 1) // 90) * 90
+        died = pl.col("status") == 2
+        visits = lung.with_columns(
+            lower=pl.when(died).then(visit).otherwise(pl.col("time")),
+            upper=pl.when(died).then(visit + 90),
+        )
+
+        gw.AFT(dist="weibull").fit("Surv(lower, upper, type='interval2') ~ age + sex", data=visits)
+        ```
         """
         bound = bind_fit_inputs(
             surv,
@@ -789,21 +970,14 @@ class AFT:
         self._n_input = bound.n_input
         self.n_dropped_ = bound.n_dropped
 
-        from ._surv import CensoringType
-
-        if surv.type is not CensoringType.RIGHT:
-            raise NotImplementedError(
-                f"AFT currently supports right-censored responses, not {surv.type.value!r}."
-            )
-
         design, cov_names, self._design_spec = _design_matrix_spec(covariates, data)
         if design.shape[0] != surv.n:
             raise ValueError("Covariates and response must have the same number of rows.")
 
-        time = surv.stop
-        event = surv.event
-        keep = (~np.isnan(design).any(axis=1)) & (time > 0)
-        design, time, event = design[keep], time[keep], event[keep]
+        time, time2, code = _censored_times(surv, estimator="AFT")
+        with np.errstate(invalid="ignore"):
+            keep = (~np.isnan(design).any(axis=1)) & ~np.isnan(code) & (time > 0)
+        design, time, time2, code = design[keep], time[keep], time2[keep], code[keep]
 
         x = np.column_stack([np.ones(design.shape[0]), design])
         names = ["(Intercept)", *cov_names]
@@ -811,48 +985,66 @@ class AFT:
         has_scale = self.dist != "exponential"
         has_Q = self.dist == "gengamma"
         has_threshold = self.threshold
+        # The smallest time is an interval's lower bound or a left-censored row's upper bound.
         t_min = float(time.min())
         # Keep the threshold strictly below every observed time (censored or exact): the
         # likelihood/spacings need log(time - threshold) to be defined for all of them.
         gamma_bound = t_min - 1e-6 * max(t_min, 1.0)
 
-        def _shifted_log_time(gamma: float) -> Array:
-            return np.log(np.clip(time - gamma, 1e-300, None))
+        def _response_at(gamma: float) -> _Response:
+            return _Response(
+                np.log(np.clip(time - gamma, 1e-300, None)),
+                np.log(np.clip(time2 - gamma, 1e-300, None)),
+                code,
+            )
 
-        def _unpack(params: Array) -> tuple[Array, float, float, float, float]:
+        def _unpack(params: Array) -> tuple[Array, float, float, float]:
             beta = params[:n_coef]
-            log_sigma = float(params[n_coef]) if has_scale else 0.0
-            sigma = float(np.exp(log_sigma))
+            sigma = float(np.exp(params[n_coef])) if has_scale else 1.0
             q_val = float(params[n_coef + 1]) if has_Q else 0.0
             gamma = float(params[-1]) if has_threshold else 0.0
-            return beta, sigma, log_sigma, q_val, gamma
+            return beta, sigma, q_val, gamma
+
+        exact = code == 1
+        # A right-censored response keeps the plain density-and-survival form, whose values the
+        # threshold search was tuned on.
+        right_only = bool(np.all((code == 0) | exact))
+        event = exact.astype(float)
 
         def neg_loglik(params: Array) -> float:
-            beta, sigma, log_sigma, q_val, gamma = _unpack(params)
-            log_t = _shifted_log_time(gamma)
-            z = (log_t - x @ beta) / sigma
+            beta, sigma, q_val, gamma = _unpack(params)
+            response = _response_at(gamma)
+            if not right_only:
+                return -_aft_loglik(beta, sigma, x, response, self.dist, Q=q_val)
+            z = (response.log_t - x @ beta) / sigma
             log_f, log_s = _log_density_survival(self.dist, z, Q=q_val)
-            ll = event * (log_f - log_sigma - log_t) + (1.0 - event) * log_s
+            log_sigma = float(params[n_coef]) if has_scale else 0.0
+            ll = event * (log_f - log_sigma - response.log_t) + (1.0 - event) * log_s
             return -float(ll.sum())
 
         def neg_mps(params: Array) -> float:
             r"""Negative maximum-product-of-spacings objective (Cheng & Amin 1983).
 
             Exact observations contribute consecutive gaps between sorted CDF values (bounded,
-            unlike a raw density, so a threshold parameter cannot drive this to $-\infty$);
-            censored observations keep the ordinary $\log S$ contribution (Cheng & Stephens 1989).
-            Every subject's error is standardized to the same distribution regardless of
-            covariates, so sorting by $z$ generalizes the univariate spacing construction to
-            the regression setting.
+            unlike a raw density, so a threshold parameter cannot drive this to $-\infty$).
+            Censored observations keep their ordinary log-likelihood terms (Cheng & Stephens
+            1989): $\log S$ when right-censored, $\log F$ when left-censored, and the log of the
+            probability between the bounds when interval-censored. Every subject's error is
+            standardized to the same distribution regardless of covariates, so sorting by $z$
+            generalizes the univariate spacing construction to the regression setting.
             """
-            beta, sigma, _log_sigma, q_val, gamma = _unpack(params)
-            log_t = _shifted_log_time(gamma)
-            z = (log_t - x @ beta) / sigma
-            exact = event.astype(bool)
+            beta, sigma, q_val, gamma = _unpack(params)
+            response = _response_at(gamma)
+            eta = x @ beta
+            z = (response.log_t - eta) / sigma
             obj = 0.0
             if (~exact).any():
-                _, log_s_c = _log_density_survival(self.dist, z[~exact], Q=q_val)
-                obj += float(log_s_c.sum())
+                if right_only:
+                    g = _log_density_survival(self.dist, z[~exact], Q=q_val)[1]
+                else:
+                    z2 = (response.log_t2 - eta) / sigma
+                    g = _row_pieces(self.dist, z[~exact], z2[~exact], code[~exact], Q=q_val)[0]
+                obj += float(g.sum())
             if exact.any():
                 z_exact = np.sort(z[exact])
                 cdf = _cdf(self.dist, z_exact, Q=q_val)
@@ -873,9 +1065,9 @@ class AFT:
             # method="mps", the MLE is the starting point: MPS and MLE are asymptotically
             # equivalent, and the MPS objective's sort-induced kinks make a naive start harder.
             if has_Q:
-                x0, _, mle_info, converged = _gengamma_newton(x, np.log(time), event)
+                x0, _, mle_info, converged = _gengamma_newton(x, _response_at(0.0))
             else:
-                x0, _, mle_info, converged = _aft_newton(x, np.log(time), event, self.dist)
+                x0, _, mle_info, converged = _aft_newton(x, _response_at(0.0), self.dist)
             if not converged:
                 warnings.warn(f"The {self.dist} AFT fit didn't converge.", stacklevel=2)
         elif self.method == "mps":
@@ -899,13 +1091,16 @@ class AFT:
                     x0_t = x0_base.copy()
                     x0_t[0] = float(np.log(np.clip(time - gamma0, 1e-6, None)).mean())
                     x0_t = np.concatenate([x0_t, [gamma0]])
-                    res_t = minimize(
-                        obj_fn,
-                        x0_t,
-                        method="L-BFGS-B",
-                        bounds=bounds,
-                        options={"maxiter": 2000, "ftol": 1e-12, "gtol": 1e-10},
-                    )
+                    # (The search can step where the objective is infinite, and its finite
+                    # differences there are undefined.)
+                    with np.errstate(invalid="ignore"):
+                        res_t = minimize(
+                            obj_fn,
+                            x0_t,
+                            method="L-BFGS-B",
+                            bounds=bounds,
+                            options={"maxiter": 2000, "ftol": 1e-12, "gtol": 1e-10},
+                        )
                     if best_fit is None or res_t.fun < best_fit.fun:
                         best_fit = res_t
                 return best_fit
@@ -965,9 +1160,9 @@ class AFT:
         self.loglik_ = -neg_loglik(params)
         self.n_ = int(keep.sum())
         self.n_dropped_ = max(getattr(self, "_n_input", self.n_) - self.n_, 0)
-        self.n_event_ = int(event.sum())
-        self._log_t = _shifted_log_time(self.threshold_)
-        self._event = event
+        # Every row that isn't right-censored holds an event, at a known time or within bounds.
+        self.n_event_ = int(np.sum(code != 0))
+        self._response = _response_at(self.threshold_)
 
         z = float(norm.ppf(1.0 - (1.0 - self.conf_level) / 2.0))
         self.z_ = self.coef_ / self.std_error_
@@ -1161,15 +1356,20 @@ class AFT:
         type
             Type of residuals to return:
 
-            - `"response"`: Raw residuals on the log-time scale, $\log(t) - X\hat\beta$. One per
-            observation.
+            - `"response"`: Raw residuals on the time scale, $\tilde t_i - \exp(x_i^\top\hat\beta)$.
+            Here $\tilde t_i$ is the observed time, or for a censored row the time whose location
+            fits that row best (see Details). One per observation.
             - `"cox_snell"`: $-\log \hat S(t_i \mid x_i)$, the estimated cumulative hazard at the
             observed time. Under a correct model, these follow $\text{Exp}(1)$ for uncensored
-            observations.
+            observations. Needs a right-censored response.
             - `"martingale"` (default): $\delta_i - r^{CS}_i$ where $\delta$ is the event indicator
-            and $r^{CS}$ is the Cox-Snell residual. Range $(-\infty, 1]$.
-            - `"deviance"`: Signed likelihood-ratio residuals. Positive for censored observations;
-            signed by $z$ for events. More symmetrically distributed than martingale residuals.
+            and $r^{CS}$ is the Cox-Snell residual. Range $(-\infty, 1]$. Needs a right-censored
+            response.
+            - `"deviance"`: Signed likelihood-ratio residuals,
+            $\pm\sqrt{2(\ell^{sat}_i - \hat\ell_i)}$. Positive for right-censored observations and
+            negative for left-censored ones. An exact or interval-censored row is positive when its
+            best-fitting time lies above the fitted one. More symmetrically distributed than
+            martingale residuals.
             - `"score"`: Efficient score residuals (derivative of each observation's log-likelihood
             contribution w.r.t. the coefficients). One row per observation, one column per term.
             - `"dfbeta"`: Approximate change in each coefficient if observation $i$ were deleted.
@@ -1188,6 +1388,28 @@ class AFT:
             For `"response"`, `"cox_snell"`, `"martingale"`, and `"deviance"`: a 1-D array (one
             value per observation). For all other types: a DataFrame with one column per term.
 
+        Raises
+        ------
+        ValueError
+            If `type` is `"cox_snell"` or `"martingale"` and the response has left- or
+            interval-censored rows. Both residuals compare an event indicator with the cumulative
+            hazard at a single observed time, which those rows don't have.
+
+        Details
+        -------
+        The deviance and response residuals compare each row's fitted log-likelihood with its
+        saturated one, the largest it can reach when the row gets its own location. An exact row
+        reaches it at its observed log time, and a right- or left-censored row by letting its
+        location run off to infinity (so it contributes 0). An interval-censored row reaches it at
+        the location that puts the most probability between its bounds. For the log-normal and
+        log-logistic errors that's the interval's midpoint on the log scale. The extreme-value
+        error (Weibull and exponential) has its own center in closed form, and the generalized
+        gamma's is found numerically.
+
+        The score, `dfbeta`, and `dfbetas` residuals come from each row's score in every parameter,
+        including the log scale (and `Q` for the generalized gamma). `dfbeta` is the score matrix
+        times the full covariance matrix, keeping the coefficient columns.
+
         Examples
         --------
         ```{python}
@@ -1204,57 +1426,140 @@ class AFT:
         ```
         """
         if type == "response":
-            return np.exp(self._log_t) - np.exp(self._x @ self.coef_)
+            eta = self._x @ self.coef_
+            return np.exp(self._saturated()[1]) - np.exp(eta)
         if type == "cox_snell":
             return self._cox_snell_residuals()
         if type == "martingale":
-            return self._event.astype(float) - self._cox_snell_residuals()
+            return self._response.exact.astype(float) - self._cox_snell_residuals()
         if type == "deviance":
-            z = (self._log_t - self._x @ self.coef_) / self.scale_
-            log_f, log_s = _log_density_survival(self.dist, z, Q=self._q)
-            event = self._event.astype(float)
-            log_f_0, _ = _log_density_survival(self.dist, np.zeros(1), Q=self._q)
-            d2_event = 2.0 * (float(log_f_0[0]) - log_f)
-            d2_censor = -2.0 * log_s
-            d2 = np.where(event == 1, d2_event, d2_censor)
-            sign = np.where(event == 1, np.sign(z), 1.0)
-            return sign * np.sqrt(np.clip(d2, 0.0, None))
+            g, g1, g2 = self._pieces()[:3]
+            best = self._saturated()[0]
+            # Signed by the change in location that would raise the row's log-likelihood. The
+            # errors are all log-concave, so this is the sign of the Newton step toward the
+            # saturated fit.
+            return -np.sign(g1 + g2) * np.sqrt(np.clip(2.0 * (best - g), 0.0, None))
+        n = len(self.coef_)
         if type == "score":
-            scores = self._score_residuals()
+            scores = self._score_residuals()[:, :n]
             data = {name: scores[:, j] for j, name in enumerate(self.term_names_)}
             return to_dataframe(data, format=format)
-        if type == "dfbeta":
-            scores = self._score_residuals()
-            n = len(self.coef_)
-            vcov_beta = self.vcov_[:n, :n]
-            dfb = scores @ vcov_beta
+        if type in ("dfbeta", "dfbetas"):
+            dfb = (self._score_residuals() @ self.vcov_)[:, :n]
+            if type == "dfbetas":
+                dfb = dfb / self.std_error_[None, :]
             data = {name: dfb[:, j] for j, name in enumerate(self.term_names_)}
-            return to_dataframe(data, format=format)
-        if type == "dfbetas":
-            scores = self._score_residuals()
-            n = len(self.coef_)
-            vcov_beta = self.vcov_[:n, :n]
-            dfb = scores @ vcov_beta
-            dfbs = dfb / self.std_error_[None, :]
-            data = {name: dfbs[:, j] for j, name in enumerate(self.term_names_)}
             return to_dataframe(data, format=format)
         valid = "', '".join(sorted(self._RESIDUAL_TYPES))
         raise ValueError(f"Unknown residual type {type!r}; use one of '{valid}'.")
 
+    def _pieces(self, *, Q: float | None = None) -> tuple[Array, Array, Array, Array, Array]:
+        """Each row's `g`, `g1`, and `g2` at the estimates (see `_row_pieces`), with `z1` and
+        `z2`. `Q` overrides the fitted shape."""
+        eta = self._x @ self.coef_
+        z1 = (self._response.log_t - eta) / self.scale_
+        z2 = (self._response.log_t2 - eta) / self.scale_
+        q = self._q if Q is None else Q
+        g, g1, g2 = _row_pieces(self.dist, z1, z2, self._response.code, Q=q)[:3]
+        return g, g1, g2, z1, z2
+
+    def _saturated(self) -> tuple[Array, Array]:
+        r"""Each row's saturated log-likelihood on the `z` scale, and the log-time where it's
+        reached (the center of the response residual).
+
+        The saturated fit gives each row its own location. A right- or left-censored row can then
+        reach probability 1, and an exact row puts its time at the error's mode, $z = 0$. An
+        interval-censored row puts the most probability it can between its bounds. With
+        $w = (y_2 - y_1) / \sigma$, that's $\tanh(w/4)$ for the logistic, $2\Phi(w/2) - 1$ for
+        the normal (both centered on the midpoint), and $e^{-c}(1 - e^{-w})$ for the extreme value
+        with $c = w / (e^w - 1)$, at the location $y_1 - \sigma \log c$. The generalized gamma's
+        is found numerically.
+        """
+        from scipy.optimize import minimize_scalar
+        from scipy.special import erf
+
+        response = self._response
+        code = response.code
+        sigma = self.scale_
+        q = self._q
+        log_f_0 = float(_error_parts(self.dist, np.zeros(1), Q=q)[0][0])
+        best = np.where(code == 1, log_f_0, 0.0)
+        center = response.log_t.copy()
+        rows = np.flatnonzero(code == 3)
+        if rows.size == 0:
+            return best, center
+        y1 = response.log_t[rows]
+        y2 = response.log_t2[rows]
+        w = (y2 - y1) / sigma
+        if self.dist == "loglogistic":
+            best[rows] = np.log(np.tanh(w / 4.0))
+            center[rows] = (y1 + y2) / 2.0
+        elif self.dist == "lognormal":
+            best[rows] = np.log(erf(w / (2.0 * np.sqrt(2.0))))
+            center[rows] = (y1 + y2) / 2.0
+        elif self.dist in ("weibull", "exponential"):
+            c = w / np.expm1(w)
+            best[rows] = -c + np.log(-np.expm1(-w))
+            center[rows] = y1 - sigma * np.log(c)
+        else:
+            interval = np.array([3.0])
+            for k, i in enumerate(rows):
+                bounds = np.array([y1[k], y2[k]])
+
+                def row(eta: float, _b: Array = bounds) -> float:
+                    z = (_b - eta) / sigma
+                    return -float(_row_pieces("gengamma", z[:1], z[1:], interval, Q=q)[0][0])
+
+                found: Any = minimize_scalar(
+                    row,
+                    bounds=(y1[k] - 5.0 * sigma, y2[k] + 5.0 * sigma),
+                    method="bounded",
+                    options={"xatol": 1e-12},
+                )
+                best[i] = -float(found.fun)
+                center[i] = float(found.x)
+        return best, center
+
+    def _require_right(self, residual: str) -> None:
+        if not self._response.is_right:
+            raise ValueError(
+                f"{residual} residuals need a right-censored response, since they use the "
+                "cumulative hazard at each row's observed or censoring time."
+            )
+
     def _cox_snell_residuals(self) -> Array:
         """Cox-Snell residuals: estimated cumulative hazard at observed time."""
-        z = (self._log_t - self._x @ self.coef_) / self.scale_
+        self._require_right("Cox-Snell and martingale")
+        z = (self._response.log_t - self._x @ self.coef_) / self.scale_
         _, log_s = _log_density_survival(self.dist, z, Q=self._q)
         return -log_s
 
     def _score_residuals(self) -> Array:
-        """Per-observation score residuals w.r.t. the coefficient vector."""
-        z = (self._log_t - self._x @ self.coef_) / self.scale_
-        log_f, log_s = _log_density_survival(self.dist, z, Q=self._q)
-        dlogf = _dlogf_dz(self.dist, z, Q=self._q)
-        dlogs = -np.exp(log_f - log_s)
-        w = self._event * dlogf + (1.0 - self._event) * dlogs
-        return w[:, None] * (-self._x / self.scale_)
+        """Each row's score: its log-likelihood's derivatives in every parameter.
+
+        The columns follow `vcov_`: the coefficients, then the log scale, `Q`, and the threshold
+        when the model has them.
+        """
+        response = self._response
+        sigma = self.scale_
+        exact = response.exact.astype(float)
+        _, g1, g2, z1, z2 = self._pieces()
+        a: Array = g1 + g2
+        b: Array = g1 * z1 + g2 * z2
+        columns = [self._x * (-a / sigma)[:, None]]
+        if self.dist != "exponential":
+            columns.append((-b - exact)[:, None])
+        if self.Q_ is not None:
+            h = 1e-3
+            sides = [self._pieces(Q=self.Q_ + d * h)[0] for d in (-2, -1, 1, 2)]
+            d_q = (sides[0] - 8.0 * sides[1] + 8.0 * sides[2] - sides[3]) / (12.0 * h)
+            columns.append(d_q[:, None])
+        if self.threshold:
+            # d log(t - gamma) / d gamma is -1 / (t - gamma), at each bound.
+            d_y1 = -np.exp(-response.log_t)
+            d_y2 = -np.exp(-response.log_t2)
+            columns.append(((g1 / sigma - exact) * d_y1 + (g2 / sigma) * d_y2)[:, None])
+        return np.hstack(columns)
 
     def predict(
         self,
@@ -1849,7 +2154,7 @@ class AFT:
         lr_stats: list[float] = []
         p_values: list[float] = []
         for dist, df in sub_dists.items():
-            _, loglik, _, _ = _aft_newton(self._x, self._log_t, self._event, dist)
+            _, loglik, _, _ = _aft_newton(self._x, self._response, dist)
             n_params = n_coef + (0 if dist == "exponential" else 1)
             lr = max(2.0 * (self.loglik_ - loglik), 0.0)
             logliks.append(loglik)
