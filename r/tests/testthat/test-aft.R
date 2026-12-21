@@ -259,8 +259,6 @@ test_that("the methods agree with the object", {
   expect_identical(attr(logLik(exponential), "df"), 2L)
 })
 
-fixture_matrix <- function(rows) do.call(rbind, lapply(rows, r_numbers))
-
 test_that("the generalized gamma matches the fixture", {
   skip_if_no_shared_cases()
   skip_if_not_installed("survival")
