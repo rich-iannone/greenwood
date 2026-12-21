@@ -15,9 +15,9 @@ parametric(
 )
 }
 \arguments{
-\item{formula}{A formula with a right-censored \code{\link[=Surv]{Surv()}} response on the left and either \code{1} or
-the grouping variables on the right, such as \code{Surv(time, status) ~ 1} or
-\code{Surv(time, status) ~ sex}.}
+\item{formula}{A formula with a right-, left-, or interval-censored \code{\link[=Surv]{Surv()}} response on the
+left and either \code{1} or the grouping variables on the right, such as \code{Surv(time, status) ~ 1},
+\code{Surv(time, status) ~ sex}, or \code{Surv(lower, upper, type = "interval2") ~ 1}.}
 
 \item{data}{A data frame holding the variables in \code{formula}.}
 
@@ -40,8 +40,9 @@ the survival, cumulative hazard, hazard, and density at given times, \code{\link
 }
 \description{
 \code{parametric()} fits a Weibull, exponential, log-normal, or log-logistic distribution to
-right-censored survival times by maximum likelihood. It gives one fit for the whole sample, or
-one per group when the right-hand side of the formula names grouping variables.
+censored survival times by maximum likelihood. It gives one fit for the whole sample, or one per
+group when the right-hand side of the formula names grouping variables. The times can be
+right-, left-, or interval-censored, as in \code{\link[=aft]{aft()}}.
 }
 \details{
 Each distribution is the intercept-only \code{\link[=aft]{aft()}} model, \eqn{\log T = \mu + \sigma \varepsilon},
@@ -71,4 +72,10 @@ median(fit)
 
 # One log-normal fit per group
 parametric(Surv(time, status) ~ sex, data = lung, dist = "lognormal")
+
+# Deaths seen only at visits every 90 days, so each is known to lie between two visits
+visit <- ifelse(lung$status == 2, floor((lung$time - 1) / 90) * 90, lung$time)
+lung$lower <- visit
+lung$upper <- ifelse(lung$status == 2, visit + 90, NA)
+parametric(Surv(lower, upper, type = "interval2") ~ 1, data = lung, dist = "lognormal")
 }
