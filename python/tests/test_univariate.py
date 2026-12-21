@@ -38,9 +38,9 @@ def test_unfitted_repr() -> None:
     assert "weibull" in r
 
 
-def test_interval_censoring_not_supported() -> None:
-    y = Surv(time=[1, 2, 3], time2=[2, 3, 4], type="interval2")
-    with pytest.raises(NotImplementedError, match="right-censored"):
+def test_counting_process_not_supported() -> None:
+    y = Surv(time=[0, 1, 2], time2=[1, 2, 3], event=[1, 0, 1])
+    with pytest.raises(NotImplementedError, match="right-, left-, and interval-censored"):
         Parametric().fit(y)
 
 

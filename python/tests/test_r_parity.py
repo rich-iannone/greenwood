@@ -871,39 +871,33 @@ def test_aft_residuals_match_r(dist: str) -> None:
     fixture = load_fixture(f"aft_residuals_{dist}")
     model = gw.AFT(dist).fit(y, df[["age", "sex"]])
 
+    # The fixture's fits stop at survreg's default tolerance, which limits the agreement. The
+    # response residual is on the time scale, where the values run to the hundreds.
     resp = model.residuals("response")
-    assert_allclose_to_r(resp, fixture["response"], atol=1e-2, what=f"{dist} response")
+    assert_allclose_to_r(resp, fixture["response"], rtol=0.0, atol=1e-6, what=f"{dist} response")
 
     dev = model.residuals("deviance")
-    assert_allclose_to_r(dev, fixture["deviance"], atol=1e-4, what=f"{dist} deviance")
+    assert_allclose_to_r(dev, fixture["deviance"], rtol=0.0, atol=1e-9, what=f"{dist} deviance")
 
+    # dfbeta uses the score of every parameter, the log scale included, as survreg's does.
     dfb = model.residuals("dfbeta", format="pandas")
-    assert_allclose_to_r(
-        dfb["(Intercept)"].to_numpy(),
-        fixture["dfbeta_intercept"],
-        atol=2e-2,
-        what=f"{dist} dfbeta intercept",
-    )
-    assert_allclose_to_r(
-        dfb["age"].to_numpy(), fixture["dfbeta_age"], atol=1e-3, what=f"{dist} dfbeta age"
-    )
-    assert_allclose_to_r(
-        dfb["sex"].to_numpy(), fixture["dfbeta_sex"], atol=2e-2, what=f"{dist} dfbeta sex"
-    )
-
     dfbs = model.residuals("dfbetas", format="pandas")
-    assert_allclose_to_r(
-        dfbs["(Intercept)"].to_numpy(),
-        fixture["dfbetas_intercept"],
-        atol=1e-1,
-        what=f"{dist} dfbetas intercept",
-    )
-    assert_allclose_to_r(
-        dfbs["age"].to_numpy(), fixture["dfbetas_age"], atol=1e-1, what=f"{dist} dfbetas age"
-    )
-    assert_allclose_to_r(
-        dfbs["sex"].to_numpy(), fixture["dfbetas_sex"], atol=1e-1, what=f"{dist} dfbetas sex"
-    )
+    for term, key in (("(Intercept)", "intercept"), ("age", "age"), ("sex", "sex")):
+        expected = np.array(fixture[f"dfbeta_{key}"])
+        assert_allclose_to_r(
+            dfb[term].to_numpy(),
+            expected,
+            rtol=0.0,
+            atol=1e-9 * float(np.max(np.abs(expected))),
+            what=f"{dist} dfbeta {term}",
+        )
+        assert_allclose_to_r(
+            dfbs[term].to_numpy(),
+            fixture[f"dfbetas_{key}"],
+            rtol=0.0,
+            atol=1e-9,
+            what=f"{dist} dfbetas {term}",
+        )
 
 
 def test_aalen_johansen_cif_matches_r() -> None:
