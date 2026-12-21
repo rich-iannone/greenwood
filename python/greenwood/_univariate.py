@@ -1,7 +1,7 @@
 r"""Univariate parametric survival distributions.
 
-`Parametric` fits a parametric survival distribution to right-censored data by maximum
-likelihood, without covariates. This is the one-sample analogue of `AFT`: instead of
+`Parametric` fits a parametric survival distribution to right-, left-, or interval-censored data
+by maximum likelihood, without covariates. This is the one-sample analogue of `AFT`: instead of
 modelling how covariates shift the survival-time distribution, `Parametric` estimates the
 distribution parameters themselves (e.g., Weibull shape and scale).
 
@@ -22,21 +22,23 @@ returns an AIC/BIC comparison table for model selection.
 
 from __future__ import annotations
 
+import warnings
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import numpy.typing as npt
-from scipy.optimize import minimize
 from scipy.stats import norm
 
 from ._backends import to_dataframe
 from ._outcome import bind_fit_inputs
 from ._parametric import (
     _DISTS,
+    _aft_newton,
+    _censored_times,
     _error_quantile,
     _log_density_survival,
     _mean_survival_aft,
-    _num_hessian,
+    _Response,
 )
 from ._repr import dropped_note
 
@@ -60,9 +62,9 @@ _PARAM_NAMES: dict[str, list[str]] = {
 class Parametric:
     r"""Univariate parametric survival distribution.
 
-    Fits a parametric survival distribution to right-censored data by maximum likelihood, without
-    covariates. The result is a fully specified distribution that provides survival, hazard,
-    density, quantile, and mean-life predictions.
+    Fits a parametric survival distribution to right-, left-, or interval-censored data by maximum
+    likelihood, without covariates. The result is a fully specified distribution that provides
+    survival, hazard, density, quantile, and mean-life predictions.
 
     Use this when you want to explore which distributional family best describes your data (Weibull
     vs. log-normal vs. log-logistic) before moving to regression modelling, or when the scientific
@@ -152,7 +154,7 @@ class Parametric:
     # -- fit -----------------------------------------------------------------
 
     def fit(self, surv: Surv | Outcome | str, *, data: Any = None) -> Parametric:
-        r"""Fit the distribution to right-censored survival data by maximum likelihood.
+        r"""Fit the distribution to censored survival data by maximum likelihood.
 
         Maximises the likelihood of the parametric model $\log T = \mu + \sigma\varepsilon$
         (intercept-only AFT) over the observed and censored times. The result is stored on the
@@ -161,13 +163,18 @@ class Parametric:
         Parameters
         ----------
         surv
-            A right-censored `Surv` response built with `Surv(time=..., event=...)`.
-            An `Outcome` or a formula string such as `'Surv(time, status == 2)'` is also accepted,
+            A `Surv` response. A right-censored one is built with `Surv(time=..., event=...)`, a
+            left-censored one with `type="left"`, and an interval-censored one with
+            `type="interval"` or `type="interval2"`. An interval whose lower bound is 0 (or
+            missing) is left-censored at its upper bound, and one whose bounds are equal is an exact
+            time. A counting-process (start, stop] response raises `NotImplementedError`. An
+            `Outcome` or a formula string such as `'Surv(time, status == 2)'` is also accepted,
             with its columns read from `data`.
         data
             A data frame (pandas, Polars, PyArrow, DuckDB, a lazy frame, ...) holding the columns
             named by the response. When `surv`{.gd-no-link} is an `Outcome` or a formula, rows with
-            a missing value in any column used are dropped before fitting.
+            a missing value in any column used are dropped before fitting. A missing interval
+            bound is the exception, since it leaves that side of the interval open.
 
         Returns
         -------
@@ -190,6 +197,24 @@ class Parametric:
         # Fit a log-normal distribution
         gw.Parametric(dist="lognormal").fit(death, data=lung)
         ```
+
+        If deaths were only recorded at visits every 90 days, each one is known to lie between
+        the visits on either side of it. A missing `upper` keeps a censored patient
+        right-censored:
+
+        ```{python}
+        import polars as pl
+
+        visit = ((pl.col("time") - 1) // 90) * 90
+        died = pl.col("status") == 2
+        visits = lung.with_columns(
+            lower=pl.when(died).then(visit).otherwise(pl.col("time")),
+            upper=pl.when(died).then(visit + 90),
+        )
+        visit_death = gw.Outcome.surv(time="lower", time2="upper", type="interval2")
+
+        gw.Parametric(dist="lognormal").fit(visit_death, data=visits)
+        ```
         """
         bound = bind_fit_inputs(
             surv,
@@ -201,46 +226,30 @@ class Parametric:
         self._n_input = bound.n_input
         self.n_dropped_ = bound.n_dropped
 
-        from ._surv import CensoringType
+        time, time2, code = _censored_times(surv, estimator="Parametric")
+        with np.errstate(invalid="ignore"):
+            keep = ~np.isnan(code) & (time > 0)
+        time, time2, code = time[keep], time2[keep], code[keep]
+        response = _Response(np.log(time), np.log(time2), code)
 
-        if surv.type is not CensoringType.RIGHT:
-            raise NotImplementedError(
-                f"Parametric currently supports right-censored responses, not {surv.type.value!r}."
-            )
-
-        time = surv.stop
-        event = surv.event
-        keep = time > 0
-        time, event = time[keep], event[keep]
-        log_t = np.log(time)
-
+        # The intercept-only AFT model, fit by Newton-Raphson with its exact information.
         has_scale = self.dist != "exponential"
-
-        def neg_loglik(params: Array) -> float:
-            mu = params[0]
-            log_sigma = params[1] if has_scale else 0.0
-            sigma = np.exp(log_sigma)
-            z = (log_t - mu) / sigma
-            log_f, log_s = _log_density_survival(self.dist, z)
-            ll = event * (log_f - log_sigma - log_t) + (1.0 - event) * log_s
-            return -float(ll.sum())
-
-        x0 = np.array([float(log_t.mean())] + ([0.0] if has_scale else []))
-        result = minimize(neg_loglik, x0, method="BFGS", options={"gtol": 1e-8, "maxiter": 1000})
-        params = result.x
-
-        # Variance via numerical Hessian of the negative log-likelihood.
-        vcov_raw = np.linalg.inv(_num_hessian(neg_loglik, params))
+        x = np.ones((time.shape[0], 1))
+        params, loglik, info, converged = _aft_newton(x, response, self.dist)
+        if not converged:
+            warnings.warn(f"The {self.dist} fit didn't converge.", stacklevel=2)
+        vcov_raw = np.linalg.inv((info + info.T) / 2.0)
 
         # Store the AFT location-scale parameterisation.
         self._mu = float(params[0])
         self._log_sigma = float(params[1]) if has_scale else 0.0
         self._sigma = float(np.exp(self._log_sigma))
         self._vcov_raw = vcov_raw  # on (mu, log_sigma) scale
-        self.loglik_ = -float(result.fun)
+        self.loglik_ = loglik
         self.n_ = int(keep.sum())
         self.n_dropped_ = max(getattr(self, "_n_input", self.n_) - self.n_, 0)
-        self.n_event_ = int(event.sum())
+        # Every row that isn't right-censored holds an event, at a known time or within bounds.
+        self.n_event_ = int(np.sum(code != 0))
 
         # Natural parameters, SEs, and CIs.
         self._compute_natural_params()
@@ -673,8 +682,8 @@ def compare_distributions(
     Parameters
     ----------
     surv
-        A right-censored `Surv` response. An `Outcome` or a formula response such as
-        `'Surv(time, status == 2)'` is also accepted, with its columns read from `data`.
+        A right-, left-, or interval-censored `Surv` response. An `Outcome` or a formula response
+        such as `'Surv(time, status == 2)'` is also accepted, with its columns read from `data`.
     data
         A data frame (pandas, Polars, PyArrow, DuckDB, a lazy frame, ...) holding the columns named
         by the response. When `surv`{.gd-no-link} is an `Outcome` or a formula, rows with a missing
