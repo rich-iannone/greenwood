@@ -28,9 +28,9 @@ and the places where the R package differs from the Python one on purpose.
 | `PiecewiseExponential`, `PiecewiseExponential.baseline_hazard()` | `piecewise_exponential()`, `baseline_hazard(fit)` | `glm()` on the split data, the exponential `aft()`, and the Python values |
 | `MixtureCure` | `mixture_cure()` | `cure_ph_e1684`, `glm()` and `coxph()` for the EM steps, and the Python values |
 | `IPCRidge` | `ipc_ridge()` | `ipcridge_lung`, and `lm()` for the unpenalized and unstandardized fits |
-| `AFT` | `aft()` | `aft_*` (the generalized gamma in `aft_gengamma`), `aft_residuals_*`, `predict_*` |
-| `AFT.test_distributions()` | `test_distributions(fit)` | the nested fits in `aft_gengamma` |
-| `Parametric`, `compare_distributions()` | `parametric()`, `compare_distributions()` | `parametric_*` |
+| `AFT` | `aft()` | `aft_*` (the generalized gamma in `aft_gengamma`), `aft_residuals_*`, `predict_*`, and `aft_censored_*` for left- and interval-censored responses |
+| `AFT.test_distributions()` | `test_distributions(fit)` | the nested fits in `aft_gengamma` and `aft_censored_gengamma` |
+| `Parametric`, `compare_distributions()` | `parametric()`, `compare_distributions()` | `parametric_*`, and `parametric_censored_*` for left- and interval-censored responses |
 | `AalenJohansen`, `grays_test()` | `aalen_johansen()`, `grays_test()` | `cif_mgus2`, `grays_test_*` |
 | `FineGray` | `fine_gray()` | `finegray_mgus2_pcm` |
 | `CauseSpecificCox` | `cause_specific_cox()` | `cox_ph()` and `coxph()` on the recoded response, and the Python values |

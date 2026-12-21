@@ -29,11 +29,16 @@ matrix with one row per row of the data and one column per parameter.
 \details{
 \itemize{
 \item \code{"response"}: the observed time minus the time predicted by the location,
-\eqn{t - \gamma - \exp(\eta)}.
-\item \code{"cox_snell"}: \eqn{-\log S(t)}, the fitted cumulative hazard at the observed time.
-\item \code{"martingale"}: the event indicator minus the Cox-Snell residual.
+\eqn{t - \gamma - \exp(\eta)}. For an interval-censored row, the observed time is the one
+whose location fits the row best (see Details).
+\item \code{"cox_snell"}: \eqn{-\log S(t)}, the fitted cumulative hazard at the observed time. Needs a
+right-censored response.
+\item \code{"martingale"}: the event indicator minus the Cox-Snell residual. Needs a right-censored
+response.
 \item \code{"deviance"}: the signed square root of twice the gap between the row's log-likelihood and
-its largest possible value.
+its largest possible value. It's positive for a right-censored row and negative for a
+left-censored one, and an exact or interval-censored row is positive when its best-fitting
+time lies above the fitted one.
 \item \code{"score"}: each row's contribution to the gradient of the log-likelihood in the parameters,
 one column per parameter (the coefficients, the log scale, the generalized gamma's \eqn{Q},
 and the threshold).
@@ -43,6 +48,18 @@ residuals times the variance of the parameters.
 }
 
 With case weights, the score, dfbeta, and dfbetas residuals include the weights.
+
+The Cox-Snell and martingale residuals compare an event indicator with the cumulative hazard at
+a single observed time, which left- and interval-censored rows don't have, so they give an error
+for those responses.
+
+The deviance and response residuals compare each row's log-likelihood with its saturated one,
+the largest it can reach when the row gets its own location. An exact row reaches it at its
+observed log time, and a right- or left-censored row by letting its location run off to
+infinity (so it contributes 0). An interval-censored row reaches it at the location that puts
+the most probability between its bounds. For the log-normal and log-logistic that's the
+interval's midpoint on the log scale. The extreme-value error (the Weibull and the exponential)
+has its own center in closed form, and the generalized gamma's is found numerically.
 }
 \examples{
 lung <- data.frame(

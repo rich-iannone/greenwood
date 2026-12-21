@@ -53,9 +53,9 @@ def test_length_mismatch(lung_surv) -> None:  # type: ignore[no-untyped-def]
         AFT().fit(y, df[["age"]].iloc[:-1])
 
 
-def test_interval_censoring_not_supported() -> None:
-    y = Surv(time=[1, 2, 3], time2=[2, 3, 4], type="interval2")
-    with pytest.raises(NotImplementedError, match="right-censored"):
+def test_counting_process_not_supported() -> None:
+    y = Surv(time=[0, 1, 2], time2=[1, 2, 3], event=[1, 0, 1])
+    with pytest.raises(NotImplementedError, match="right-, left-, and interval-censored"):
         AFT().fit(y, np.zeros((3, 1)))
 
 
@@ -514,7 +514,7 @@ def test_gengamma_family_matches_its_definition(q: float) -> None:
     from scipy.special import gammainc, gammaincc, gammaln
 
     from greenwood._parametric import (
-        _error_pieces,
+        _gengamma_log_cdf,
         _gengamma_log_density_survival,
         _gengamma_mean,
         _gengamma_quantile,
@@ -531,15 +531,8 @@ def test_gengamma_family_matches_its_definition(q: float) -> None:
     _, log_s_q = _gengamma_log_density_survival(_gengamma_quantile(np.array([0.2, 0.7]), q), q)
     np.testing.assert_allclose(np.exp(log_s_q), [0.8, 0.3], rtol=1e-10)
 
-    # The derivatives in z agree with differences, for events and censored rows.
-    h = 1e-5
-    for status in (1.0, 0.0):
-        event = np.full(z.shape, status)
-        _, d1, d2 = _error_pieces("gengamma", z, event, Q=q)
-        g_up, d1_up, _ = _error_pieces("gengamma", z + h, event, Q=q)
-        g_down, d1_down, _ = _error_pieces("gengamma", z - h, event, Q=q)
-        np.testing.assert_allclose(d1, (g_up - g_down) / (2 * h), rtol=1e-6, atol=1e-8)
-        np.testing.assert_allclose(d2, (d1_up - d1_down) / (2 * h), rtol=1e-6, atol=1e-8)
+    lower = gammainc(k, u) if q > 0 else gammaincc(k, u)
+    np.testing.assert_allclose(np.exp(_gengamma_log_cdf(z, q)), lower, rtol=1e-12)
 
     # The mean of exp(sigma W) by integration.
     sigma = 0.6
@@ -629,7 +622,7 @@ def test_residuals_martingale_identity(lung_surv) -> None:  # type: ignore[no-un
     model = AFT("weibull").fit(y, df[["age", "sex"]])
     mart = model.residuals("martingale")
     cs = model.residuals("cox_snell")
-    np.testing.assert_allclose(mart, model._event.astype(float) - cs)
+    np.testing.assert_allclose(mart, model._response.exact.astype(float) - cs)
 
 
 def test_residuals_deviance_shape(lung_surv) -> None:  # type: ignore[no-untyped-def]

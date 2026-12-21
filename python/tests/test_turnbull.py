@@ -39,6 +39,22 @@ def test_turnbull_mixed_censoring_sums_to_one() -> None:
     assert tb.survival_[-1] == pytest.approx(0.0, abs=1e-6)
 
 
+def test_turnbull_formula_keeps_open_bounds() -> None:
+    # A missing bound in an interval2 formula leaves the interval open, so the row stays. A row
+    # missing both bounds has no response at all and is dropped.
+    df = pd.DataFrame(
+        {
+            "lower": [np.nan, 4.0, 7.0, 0.0, 3.0, 5.0, np.nan],
+            "upper": [4.0, np.nan, 7.0, 2.5, 6.0, 5.0, np.nan],
+        }
+    )
+    tb = Turnbull().fit("Surv(lower, upper, type='interval2')", data=df)
+    y = Surv(time=[0, 4, 7, 0, 3, 5], time2=[4, float("inf"), 7, 2.5, 6, 5], type="interval2")
+
+    np.testing.assert_allclose(tb.prob_mass_, Turnbull().fit(y).prob_mass_, atol=1e-12)
+    assert tb.n_dropped_ == 1
+
+
 def test_turnbull_exact_events_resolve_to_points() -> None:
     # Subjects with an exact event at t=5 and t=7 must show up as degenerate point atoms.
     y = Surv(time=[0, 4, 7, 0, 3, 5], time2=[4, float("inf"), 7, 2.5, 6, 5], type="interval2")

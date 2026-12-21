@@ -66,6 +66,9 @@ r_strings <- function(values) {
   vapply(values, function(v) if (is.null(v)) NA_character_ else v, character(1))
 }
 
+# A matrix written by jsonlite as a list of its rows.
+fixture_matrix <- function(rows) do.call(rbind, lapply(rows, r_numbers))
+
 r_logicals <- function(values) {
   vapply(values, function(v) if (is.null(v)) NA else v, logical(1))
 }

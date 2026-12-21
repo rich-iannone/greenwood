@@ -947,7 +947,10 @@ class Outcome:
         These are the columns named by every argument, including both columns of a `duration()`
         and the column inside a comparison or `factor()`. When a model is fitted from an `Outcome`
         and `data=`, rows with a missing value in any of these columns are dropped (together with
-        any covariate columns) before the response is built.
+        any covariate columns) before the response is built. The exceptions are the bounds that
+        interval data can leave missing: the upper bound of `type="interval"`, both bounds of
+        `type="interval2"`, and `event_time()`'s `time_max`. Those go to the response as they are,
+        and a row is dropped only if its response is missing.
 
         Returns
         -------
@@ -967,6 +970,28 @@ class Outcome:
         for _, expr in self._arguments:
             names += _expr_columns(expr)
         return tuple(dict.fromkeys(names))
+
+    def _open_columns(self) -> tuple[str, ...]:
+        """The columns whose missing values are part of the response, not gaps in the data.
+
+        `Surv(type="interval")` leaves the upper bound missing on the rows that aren't
+        interval-censored, and `Surv(type="interval2")` reads a missing bound as an open end.
+        `event_time()` leaves `time_max` missing on the rows that aren't interval-censored. A
+        column that another argument also reads isn't included.
+        """
+        if self._kind == "surv" and self._type == "interval":
+            open_args = ("time2",)
+        elif self._kind == "surv" and self._type == "interval2":
+            open_args = ("time", "time2")
+        elif self._kind == "event_time":
+            open_args = ("time_max",)
+        else:
+            return ()
+        open_names: list[str] = []
+        other_names: list[str] = []
+        for arg, expr in self._arguments:
+            (open_names if arg in open_args else other_names).extend(_expr_columns(expr))
+        return tuple(name for name in dict.fromkeys(open_names) if name not in other_names)
 
     def __repr__(self) -> str:
         args = dict(self._arguments)
@@ -996,7 +1021,8 @@ class Outcome:
         on `~~greenwood.Outcome.kind`. `bind()` is what an estimator does internally when it is
         given an `Outcome` and `data=`, apart from one difference. `bind()` keeps rows with missing
         values, as `Surv()` does, while fitting first drops rows with a missing value in any column
-        the model uses, so the response and the covariates stay aligned.
+        the model uses, so the response and the covariates stay aligned. (Fitting keeps the missing
+        bounds of interval data, which the response reads as open ends.)
 
         Use `bind()` to inspect the response a description produces, or to pass the `Surv` to a
         function that takes values rather than an `Outcome`.
@@ -1582,8 +1608,11 @@ def _bind_outcome(
     frame = _to_frame(data)
     available = [str(c) for c in frame.collect_schema().names()]
 
-    # Columns that define the analysis rows. A row missing any of them is dropped.
+    # Columns that define the analysis rows. A row missing any of them is dropped, except for the
+    # response's open columns: `Surv()` reads those, and a row whose response is still missing is
+    # dropped once it's built.
     used: list[str] = list(outcome.column_names)
+    n_response = len(used)
     for value in labels.values():
         if isinstance(value, str):
             used.append(value)
@@ -1602,6 +1631,8 @@ def _bind_outcome(
                 # frame so the formula can still see every column. The model's own complete-case
                 # step then covers the covariates.
                 keep_all_columns = True
+    # (The response's open columns stay required when the covariates or labels read them too.)
+    open_columns = set(outcome._open_columns()) - set(used[n_response:])
     used = list(dict.fromkeys(used))
     _check_columns(used, available)
 
@@ -1610,7 +1641,8 @@ def _bind_outcome(
 
     keep = np.ones(n_rows, dtype=bool)
     for name in used:
-        keep &= ~missing_mask(as_1d(selected.get_column(name).to_numpy()))
+        if name not in open_columns:
+            keep &= ~missing_mask(as_1d(selected.get_column(name).to_numpy()))
     for value in (*labels.values(), *designs.values()):
         if value is None or isinstance(value, (str, _GroupTerms)) or _is_name_list(value):
             continue

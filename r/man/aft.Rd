@@ -18,8 +18,9 @@ aft(
 )
 }
 \arguments{
-\item{formula}{A formula with a right-censored \code{\link[=Surv]{Surv()}} response on the left and the covariates
-on the right, such as \code{Surv(time, status) ~ age + sex}. Factors are coded with treatment
+\item{formula}{A formula with a right-, left-, or interval-censored \code{\link[=Surv]{Surv()}} response on the left
+and the covariates on the right, such as \code{Surv(time, status) ~ age + sex} or
+\code{Surv(lower, upper, type = "interval2") ~ age + sex}. Factors are coded with treatment
 contrasts, and an intercept is always included.}
 
 \item{data}{A data frame holding the variables in \code{formula}.}
@@ -86,6 +87,14 @@ threshold is estimated by maximizing the profile likelihood over \eqn{0 \le \gam
 the smallest observed time, and its variance comes from the observed information of all the
 parameters. For some distributions the likelihood grows without bound as \eqn{\gamma} nears
 \eqn{t_{(1)}}, and a warning says so when the estimate lands there.
+
+The response can be right-, left-, or interval-censored. An exact time contributes the density
+to the likelihood, a right-censored one the survival, a left-censored one the probability of an
+event before it, and an interval \eqn{(t_1, t_2]} the probability \eqn{S(t_1) - S(t_2)} between
+its bounds. An interval with a lower bound of 0 or less is left-censored at its upper bound, and
+one whose bounds are equal is an exact time. With \code{type = "interval2"}, a missing upper bound
+makes the row right-censored and a missing lower bound makes it left-censored. With a threshold,
+\eqn{t_{(1)}} is the smallest lower bound (or upper bound, for a left-censored row).
 }
 \examples{
 lung <- data.frame(
@@ -108,4 +117,10 @@ predict(fit_lognormal, newdata = data.frame(age = c(55, 70), sex = c(1, 2)), typ
 # The generalized gamma, and tests of the distributions it nests
 fit_gengamma <- aft(Surv(time, status) ~ age + sex, data = lung, dist = "gengamma")
 test_distributions(fit_gengamma)
+
+# Deaths seen only at visits every 90 days, so each is known to lie between two visits
+visit <- ifelse(lung$status == 2, floor((lung$time - 1) / 90) * 90, lung$time)
+lung$lower <- visit
+lung$upper <- ifelse(lung$status == 2, visit + 90, NA)
+aft(Surv(lower, upper, type = "interval2") ~ age + sex, data = lung)
 }
