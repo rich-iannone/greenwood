@@ -5,8 +5,9 @@
 #' Parametric survival distributions
 #'
 #' `parametric()` fits a Weibull, exponential, log-normal, or log-logistic distribution to
-#' right-censored survival times by maximum likelihood. It gives one fit for the whole sample, or
-#' one per group when the right-hand side of the formula names grouping variables.
+#' censored survival times by maximum likelihood. It gives one fit for the whole sample, or one per
+#' group when the right-hand side of the formula names grouping variables. The times can be
+#' right-, left-, or interval-censored, as in [aft()].
 #'
 #' Each distribution is the intercept-only [aft()] model, \eqn{\log T = \mu + \sigma \varepsilon},
 #' reported in its usual parameters:
@@ -22,9 +23,9 @@
 #' built on the log scale, and those for the log-normal `mu` on the plain scale.
 #'
 #' @inheritParams aft
-#' @param formula A formula with a right-censored [Surv()] response on the left and either `1` or
-#'   the grouping variables on the right, such as `Surv(time, status) ~ 1` or
-#'   `Surv(time, status) ~ sex`.
+#' @param formula A formula with a right-, left-, or interval-censored [Surv()] response on the
+#'   left and either `1` or the grouping variables on the right, such as `Surv(time, status) ~ 1`,
+#'   `Surv(time, status) ~ sex`, or `Surv(lower, upper, type = "interval2") ~ 1`.
 #'
 #' @return A `parametric` object. Use [as.data.frame()] for the parameter table, [predict()] for
 #'   the survival, cumulative hazard, hazard, and density at given times, [quantile()],
@@ -44,6 +45,12 @@
 #'
 #' # One log-normal fit per group
 #' parametric(Surv(time, status) ~ sex, data = lung, dist = "lognormal")
+#'
+#' # Deaths seen only at visits every 90 days, so each is known to lie between two visits
+#' visit <- ifelse(lung$status == 2, floor((lung$time - 1) / 90) * 90, lung$time)
+#' lung$lower <- visit
+#' lung$upper <- ifelse(lung$status == 2, visit + 90, NA)
+#' parametric(Surv(lower, upper, type = "interval2") ~ 1, data = lung, dist = "lognormal")
 #' @export
 parametric <- function(formula,
                        data,
@@ -74,7 +81,7 @@ parametric <- function(formula,
       dist = dist,
       conf_level = conf_level,
       n = nrow(frame$mf),
-      n_event = sum(vapply(fits, function(f) f$n_event, numeric(1))),
+      n_event = sum(vapply(fits, function(f) f$n_event, integer(1))),
       has_weights = frame$has_weights,
       n_dropped = frame$n_dropped,
       formula = formula,
