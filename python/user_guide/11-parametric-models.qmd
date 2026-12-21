@@ -469,6 +469,89 @@ aft_threshold.predict(
 )
 ```
 
+## Interval- and left-censored data
+
+Event times aren't always seen exactly. When patients are checked only at scheduled visits, a death
+is known to lie between the last visit and the next one (interval censoring). A death that happened
+before the first visit is only known to precede it (left censoring). Both `AFT` and `Parametric`
+take these responses directly, written with `type="interval2"` as in
+[Survival data and the Surv object](03-survival-data.qmd). Each row then contributes the
+probability that the model gives its interval, $S(t_1) - S(t_2)$, in place of a density.
+
+Suppose the `lung` deaths had only been recorded at visits every 90 days. A death is then known to
+lie in the 90-day window around it, and a missing `upper` keeps a censored patient right-censored.
+A window that starts at 0 means the death came before the first visit, so that row is
+left-censored at 90 days.
+
+```{python}
+import polars as pl
+
+# Round each death down to the last 90-day visit before it
+visit = ((pl.col("time") - 1) // 90) * 90
+died = pl.col("status") == 2
+
+# The window between visits for a death, and the follow-up time (with no upper bound) otherwise
+visits = lung.with_columns(
+    lower=pl.when(died).then(visit).otherwise(pl.col("time")),
+    upper=pl.when(died).then(visit + 90),
+)
+visit_death = gw.Outcome.surv(time="lower", time2="upper", type="interval2")
+
+# Bind the response to the data to display its summary
+visit_death.bind(visits)
+```
+
+The fits read the response like any other. Here's the Weibull distribution and the Weibull AFT
+model on the visit data:
+
+```{python}
+# The Weibull distribution, fit to the 90-day windows
+gw.Parametric(dist="weibull").fit(visit_death, data=visits)
+```
+
+```{python}
+# The Weibull AFT model, with the same windows on the left of the formula
+aft_visits = gw.AFT(dist="weibull").fit(
+    "Surv(lower, upper, type='interval2') ~ age + sex", data=visits
+)
+aft_visits
+```
+
+The coefficients and their standard errors land close to those from the exact times. A 90-day
+window is short next to survival times that run to a year or more, so coarsening the deaths to
+visits costs little here:
+
+```{python}
+# Coefficients from the exact times and from the 90-day windows, side by side
+aft_exact = gw.AFT(dist="weibull").fit("Surv(time, status) ~ age + sex", data=lung)
+
+pl.DataFrame(
+    {
+        "term": aft_exact.term_names_,
+        "exact": aft_exact.coef_,
+        "exact_se": aft_exact.std_error_,
+        "windows": aft_visits.coef_,
+        "windows_se": aft_visits.std_error_,
+    }
+)
+```
+
+Predictions, `test_distributions()`, `tidy()`, and `glance()` all work as before. Of the
+residuals, the response, deviance, score, `dfbeta`, and `dfbetas` types handle every kind of row.
+The Cox-Snell and martingale residuals compare an event indicator with the cumulative hazard at a
+single observed time, which a window doesn't have, so they raise an error for left- or
+interval-censored responses.
+
+::: {.callout-note}
+## Reading the response
+
+An interval whose lower bound is 0 is treated as left-censored at its upper bound, and one whose
+two bounds are equal is an exact time. With `method="mps"`, only the exact times enter the
+spacings, and the censored rows of every kind keep their likelihood terms. For a picture of the
+survival curve that makes no assumption about its shape, `gw.Turnbull()` fits the nonparametric
+estimate to the same response.
+:::
+
 ## Flexible parametric (Royston-Parmar) models
 
 The AFT distributions impose a fixed hazard shape. When none of them fits well but you still want
