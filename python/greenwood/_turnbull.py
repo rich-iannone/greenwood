@@ -462,7 +462,9 @@ class Turnbull:
         data
             A data frame (pandas, Polars, PyArrow, DuckDB, a lazy frame, ...) holding the columns
             named by the response, `by`, and `weights`. When `surv`{.gd-no-link} is an `Outcome` or
-            a formula, rows with a missing value in any column used are dropped before fitting.
+            a formula, rows with a missing value in any column used are dropped before fitting. A
+            missing interval bound is the exception, since it leaves that side of the interval
+            open.
 
         Returns
         -------
