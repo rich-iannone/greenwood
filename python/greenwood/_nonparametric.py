@@ -144,6 +144,21 @@ def _resolve_weights(surv: Surv, weights: Any) -> Array:
     return np.ones(surv.n)
 
 
+def _check_risk_set_response(surv: Surv, estimator: str) -> None:
+    """Reject a response with no risk sets, pointing left- and interval-censored data elsewhere."""
+    from ._surv import CensoringType
+
+    if surv.type in (CensoringType.RIGHT, CensoringType.COUNTING):
+        return
+    message = f"{estimator} needs right-censored or counting-process data, not {surv.type.value!r}."
+    if surv.type in (CensoringType.LEFT, CensoringType.INTERVAL):
+        message += (
+            " For left- or interval-censored data, Turnbull() estimates the survival curve without "
+            "a parametric form, and Parametric() fits one."
+        )
+    raise NotImplementedError(message)
+
+
 def _fit_blocks(
     surv: Surv,
     strata: Array,
@@ -556,6 +571,7 @@ class KaplanMeier:
             estimator="KaplanMeier",
         )
         surv = bound.surv
+        _check_risk_set_response(surv, "KaplanMeier")
         strata, levels, self._grouped = resolve_strata(bound, "by")
         weights = bound.labels["weights"]
         cluster = bound.labels["cluster"]
@@ -1199,6 +1215,7 @@ class NelsonAalen:
             estimator="NelsonAalen",
         )
         surv = bound.surv
+        _check_risk_set_response(surv, "NelsonAalen")
         strata, levels, self._grouped = resolve_strata(bound, "by")
         weights = bound.labels["weights"]
         self._n_input = bound.n_input
