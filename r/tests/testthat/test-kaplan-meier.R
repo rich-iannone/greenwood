@@ -314,6 +314,18 @@ test_that("invalid input is rejected", {
   expect_error(kaplan_meier(Surv(time, status) ~ 1, data = small, robust = NA), "`TRUE` or `FALSE`")
 })
 
+test_that("left- and interval-censored data are pointed to turnbull() and parametric()", {
+  small$left <- small$status == 1
+  expect_error(
+    kaplan_meier(Surv(time, left, type = "left") ~ 1, data = small),
+    "not \"left\"\\. .*`turnbull\\(\\)`.*`parametric\\(\\)`"
+  )
+  expect_error(
+    kaplan_meier(Surv(time, time + 1, type = "interval2") ~ 1, data = small),
+    "not \"interval\"\\. .*`turnbull\\(\\)`.*`parametric\\(\\)`"
+  )
+})
+
 test_that("a fit prints a summary per group", {
   expect_snapshot({
     kaplan_meier(Surv(time, status) ~ 1, data = small)
