@@ -27,6 +27,16 @@ def test_invalid_dist() -> None:
         Parametric("gaussian")
 
 
+def test_gengamma_points_to_aft() -> None:
+    # Parametric has no shape parameter to estimate, so the generalized gamma is AFT's alone.
+    with pytest.raises(ValueError, match=r"AFT\(dist='gengamma'\)"):
+        Parametric("gengamma")
+    with pytest.raises(ValueError, match="generalized gamma"):
+        gw.compare_distributions(
+            Surv(time=[1, 2, 3, 4], event=[1, 1, 0, 1]), dists=["weibull", "gengamma"]
+        )
+
+
 def test_invalid_conf_level() -> None:
     with pytest.raises(ValueError, match="conf_level"):
         Parametric(conf_level=0.0)

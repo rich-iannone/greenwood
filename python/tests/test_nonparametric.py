@@ -83,6 +83,21 @@ def test_km_invalid_conf_level() -> None:
         KaplanMeier(conf_level=1.5)
 
 
+@pytest.mark.parametrize("estimator", [KaplanMeier, NelsonAalen])
+def test_left_and_interval_censoring_point_to_turnbull(
+    estimator: type[KaplanMeier] | type[NelsonAalen],
+) -> None:
+    left = Surv(time=[1, 2, 3], event=[1, 0, 1], type="left")
+    interval = Surv(time=[0, 1, 2], time2=[2, 3, float("inf")], type="interval2")
+    for y, kind in ((left, "left"), (interval, "interval")):
+        with pytest.raises(NotImplementedError, match=f"not '{kind}'") as caught:
+            estimator().fit(y)
+
+        assert str(caught.value).startswith(f"{estimator.__name__} needs right-censored")
+        assert "Turnbull()" in str(caught.value)
+        assert "Parametric()" in str(caught.value)
+
+
 def test_km_to_pandas_columns() -> None:
     km = KaplanMeier().fit(Surv(time=[1, 2], event=[1, 1]))
     df = km.to_frame(format="pandas")

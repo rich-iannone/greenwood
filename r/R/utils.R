@@ -216,25 +216,34 @@ covariate_design <- function(frame, check_rank = TRUE) {
   )
 }
 
+# Where kaplan_meier() and nelson_aalen() send a left- or interval-censored response.
+CURVE_BOUNDS_HINT <- paste(
+  "For left- or interval-censored data, `turnbull()` estimates the survival curve without a",
+  "parametric form, and `parametric()` fits one."
+)
+
 # The response's start, stop, and event columns, for right-censored or counting-process data.
-surv_parts <- function(response, fn, types = c("right", "counting")) {
+# `bounds_hint` is added to the error for a left- or interval-censored response, to say where
+# that kind of data can go instead.
+surv_parts <- function(response, fn, types = c("right", "counting"), bounds_hint = NULL) {
   type <- attr(response, "type")
   if (!type %in% types) {
-    stop(
-      sprintf(
-        "`%s` needs %s data, not \"%s\".",
-        fn,
-        if (identical(types, c("right", "counting"))) {
-          "right-censored or counting-process"
-        } else if (identical(types, "right")) {
-          "right-censored"
-        } else {
-          paste(types, collapse = " or ")
-        },
-        type
-      ),
-      call. = FALSE
+    message <- sprintf(
+      "`%s` needs %s data, not \"%s\".",
+      fn,
+      if (identical(types, c("right", "counting"))) {
+        "right-censored or counting-process"
+      } else if (identical(types, "right")) {
+        "right-censored"
+      } else {
+        paste(types, collapse = " or ")
+      },
+      type
     )
+    if (!is.null(bounds_hint) && type %in% c("left", "interval")) {
+      message <- paste(message, bounds_hint)
+    }
+    stop(message, call. = FALSE)
   }
   y <- unclass(response)
   n <- nrow(y)

@@ -88,6 +88,22 @@ test_that("invalid input is rejected", {
   expect_error(nelson_aalen(time ~ 1, data = small), "`Surv\\(\\)` response")
 })
 
+test_that("left- and interval-censored data are pointed to turnbull() and parametric()", {
+  expect_error(
+    nelson_aalen(Surv(time, status, type = "left") ~ 1, data = small),
+    "not \"left\"\\. .*`turnbull\\(\\)`.*`parametric\\(\\)`"
+  )
+  expect_error(
+    nelson_aalen(Surv(time, time + 1, type = "interval2") ~ 1, data = small),
+    "not \"interval\"\\. .*`turnbull\\(\\)`.*`parametric\\(\\)`"
+  )
+  # Other responses keep the plain message.
+  expect_error(
+    event_table(Surv(time, status, type = "left") ~ 1, data = small),
+    "not \"left\"\\.$"
+  )
+})
+
 test_that("a fit prints a summary per group", {
   expect_snapshot({
     nelson_aalen(Surv(time, status) ~ 1, data = small)
