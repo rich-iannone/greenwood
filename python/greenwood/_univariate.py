@@ -32,7 +32,6 @@ from scipy.stats import norm
 from ._backends import to_dataframe
 from ._outcome import bind_fit_inputs
 from ._parametric import (
-    _DISTS,
     _aft_newton,
     _censored_times,
     _error_quantile,
@@ -74,7 +73,8 @@ class Parametric:
     ----------
     dist
         Distribution family: `"weibull"` (default), `"exponential"`, `"lognormal"`, or
-        `"loglogistic"`.
+        `"loglogistic"`. For the generalized gamma, fit `AFT(dist="gengamma")`, which estimates
+        its shape along with the scale.
     conf_level
         Confidence level for parameter intervals (default `0.95`).
 
@@ -122,8 +122,13 @@ class Parametric:
     """
 
     def __init__(self, dist: str = "weibull", *, conf_level: float = 0.95) -> None:
-        if dist not in _DISTS:
-            raise ValueError(f"dist must be one of {sorted(_DISTS)}, got {dist!r}.")
+        if dist == "gengamma":
+            raise ValueError(
+                "Parametric fits the four two-parameter families, not the generalized gamma. Use "
+                "AFT(dist='gengamma'), which estimates the shape Q along with the scale."
+            )
+        if dist not in _PARAM_NAMES:
+            raise ValueError(f"dist must be one of {sorted(_PARAM_NAMES)}, got {dist!r}.")
         if not 0.0 < conf_level < 1.0:
             raise ValueError(f"conf_level must be in (0, 1), got {conf_level}.")
         self.dist = dist
