@@ -81,7 +81,7 @@ kaplan_meier <- function(formula,
   frame <- gw_model_frame(
     match.call(expand.dots = FALSE), parent.frame(), formula, if (missing(data)) NULL else data
   )
-  parts <- surv_parts(frame$response, "kaplan_meier()")
+  parts <- surv_parts(frame$response, "kaplan_meier()", bounds_hint = CURVE_BOUNDS_HINT)
   w <- frame$weights
   clusters <- frame$cluster
   robust <- robust || !is.null(clusters)
