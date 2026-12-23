@@ -126,6 +126,36 @@ write_json_fixture(lung_by_sex, "km_lung_by_sex")
 
 write_json_fixture(list(overall = km_one(veteran)), "km_veteran_overall")
 
+# Quantiles of small curves with heavy ties, which often sit exactly on 1 - p. quantile.survfit()
+# then gives the midpoint of the flat stretch (running to the last time when the curve ends on
+# 1 - p), and p = 0 gives the start time. The fixed cases cover each rule, and the random ones
+# cycle through the three conf.types.
+km_quantile_ties_fixture <- function() {
+  probs <- c(0, 0.1, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.75, 0.8, 0.9, 1)
+  one <- function(time, status, weights = rep(1, length(time)), conf_type = "log") {
+    fit <- survfit(Surv(time, status) ~ 1, weights = weights, conf.type = conf_type)
+    q <- quantile(fit, probs = probs, conf.int = TRUE)
+    list(
+      time = time, status = status, weights = weights, conf_type = conf_type,
+      quantile = unname(q$quantile), lower = unname(q$lower), upper = unname(q$upper)
+    )
+  }
+  fixed <- list(
+    four_deaths = one(1:4, rep(1, 4)),
+    ends_on_half = one(1:4, c(1, 1, 0, 0)),
+    weighted = one(1:5, rep(1, 5), weights = c(1, 1, 2, 2, 2)),
+    censored_inside = one(c(1, 2, 2, 3, 4, 5), c(1, 1, 0, 0, 1, 1))
+  )
+  set.seed(31)
+  conf_types <- c("log", "plain", "log-log")
+  random <- lapply(seq_len(30), function(i) {
+    n <- sample(4:14, 1)
+    one(sample(1:8, n, replace = TRUE), rbinom(n, 1, 0.7), conf_type = conf_types[(i - 1) %% 3 + 1])
+  })
+  list(probs = probs, cases = c(fixed, stats::setNames(random, paste0("random_", seq_along(random)))))
+}
+write_json_fixture(km_quantile_ties_fixture(), "km_quantile_ties")
+
 # -- Kaplan-Meier with robust (sandwich / IJ) variance -----------------------------
 
 km_robust_one <- function(d, wt = NULL) {
@@ -536,6 +566,32 @@ cox_basehaz_ci_fixture <- function() {
   )
 }
 write_json_fixture(cox_basehaz_ci_fixture(), "cox_basehaz_ci")
+
+# Standard errors of the linear predictor and the risk score (predict.coxph with se.fit = TRUE),
+# centered at the means of the fitted data. The cluster fit uses its robust variance, and the
+# stratified fit is centered at the overall means (reference = "sample"), as CoxPH.predict() is.
+cox_predict_se_fixture <- function() {
+  nd <- data.frame(age = c(50, 70, 60), sex = c(1, 2, 1))
+  lung_inst <- lung[!is.na(lung$inst), ]
+  fits <- list(
+    efron = coxph(Surv(time, status) ~ age + sex, data = lung),
+    breslow = coxph(Surv(time, status) ~ age + sex, data = lung, ties = "breslow"),
+    cluster = coxph(Surv(time, status) ~ age + sex + cluster(inst), data = lung_inst),
+    strata = coxph(Surv(time, status) ~ age + strata(sex), data = lung)
+  )
+  one <- function(cm) {
+    lp <- predict(cm, newdata = nd, type = "lp", se.fit = TRUE, reference = "sample")
+    risk <- predict(cm, newdata = nd, type = "risk", se.fit = TRUE, reference = "sample")
+    list(
+      lp = unname(lp$fit),
+      lp_se = unname(lp$se.fit),
+      risk = unname(risk$fit),
+      risk_se = unname(risk$se.fit)
+    )
+  }
+  c(list(newdata_age = nd$age, newdata_sex = nd$sex), lapply(fits, one))
+}
+write_json_fixture(cox_predict_se_fixture(), "cox_predict_se")
 
 # Time-varying-covariate Cox on counting-process (start, stop] data (the heart transplant
 # study). `transplant` changes within a subject across intervals. The data are stored in the
