@@ -6,7 +6,7 @@
       <kaplan_meier> Surv(time, status) ~ 1
       
            n events median 0.95 LCL 0.95 UCL
-      all 10      8    310      218       NA
+      all 10      8  335.5      218       NA
     Code
       kaplan_meier(Surv(time, status) ~ sex, data = small)
     Output

@@ -55,6 +55,43 @@ test_that("the overall curve on lung matches the fixture", {
   expect_equal(med$conf_high, expected$median_upper)
 })
 
+test_that("quantiles of small tied curves match the fixture", {
+  skip_if_no_shared_cases()
+  fixture <- read_fixture("km_quantile_ties")
+  probs <- r_numbers(fixture$probs)
+  for (name in names(fixture$cases)) {
+    case <- fixture$cases[[name]]
+    d <- data.frame(
+      time = r_numbers(case$time),
+      status = r_numbers(case$status),
+      w = r_numbers(case$weights)
+    )
+    fit <- kaplan_meier(Surv(time, status) ~ 1, data = d, weights = w, conf_type = case$conf_type)
+    q <- quantile(fit, probs = probs)
+    expect_equal(q$time, r_numbers(case$quantile), tolerance = TOL, label = paste(name, "quantile"))
+    expect_equal(q$conf_low, r_numbers(case$lower), tolerance = TOL, label = paste(name, "lower"))
+    expect_equal(q$conf_high, r_numbers(case$upper), tolerance = TOL, label = paste(name, "upper"))
+  }
+})
+
+test_that("a curve sitting on 1 - p gives the midpoint of the flat stretch", {
+  four <- kaplan_meier(Surv(time, status) ~ 1, data = data.frame(time = 1:4, status = 1))
+  expect_identical(quantile(four, probs = c(0, 0.25, 0.5, 0.75))$time, c(0, 1.5, 2.5, 3.5))
+  expect_identical(median(four)$time, 2.5)
+
+  # Jumping over 0.5 takes the first time below it.
+  three <- kaplan_meier(Surv(time, status) ~ 1, data = data.frame(time = 1:3, status = 1))
+  expect_identical(median(three)$time, 2)
+
+  # The stretch ends where the curve next drops, past censored times.
+  censored <- data.frame(time = 1:4, status = c(1, 0, 0, 1))
+  expect_identical(quantile(kaplan_meier(Surv(time, status) ~ 1, data = censored), probs = 0.25)$time, 2.5)
+
+  # A curve ending on 0.5 runs the stretch to the last time.
+  ends <- data.frame(time = 1:4, status = c(1, 1, 0, 0))
+  expect_identical(median(kaplan_meier(Surv(time, status) ~ 1, data = ends))$time, 3)
+})
+
 test_that("curves by sex on lung match the fixture", {
   skip_if_no_shared_cases()
   skip_if_not_installed("survival")
