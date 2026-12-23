@@ -813,6 +813,22 @@ def _breslow_cumhaz(
     return event_times, np.cumsum(increments)
 
 
+def _at_risk_sums(entry: Array, exit_: Array, values: Array, times: Array) -> Array:
+    """Sum `values` over the rows at risk (entry < t <= exit) at each of the sorted `times`.
+
+    The rows with exit >= t, less those with entry >= t (who enter later), are the rows at risk.
+    Both come from cumulative sums over rows sorted by the time, so the cost is O(n log n).
+    """
+
+    def from_time(key: Array) -> Array:
+        order = np.argsort(key, kind="stable")
+        tail = np.cumsum(values[order][::-1], axis=0)[::-1]
+        tail = np.concatenate([tail, np.zeros((1, *values.shape[1:]))])
+        return tail[np.searchsorted(key[order], times, side="left")]
+
+    return from_time(exit_) - from_time(entry)
+
+
 def _gamma_profile_loglik(theta: float, d: Array, h: Array) -> float:
     inv = 1.0 / theta
     return float(
@@ -2659,32 +2675,39 @@ class CoxPH:
             rm = self._risk_multiplier
         ev = event.astype(bool)
         rs = np.exp(xr @ self.coef_) * w * rm
-        et = np.unique(exit_[ev])
-        p = xr.shape[1]
-        efron = self.ties == "efron"
-        dl0 = np.empty(len(et))
-        part1 = np.empty(len(et))
-        xbar_dl0 = np.empty((len(et), p))
-        for k, t in enumerate(et):
-            at_risk = (entry < t) & (exit_ >= t)
-            dead = (exit_ == t) & ev
-            s0 = rs[at_risk].sum()
-            s1 = (xr[at_risk] * rs[at_risk, None]).sum(axis=0)
-            d = w[dead].sum()
-            m = int(dead.sum())
-            if efron and m > 1:
-                frac = np.arange(m) / m
-                denom = s0 - frac * rs[dead].sum()
-                d1 = (xr[dead] * rs[dead, None]).sum(axis=0)
-                dl0[k] = d * np.mean(1.0 / denom)
-                part1[k] = d * np.mean(1.0 / denom**2)
-                xbar_dl0[k] = d * np.mean(
-                    (s1[None, :] - frac[:, None] * d1) / denom[:, None] ** 2, axis=0
-                )
-            else:
-                dl0[k] = d / s0
-                part1[k] = d / s0**2
-                xbar_dl0[k] = s1 / s0 * dl0[k]
+        et, at = np.unique(exit_[ev], return_inverse=True)
+        n_times = len(et)
+        rx = xr * rs[:, None]
+        s0 = _at_risk_sums(entry, exit_, rs, et)
+        s1 = _at_risk_sums(entry, exit_, rx, et)
+
+        def by_time(index: Array, values: Array) -> Array:
+            """Sum `values` (one entry or row per death) within each event time."""
+            if values.ndim == 1:
+                return np.bincount(index, weights=values, minlength=n_times)
+            out = np.zeros((n_times, values.shape[1]))
+            for j in range(values.shape[1]):
+                out[:, j] = np.bincount(index, weights=values[:, j], minlength=n_times)
+            return out
+
+        d = by_time(at, w[ev])
+        if self.ties == "efron":
+            m = np.bincount(at, minlength=n_times)
+            d0 = by_time(at, rs[ev])
+            d1 = by_time(at, rx[ev])
+            # Step j of the m tied deaths at a time takes the fraction j / m of their risk out.
+            k = np.sort(at, kind="stable")
+            frac = (np.arange(len(k)) - np.searchsorted(k, k, side="left")) / m[k]
+            denom = s0[k] - frac * d0[k]
+            scale = d / m
+            dl0 = scale * by_time(k, 1.0 / denom)
+            part1 = scale * by_time(k, 1.0 / denom**2)
+            steps = (s1[k] - frac[:, None] * d1[k]) / denom[:, None] ** 2
+            xbar_dl0 = scale[:, None] * by_time(k, steps)
+        else:
+            dl0 = d / s0
+            part1 = d / s0**2
+            xbar_dl0 = s1 / s0[:, None] * dl0[:, None]
         return et, np.cumsum(part1), np.cumsum(dl0), np.cumsum(xbar_dl0, axis=0)
 
     def _cumhaz_se(
@@ -2727,17 +2750,18 @@ class CoxPH:
                 c_dl0 = cum_dl0[ci]
                 c_xbar_dl0 = cum_xbar_dl0[ci]
 
-        for j, k in enumerate(qi):
-            if k < 0:
-                continue
-            bp1 = cum_part1[k] - c_part1
-            if bp1 <= 0.0:
-                continue
-            dl0_k = cum_dl0[k] - c_dl0
-            xbar_dl0_k = cum_xbar_dl0[k] - c_xbar_dl0
-            qmat = r0[:, None] * (x_new * dl0_k - xbar_dl0_k[None, :])
-            var_h = r0**2 * bp1 + np.einsum("sp,pq,sq->s", qmat, vcov, qmat)
-            se[j] = np.sqrt(np.clip(var_h, 0.0, None))
+        # Query times before the first event time, or with no events since `start_time`, keep 0.
+        rows = np.nonzero(qi >= 0)[0]
+        k = qi[rows]
+        bp1 = cum_part1[k] - c_part1
+        rows, k, bp1 = rows[bp1 > 0.0], k[bp1 > 0.0], bp1[bp1 > 0.0]
+        dl0 = cum_dl0[k] - c_dl0
+        xbar_dl0 = cum_xbar_dl0[k] - c_xbar_dl0
+        # One subject at a time across all query times, which keeps memory to (times, p).
+        for i in range(x_new.shape[0]):
+            qmat = r0[i] * (x_new[i][None, :] * dl0[:, None] - xbar_dl0)
+            var_h = r0[i] ** 2 * bp1 + np.einsum("tp,pq,tq->t", qmat, vcov, qmat)
+            se[rows, i] = np.sqrt(np.clip(var_h, 0.0, None))
         return se
 
     def _trajectory_cumhaz_se(
