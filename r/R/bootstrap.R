@@ -206,11 +206,11 @@ boot_statistic <- function(statistic, tau, p, times, grouped) {
     }
   }
   value <- switch(base,
-    median = function(curve) km_crossing(curve$time, curve$estimate, 0.5),
+    median = function(curve) km_quantile(curve$time, curve$estimate, 0.5),
     quantile = {
       needs(p, "p")
       check_probability(p, "p")
-      function(curve) km_crossing(curve$time, curve$estimate, 1 - p)
+      function(curve) km_quantile(curve$time, curve$estimate, p)
     },
     rmst = {
       needs(tau, "tau")
