@@ -1709,7 +1709,7 @@ class CauseSpecificCox:
         *,
         data: Any = None,
         strata: Any = None,
-        robust: bool = False,
+        robust: bool | None = None,
         cluster: Any = None,
         frailty: str | None = None,
         frailty_cluster: Any = None,
