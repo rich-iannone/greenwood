@@ -266,6 +266,72 @@ test_that("baseline hazard limits match the fixture", {
   )
 })
 
+# The fits of the cox_cumhaz_se fixture, by name.
+cumhaz_se_fits <- function(fixture) {
+  lung <- survival::lung
+  lung_inst <- lung[!is.na(lung$inst), ]
+  months <- transform(lung, time = ceiling(time / 30))
+  months$w <- r_numbers(fixture$ties_weights)
+  formula <- Surv(time, status) ~ age + sex
+  list(
+    breslow = cox_ph(formula, data = lung, ties = "breslow"),
+    efron = cox_ph(formula, data = lung),
+    cluster_breslow = cox_ph(formula, data = lung_inst, ties = "breslow", cluster = inst),
+    cluster_efron = cox_ph(formula, data = lung_inst, cluster = inst),
+    robust_efron = cox_ph(formula, data = lung, robust = TRUE),
+    strata_efron = cox_ph(Surv(time, status) ~ age + strata(sex), data = lung),
+    ties_efron = cox_ph(formula, data = months, weights = w)
+  )
+}
+
+test_that("cumulative hazard standard errors match the fixture", {
+  skip_if_no_shared_cases()
+  skip_if_not_installed("survival")
+  fixture <- read_fixture("cox_cumhaz_se")
+  fits <- cumhaz_se_fits(fixture)
+  for (name in names(fits)) {
+    expected <- fixture[[name]]
+    newdata <- data.frame(
+      age = r_numbers(fixture$newdata_age),
+      sex = r_numbers(expected$newdata_sex)
+    )
+    curves <- predict(
+      fits[[name]],
+      newdata = newdata,
+      type = "survival",
+      times = r_numbers(expected$times)
+    )
+    all_subjects <- function(field) unlist(lapply(field, r_numbers), use.names = FALSE)
+    expect_equal(curves$estimate, all_subjects(expected$surv), tolerance = TOL, label = name)
+    expect_equal(curves$conf_low, all_subjects(expected$lower), tolerance = TOL, label = name)
+    expect_equal(curves$conf_high, all_subjects(expected$upper), tolerance = TOL, label = name)
+    expect_equal(
+      curves$std_error / curves$estimate,
+      all_subjects(expected$std_chaz),
+      tolerance = TOL,
+      label = name
+    )
+  }
+})
+
+test_that("trajectory standard errors match the fixture", {
+  skip_if_no_shared_cases()
+  skip_if_not_installed("survival")
+  fixture <- read_fixture("cox_cumhaz_se")
+  fits <- cumhaz_se_fits(fixture)
+  # Subject 2 (age 50, sex 1) split over two intervals has the same curve as the fixed subject.
+  for (name in c("cluster_efron", "ties_efron")) {
+    expected <- fixture[[name]]
+    times <- r_numbers(expected$times)
+    split <- mean(times[2:3])
+    path <- data.frame(tstart = c(0, split), tstop = c(split, 9999), age = 50, sex = 1)
+    curve <- predict(fits[[name]], trajectory = path, times = times)
+    expect_equal(curve$estimate, r_numbers(expected$surv$subj2), tolerance = TOL, label = name)
+    expect_equal(curve$conf_low, r_numbers(expected$lower$subj2), tolerance = TOL, label = name)
+    expect_equal(curve$conf_high, r_numbers(expected$upper$subj2), tolerance = TOL, label = name)
+  }
+})
+
 test_that("residuals match the fixture", {
   skip_if_no_shared_cases()
   skip_if_not_installed("survival")
