@@ -269,6 +269,67 @@ def test_predict_risk_is_exp_lp(lung_surv) -> None:  # type: ignore[no-untyped-d
     np.testing.assert_allclose(cox.predict(type="risk"), np.exp(cox.predict(type="lp")))
 
 
+def test_predict_lp_and_risk_ci_frame(lung_surv) -> None:  # type: ignore[no-untyped-def]
+    df, y = lung_surv
+    cox = CoxPH(conf_level=0.9).fit(y, df[["age", "sex"]])
+    newdata = df[["age", "sex"]].head(4)
+    lp = cox.predict(newdata, type="lp", ci=True, format="pandas")
+    risk = cox.predict(newdata, type="risk", ci=True, format="pandas")
+    for frame in (lp, risk):
+        assert list(frame.columns) == ["subject", "estimate", "std_error", "conf_low", "conf_high"]
+        assert frame["subject"].tolist() == [1, 2, 3, 4]
+
+    np.testing.assert_allclose(lp["estimate"], cox.predict(newdata, type="lp"))
+    z = 1.6448536269514722
+    np.testing.assert_allclose(lp["conf_low"], lp["estimate"] - z * lp["std_error"])
+    np.testing.assert_allclose(lp["conf_high"], lp["estimate"] + z * lp["std_error"])
+    np.testing.assert_allclose(risk["estimate"], np.exp(lp["estimate"]))
+    np.testing.assert_allclose(risk["std_error"], np.sqrt(risk["estimate"]) * lp["std_error"])
+    np.testing.assert_allclose(risk["conf_low"], np.exp(lp["conf_low"]))
+    np.testing.assert_allclose(risk["conf_high"], np.exp(lp["conf_high"]))
+
+
+def test_predict_lp_ci_is_zero_at_the_means(lung_surv) -> None:  # type: ignore[no-untyped-def]
+    df, y = lung_surv
+    cox = CoxPH().fit(y, df[["age", "sex"]])
+    at_means = np.atleast_2d(df[["age", "sex"]].mean().to_numpy())
+    lp = cox.predict(at_means, type="lp", ci=True, format="pandas")
+    np.testing.assert_allclose(
+        lp[["estimate", "std_error", "conf_low", "conf_high"]], 0, atol=1e-12
+    )
+
+
+def test_predict_lp_ci_uses_the_robust_variance(lung_surv) -> None:  # type: ignore[no-untyped-def]
+    df, y = lung_surv
+    naive = CoxPH().fit(y, df[["age", "sex"]])
+    robust = CoxPH().fit(y, df[["age", "sex"]], robust=True)
+    newdata = df[["age", "sex"]].head(3).to_numpy()
+    centered = newdata - df[["age", "sex"]].mean().to_numpy()
+    for cox in (naive, robust):
+        se = cox.predict(newdata, type="lp", ci=True, format="pandas")["std_error"]
+        expected = np.sqrt(np.einsum("ij,jk,ik->i", centered, cox.vcov_, centered))
+        np.testing.assert_allclose(se, expected)
+    assert not np.allclose(naive.vcov_, robust.vcov_)
+
+
+@pytest.mark.parametrize("format", ["pandas", "polars", "pyarrow"])
+def test_predict_lp_ci_format(lung_surv, format: str) -> None:  # type: ignore[no-untyped-def]
+    df, y = lung_surv
+    cox = CoxPH().fit(y, df[["age", "sex"]])
+    frame = cox.predict(df[["age", "sex"]].head(2), type="risk", ci=True, format=format)
+    assert type(frame).__module__.split(".")[0] == format
+    assert frame.shape == (2, 5)
+
+
+def test_predict_lp_without_ci_is_an_array(lung_surv) -> None:  # type: ignore[no-untyped-def]
+    df, y = lung_surv
+    cox = CoxPH().fit(y, df[["age", "sex"]])
+    for kind in ("lp", "risk"):
+        pred = cox.predict(df[["age", "sex"]].head(3), type=kind)
+        assert isinstance(pred, np.ndarray)
+        assert pred.shape == (3,)
+
+
 def test_predict_unknown_type(lung_surv) -> None:  # type: ignore[no-untyped-def]
     df, y = lung_surv
     cox = CoxPH().fit(y, df[["age", "sex"]])

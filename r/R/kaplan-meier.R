@@ -238,6 +238,50 @@ km_crossing <- function(time, curve, level) {
   if (length(hit) == 0) NA_real_ else time[hit[1L]]
 }
 
+# How close a curve must be to `1 - p` to count as sitting on it.
+QUANTILE_TOL <- sqrt(.Machine$double.eps)
+
+# The `p` quantile of a decreasing survival curve read at `time`: the first time it drops to
+# `1 - p` or below. When the curve sits on `1 - p` (to within QUANTILE_TOL) over a stretch, the
+# quantile is the midpoint of the stretch, which runs to the last time when the curve ends there.
+# `p = 0` gives time 0, where every curve starts. NA values (a confidence limit where the estimate
+# is 0) are skipped.
+km_quantile <- function(time, curve, p) {
+  x <- c(0, time)
+  y <- c(0, 1 - curve)
+  if (max(y, na.rm = TRUE) < p) {
+    return(NA_real_)
+  }
+  last_time <- x[length(x)]
+  # Keep the first time at each level of the curve, so a stretch ends where the curve next moves.
+  keep <- !duplicated(y)
+  x <- x[keep]
+  y <- y[keep]
+  start <- first_reaching(y + QUANTILE_TOL, p)
+  end <- first_reaching(y - QUANTILE_TOL, p)
+  out <- (x[start] + x[end]) / 2
+  if (p == 0) {
+    out <- 0
+  }
+  n <- length(y)
+  if (!is.na(y[n]) && abs(p - y[n]) < QUANTILE_TOL) {
+    out <- (x[start] + last_time) / 2
+  }
+  out
+}
+
+# The position of the smallest of `values` at or above `level`, skipping NA, or NA when `level` is
+# outside the range of `values`.
+first_reaching <- function(values, level) {
+  finite <- which(!is.na(values))
+  ord <- finite[order(values[finite])]
+  ranked <- values[ord]
+  if (level < ranked[1L] || level > ranked[length(ranked)]) {
+    return(NA_integer_)
+  }
+  ord[which(ranked >= level)[1L]]
+}
+
 #' @export
 as.data.frame.kaplan_meier <- function(x, ...) {
   tables <- lapply(seq_along(x$curves), function(g) {
@@ -254,6 +298,13 @@ as.data.frame.kaplan_meier <- function(x, ...) {
 #' `quantile()` gives the time by which a given proportion of subjects have had the event, with
 #' confidence limits read from the confidence band. `median()` is the 0.5 quantile. A quantile is
 #' `NA` when the curve (or the band) never drops far enough.
+#'
+#' The `p` quantile is the first time the curve drops to `1 - p` or below, except when the curve
+#' sits exactly on `1 - p` for a while. Then any time in that flat stretch would do, so the
+#' quantile is its midpoint: halfway between the time the curve reaches `1 - p` and the time it
+#' next drops. If the curve ends on `1 - p`, the stretch runs to the last observed time. For
+#' example, with four deaths at times 1, 2, 3, and 4, the curve is 0.5 from time 2 to time 3, so
+#' the median is 2.5. `p = 0` gives time 0.
 #'
 #' @param x A [kaplan_meier()] fit.
 #' @param probs Proportions of subjects who have had the event, between 0 and 1.
@@ -280,12 +331,12 @@ quantile.kaplan_meier <- function(x, probs = 0.5, ...) {
   }
   rows <- lapply(seq_along(x$curves), function(g) {
     curve <- x$curves[[g]]
-    level <- 1 - probs
+    at <- function(band) vapply(probs, function(p) km_quantile(curve$time, band, p), numeric(1))
     out <- data.frame(
       prob = probs,
-      time = vapply(level, function(l) km_crossing(curve$time, curve$estimate, l), numeric(1)),
-      conf_low = vapply(level, function(l) km_crossing(curve$time, curve$conf_low, l), numeric(1)),
-      conf_high = vapply(level, function(l) km_crossing(curve$time, curve$conf_high, l), numeric(1))
+      time = at(curve$estimate),
+      conf_low = at(curve$conf_low),
+      conf_high = at(curve$conf_high)
     )
     cbind(km_keys(x, g, length(probs)), out)
   })

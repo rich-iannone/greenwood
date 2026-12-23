@@ -1607,10 +1607,13 @@ class CoxPH:
     ) -> Any:
         r"""Return the baseline cumulative hazard and survival as a frame, optionally with CIs.
 
-        The baseline hazard represents the hazard rate for a reference subject with all covariates
-        at their mean values. It is useful for understanding the underlying time-to-event
-        distribution estimated by the model, and can be combined with individual covariate values to
-        compute predicted survival probabilities for specific subjects.
+        The baseline hazard is the hazard of a reference subject whose covariates are all 0. It is
+        useful for understanding the underlying time-to-event distribution estimated by the model,
+        and can be combined with individual covariate values to compute predicted survival
+        probabilities for specific subjects. This is the uncentered baseline of R's
+        `basehaz(fit, centered = FALSE)`, not the default of `basehaz()`, which centers it at the
+        covariate means. When 0 is far from the data (an age of 0, say), the baseline can look
+        quite unlike the curve of any subject in it.
 
         In Cox proportional hazards models, the hazard for an individual is modeled as:
         $h(t \mid x) = h_0(t) \exp(x^\top \beta)$, where $h_0(t)$ is the baseline hazard. This
@@ -1690,8 +1693,8 @@ class CoxPH:
         ```
 
         The returned DataFrame shows the estimated hazard and survival trajectory for the reference
-        population (covariates at their means). For stratified models, a separate baseline is
-        provided for each stratum:
+        subject (all covariates at 0). For stratified models, a separate baseline is provided for
+        each stratum:
 
         ```{python}
         # Fit a stratified model and get per-stratum baselines
@@ -1812,6 +1815,33 @@ class CoxPH:
         """Centered linear predictor `(x - xbar) . beta` (as in R `predict(type='lp')`)."""
         return (x - self._xbar) @ self.coef_
 
+    def _linear_predictor_frame(self, x: Array, lp: Array, *, type: str, format: str | None) -> Any:
+        """The linear predictor or risk score of each row, with its standard error and limits.
+
+        The standard error of the centered linear predictor is the square root of
+        `(x - xbar)' V (x - xbar)`, with `V` the robust variance on a robust or cluster fit. The
+        risk score's standard error is that one times `sqrt(risk)`, as R's `predict.coxph()` has
+        it, and its limits are those of the linear predictor exponentiated.
+        """
+        centered = x - self._xbar
+        se = np.sqrt(np.einsum("ij,jk,ik->i", centered, self.vcov_, centered))
+        z = float(norm.ppf(1.0 - (1.0 - self.conf_level) / 2.0))
+        estimate, low, high = lp, lp - z * se, lp + z * se
+        if type == "risk":
+            estimate = np.exp(lp)
+            se = np.sqrt(estimate) * se
+            low, high = np.exp(low), np.exp(high)
+        return to_dataframe(
+            {
+                "subject": np.arange(1, x.shape[0] + 1),
+                "estimate": estimate,
+                "std_error": se,
+                "conf_low": low,
+                "conf_high": high,
+            },
+            format=format,
+        )
+
     def predict(
         self,
         newdata: Any = None,
@@ -1838,9 +1868,15 @@ class CoxPH:
         on having already survived to that time: the returned value at time $t$ is
         $P(T > t \mid T > c) = S(t) / S(c)$, and is 1 for $t \le c$.
 
-        With `ci=True` (survival only), the frame also carries `_lower` and `_upper` columns
+        With `ci=True` and `type="survival"`, the frame also carries `_lower` and `_upper` columns
         per subject: a pointwise confidence band from the cumulative-hazard standard error
-        (the log transform used by R's `survfit`), at the model's `conf_level`{.gd-no-link}.
+        (the log transform used by R's `survfit`), at the model's `conf_level`{.gd-no-link}. With
+        `ci=True` and `type="lp"` or `"risk"`, the result is a frame with one row per subject
+        holding the estimate, its standard error, and its confidence limits. The standard error of
+        the linear predictor is $\sqrt{(x - \bar{x})^\top V (x - \bar{x})}$, where $V$ is the
+        variance of the coefficients (the robust one on a robust or cluster fit). The standard
+        error of the risk score is that of the linear predictor times $\sqrt{\text{risk}}$, the
+        scaling R uses, and its limits are the exponentiated limits of the linear predictor.
 
         `trajectory` predicts survival for a single subject whose covariates change over time.
         It is a DataFrame (any backend) with columns `tstart`, `tstop`, and one column per
@@ -1878,14 +1914,16 @@ class CoxPH:
             Optional scalar or per-subject time for conditional survival prediction. Computes
             $P(T > t \mid T > c)$ where $c$ is the conditional_after time.
         ci
-            If `True` (survival only), include confidence intervals (`_lower` and `_upper` columns).
-            The default is `False`. Supported with `conditional_after=` and `trajectory=`.
+            If `True`, include standard errors or confidence limits. For `type="survival"`, this
+            adds `_lower` and `_upper` columns, and works with `conditional_after=` and
+            `trajectory=`. For `type="lp"` or `"risk"`, it returns a frame in place of the array.
+            The default is `False`.
         trajectory
             DataFrame with columns `tstart`, `tstop`, and covariates, describing one subject's
             time-varying covariate path. See the description above. Mutually exclusive with
             `newdata`; requires `type="survival"`.
         format
-            Output format (for `type="survival"` only): `None` (default), `"pandas"`,
+            Output format, for `type="survival"` and for `ci=True`: `None` (default), `"pandas"`,
             `"polars"`, or `"pyarrow"`.
 
             - `None` (default): Auto-detects and tries Polars first, falls back to Pandas,
@@ -1897,7 +1935,9 @@ class CoxPH:
         Returns
         -------
         ndarray or DataFrame
-            For `type="lp"` or `"risk"`, returns a 1-D array with one prediction per row. For
+            For `type="lp"` or `"risk"`, returns a 1-D array with one prediction per row. With
+            `ci=True`, it returns a DataFrame instead, with one row per subject and the columns
+            `subject` (numbered from 1), `estimate`, `std_error`, `conf_low`, and `conf_high`. For
             `type="survival"`, returns a DataFrame with rows for each time point and columns for
             each subject (named `subject_1`, `subject_2`, etc.), optionally with `_lower` and
             `_upper` columns for confidence intervals. With `trajectory`, returns a DataFrame
@@ -1917,6 +1957,15 @@ class CoxPH:
 
         # Predict the centered linear predictor for the first five subjects
         cox.predict(type="lp")[:5]
+        ```
+
+        Passing `ci=True` gives a frame with each subject's standard error and confidence limits.
+        With `type="risk"`, these are on the hazard-ratio scale, relative to a subject at the
+        covariate means:
+
+        ```{python}
+        # Risk scores with standard errors for three subjects
+        cox.predict(lung[:3], type="risk", ci=True, format="polars")
         ```
 
         With `type="survival"` and `newdata`, the result is a frame of survival
@@ -1973,10 +2022,11 @@ class CoxPH:
 
         x = self._x if newdata is None else self._design_spec.transform(newdata)
 
-        if type == "lp":
-            return self._linear_predictor(x)
-        if type == "risk":
-            return np.exp(self._linear_predictor(x))
+        if type in ("lp", "risk"):
+            lp = self._linear_predictor(x)
+            if ci:
+                return self._linear_predictor_frame(x, lp, type=type, format=format)
+            return lp if type == "lp" else np.exp(lp)
         if type == "survival":
             baseline_list = self._baseline()
             # Build per-stratum lookup: label -> (event_times, cumulative_hazard)

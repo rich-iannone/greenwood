@@ -53,8 +53,13 @@ Per time: `strata`, then `time`, `n_risk`, `n_event`, `n_censor`, `estimate`, `s
 
 ## Quantiles
 
-The \(p\) quantile is the first time the estimate drops to \(1 - p\) or below, and its limits are the
-first times `conf_low` and `conf_high` do. A quantile is missing when the curve never gets that low.
+The \(p\) quantile is the first time the estimate drops to \(1 - p\) or below. When the estimate sits
+on \(1 - p\) (to within `sqrt(.Machine$double.eps)`, about `1.5e-8`) over a stretch, the quantile is
+the midpoint of the stretch: halfway between the first time at that level and the next time the
+curve moves. A curve that ends on \(1 - p\) runs the stretch to its last time. \(p = 0\) gives time 0.
+The limits are the same quantiles of `conf_low` and `conf_high`, skipping missing limits. A quantile
+is missing when the curve never gets that low. `fixtures/r/km_quantile_ties.json` holds small tied
+curves that hit each rule.
 
 ## Language adaptations
 

@@ -33,12 +33,12 @@ def test_km_censoring_holds_survival_flat() -> None:
 def test_km_median() -> None:
     km = KaplanMeier().fit(Surv(time=[1, 2, 3, 4], event=[1, 1, 1, 1]))
 
-    # S = 0.75, 0.5, 0.25, 0; first time S <= 0.5 is t=2.
+    # S = 0.75, 0.5, 0.25, 0. S is exactly 0.5 from t=2 to t=3, so the median is the midpoint.
     med = km.median(format="polars")
 
     assert med.columns == ["strata", "time", "conf_low", "conf_high"]
     assert med["strata"].to_list() == ["all"]
-    assert med["time"][0] == 2.0
+    assert med["time"][0] == 2.5
 
 
 def test_km_predict_step_function() -> None:
@@ -236,14 +236,34 @@ class TestKaplanMeierQuantile:
     def test_quantile_first_quartile(self) -> None:
         km = KaplanMeier().fit(Surv(time=[1, 2, 3, 4], event=[1, 1, 1, 1]))
 
-        # S = 0.75, 0.5, 0.25, 0. First time S <= 0.75 is t=1.
-        assert km.quantile(0.25, format="polars")["time"][0] == 1.0
+        # S = 0.75, 0.5, 0.25, 0. S is exactly 0.75 from t=1 to t=2.
+        assert km.quantile(0.25, format="polars")["time"][0] == 1.5
 
     def test_quantile_third_quartile(self) -> None:
         km = KaplanMeier().fit(Surv(time=[1, 2, 3, 4], event=[1, 1, 1, 1]))
 
-        # First time S <= 0.25 is t=3.
-        assert km.quantile(0.75, format="polars")["time"][0] == 3.0
+        # S is exactly 0.25 from t=3 to t=4.
+        assert km.quantile(0.75, format="polars")["time"][0] == 3.5
+
+    def test_quantile_jumping_past_the_level_takes_the_first_time(self) -> None:
+        km = KaplanMeier().fit(Surv(time=[1, 2, 3], event=[1, 1, 1]))
+
+        # S = 2/3, 1/3, 0 jumps over 0.5 at t=2.
+        assert km.quantile([0.5, 0.6], format="polars")["time"].to_list() == [2.0, 2.0]
+
+    def test_quantile_stretch_ends_at_the_next_drop(self) -> None:
+        # S = 0.75 at t=1 and stays there through the censored t=2 and t=3, then drops at t=4.
+        km = KaplanMeier().fit(Surv(time=[1, 2, 3, 4], event=[1, 0, 0, 1]))
+        assert km.quantile(0.25, format="polars")["time"][0] == 2.5
+
+    def test_quantile_on_a_curve_ending_at_the_level(self) -> None:
+        # S = 0.75, 0.5, 0.5, 0.5. The curve ends on 0.5, so the stretch runs to the last time.
+        km = KaplanMeier().fit(Surv(time=[1, 2, 3, 4], event=[1, 1, 0, 0]))
+        assert km.median(format="polars")["time"][0] == 3.0
+
+    def test_quantile_at_zero_is_the_start(self) -> None:
+        km = KaplanMeier().fit(Surv(time=[1, 2, 3, 4], event=[1, 1, 1, 1]))
+        assert km.quantile(0.0, format="polars").row(0)[2:] == (0.0, 0.0, 0.0)
 
     def test_quantile_never_reached_returns_nan(self) -> None:
         km = KaplanMeier().fit(Surv(time=[1, 2, 3], event=[1, 0, 0]))
@@ -260,7 +280,7 @@ class TestKaplanMeierQuantile:
 
         estimate, lower, upper = result.row(0)[2:]
 
-        assert estimate == 2.0
+        assert estimate == 2.5
         assert lower <= estimate
         assert upper >= estimate or np.isnan(upper)
 
@@ -281,7 +301,7 @@ class TestKaplanMeierQuantile:
         result = km.quantile(0.5, format="polars")
 
         assert result["strata"].to_list() == ["by=a", "by=b"]
-        assert result["time"].to_list() == [2.0, 2.0]
+        assert result["time"].to_list() == [2.5, 2.5]
 
     def test_quantile_grouped_with_ci(self) -> None:
         km = KaplanMeier().fit(
@@ -293,7 +313,7 @@ class TestKaplanMeierQuantile:
         assert result["strata"].to_list() == ["by=a", "by=b"]
 
         for _, _, est, lower, upper in result.iter_rows():
-            assert est == 1.0
+            assert est == 1.5
             assert lower <= est
             assert upper >= est or np.isnan(upper)
 
@@ -413,7 +433,7 @@ def test_km_tidy_and_glance_via_registry() -> None:
     glance_df = gw.glance(km, format="pandas")
 
     assert float(glance_df["events"].iloc[0]) == 4.0
-    assert float(glance_df["median"].iloc[0]) == 2.0
+    assert float(glance_df["median"].iloc[0]) == 2.5
 
 
 def test_km_weights_scale_risk_set() -> None:
