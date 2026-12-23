@@ -199,6 +199,30 @@ test_that("robust variance with non-integer weights matches the fixture", {
   )
 })
 
+test_that("the default variance is robust for fractional weights and Greenwood's otherwise", {
+  skip_if_no_shared_cases()
+  skip_if_not_installed("survival")
+  fixture <- read_fixture("robust_default_weights")
+  lung <- survival::lung
+  fits <- list(
+    fractional = list(weights = "weights", formula = Surv(time, status) ~ 1),
+    whole = list(weights = "counts", formula = Surv(time, status) ~ 1),
+    fractional_sex = list(weights = "weights", formula = Surv(time, status) ~ sex)
+  )
+  for (kind in names(fits)) {
+    lung$w <- r_numbers(fixture[[fits[[kind]]$weights]])
+    want <- fixture$km[[kind]]
+    curve <- as.data.frame(kaplan_meier(fits[[kind]]$formula, data = lung, weights = w))
+    expect_identical(curve$strata, r_strings(want$strata), label = paste(kind, "strata"))
+    expect_equal(curve$time, r_numbers(want$time), tolerance = TOL, label = paste(kind, "time"))
+    expect_equal(curve$estimate, r_numbers(want$surv), tolerance = TOL, label = paste(kind, "surv"))
+    expect_equal(curve$conf_low, r_numbers(want$lower), tolerance = TOL, label = paste(kind, "lower"))
+    expect_equal(curve$conf_high, r_numbers(want$upper), tolerance = TOL,
+      label = paste(kind, "upper")
+    )
+  }
+})
+
 test_that("robust variance by sex matches the fixture", {
   skip_if_no_shared_cases()
   skip_if_not_installed("survival")
