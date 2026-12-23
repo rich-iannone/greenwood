@@ -21,8 +21,9 @@
 #'
 #' With `robust = TRUE`, or a `cluster` (given as an argument or as a `cluster()` term), the
 #' variance is the robust sandwich estimate built from the score residuals, summed within each
-#' cluster. That variance is used for the standard errors, the confidence limits, and the Wald
-#' test. The likelihood ratio and score tests are unaffected.
+#' cluster. It is also the default when a case weight isn't a whole number. That variance is used
+#' for the standard errors, the confidence limits, and the Wald test. The likelihood ratio and
+#' score tests are unaffected.
 #'
 #' A `frailty()` term, as in `Surv(time, status) ~ age + frailty(inst)`, adds a shared frailty: a
 #' random effect for each cluster that multiplies the hazard of all its subjects, for clusters
@@ -49,8 +50,10 @@
 #' @param subset An optional expression selecting the rows of `data` to use.
 #' @param na.action What to do with rows that have missing values. The default drops them.
 #' @param ties The handling of tied event times: `"efron"` (the default) or `"breslow"`.
-#' @param robust Use the robust (sandwich) variance. The default is `FALSE`, or `TRUE` when there
-#'   are clusters.
+#' @param robust Use the robust (sandwich) variance. The default, `NULL`, uses it when there are
+#'   clusters or a case weight isn't a whole number (as with sampling or inverse-probability
+#'   weights), and the model-based variance otherwise. Frailty fits always use the model-based
+#'   variance.
 #' @param cluster Optional cluster identifiers, a column of `data` or a vector, for observations
 #'   that are correlated within clusters. Implies `robust = TRUE`.
 #' @param frailty The distribution of a shared frailty: `"gamma"` or `"lognormal"`. The default,
@@ -102,7 +105,7 @@ cox_ph <- function(formula,
                    subset,
                    na.action = stats::na.omit,
                    ties = c("efron", "breslow"),
-                   robust = FALSE,
+                   robust = NULL,
                    cluster,
                    frailty = NULL,
                    frailty_cluster,
@@ -112,7 +115,7 @@ cox_ph <- function(formula,
                    max_iter = 30,
                    tol = 1e-9) {
   ties <- match.arg(ties)
-  check_flag(robust, "robust")
+  if (!is.null(robust)) check_flag(robust, "robust")
   check_conf_level(conf_level)
   check_number(max_iter, "max_iter", min = 1)
   check_number(tol, "tol", min = 0)
@@ -133,7 +136,14 @@ cox_ph <- function(formula,
     stop("`cox_ph()` needs at least one event.", call. = FALSE)
   }
 
-  frailty <- cox_frailty_kind(frailty, frame, parts, ties, robust, frailty_theta, frailty_max_iter)
+  frailty <- cox_frailty_kind(
+    frailty, frame, parts, ties, isTRUE(robust), frailty_theta, frailty_max_iter
+  )
+  if (is.null(robust)) {
+    # Weights that aren't whole numbers don't count copies of a row, so the model-based variance
+    # would understate the uncertainty.
+    robust <- is.null(frailty) && any(w != floor(w))
+  }
 
   strata <- group_keys(frame$strata, n)
   means <- colSums(x * w) / sum(w)

@@ -12,8 +12,9 @@
 #' \eqn{t_i \le t}, where \eqn{n_i} is the number at risk and \eqn{d_i} the number of events.
 #' Standard errors use Greenwood's formula by default. With `robust = TRUE` or a `cluster`, they use
 #' the infinitesimal jackknife (a sandwich estimator) instead, which stays valid for non-integer
-#' weights and, with `cluster`, for observations that are correlated within clusters. Confidence
-#' intervals are built on the log scale by default, or on the log-log or plain (identity) scale.
+#' weights and, with `cluster`, for observations that are correlated within clusters. It is also
+#' the default when a case weight isn't a whole number. Confidence intervals are built on the log
+#' scale by default, or on the log-log or plain (identity) scale.
 #'
 #' Right-censored data and counting-process data are supported. With counting-process data,
 #' `Surv(start, stop, event)`, a subject is at risk only after its start time, which handles
@@ -29,7 +30,8 @@
 #'   `"plain"`.
 #' @param conf_level The confidence level, between 0 and 1. The default is `0.95`.
 #' @param robust Use the robust (infinitesimal jackknife) variance instead of Greenwood's formula.
-#'   The default is `FALSE`, or `TRUE` when `cluster` is given.
+#'   The default, `NULL`, uses it when `cluster` is given or a case weight isn't a whole number (as
+#'   with sampling or inverse-probability weights), and Greenwood's formula otherwise.
 #' @param cluster Optional cluster identifiers, a column of `data` or a vector, for observations
 #'   that are correlated within clusters (such as repeated events per subject or patients within a
 #'   center). Implies `robust = TRUE`.
@@ -72,11 +74,11 @@ kaplan_meier <- function(formula,
                          na.action = stats::na.omit,
                          conf_type = c("log", "log-log", "plain"),
                          conf_level = 0.95,
-                         robust = FALSE,
+                         robust = NULL,
                          cluster) {
   conf_type <- match.arg(conf_type)
   check_conf_level(conf_level)
-  check_flag(robust, "robust")
+  if (!is.null(robust)) check_flag(robust, "robust")
 
   frame <- gw_model_frame(
     match.call(expand.dots = FALSE), parent.frame(), formula, if (missing(data)) NULL else data
@@ -84,6 +86,11 @@ kaplan_meier <- function(formula,
   parts <- surv_parts(frame$response, "kaplan_meier()", bounds_hint = CURVE_BOUNDS_HINT)
   w <- frame$weights
   clusters <- frame$cluster
+  if (is.null(robust)) {
+    # Weights that aren't whole numbers don't count copies of a row, so Greenwood's formula would
+    # understate the uncertainty.
+    robust <- any(w != floor(w))
+  }
   robust <- robust || !is.null(clusters)
 
   groups <- group_keys(frame$vars, nrow(frame$mf))
