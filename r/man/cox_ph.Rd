@@ -11,7 +11,7 @@ cox_ph(
   subset,
   na.action = stats::na.omit,
   ties = c("efron", "breslow"),
-  robust = FALSE,
+  robust = NULL,
   cluster,
   frailty = NULL,
   frailty_cluster,
@@ -38,8 +38,10 @@ such as \code{Surv(time, status) ~ age + sex}. Factors are coded with treatment 
 
 \item{ties}{The handling of tied event times: \code{"efron"} (the default) or \code{"breslow"}.}
 
-\item{robust}{Use the robust (sandwich) variance. The default is \code{FALSE}, or \code{TRUE} when there
-are clusters.}
+\item{robust}{Use the robust (sandwich) variance. The default, \code{NULL}, uses it when there are
+clusters or a case weight isn't a whole number (as with sampling or inverse-probability
+weights), and the model-based variance otherwise. Frailty fits always use the model-based
+variance.}
 
 \item{cluster}{Optional cluster identifiers, a column of \code{data} or a vector, for observations
 that are correlated within clusters. Implies \code{robust = TRUE}.}
@@ -96,8 +98,9 @@ it.
 
 With \code{robust = TRUE}, or a \code{cluster} (given as an argument or as a \code{cluster()} term), the
 variance is the robust sandwich estimate built from the score residuals, summed within each
-cluster. That variance is used for the standard errors, the confidence limits, and the Wald
-test. The likelihood ratio and score tests are unaffected.
+cluster. It is also the default when a case weight isn't a whole number. That variance is used
+for the standard errors, the confidence limits, and the Wald test. The likelihood ratio and
+score tests are unaffected.
 
 A \code{frailty()} term, as in \code{Surv(time, status) ~ age + frailty(inst)}, adds a shared frailty: a
 random effect for each cluster that multiplies the hazard of all its subjects, for clusters
