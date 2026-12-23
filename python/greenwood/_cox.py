@@ -1065,7 +1065,7 @@ class CoxPH:
         data: Any = None,
         weights: Any = None,
         strata: Any = None,
-        robust: bool = False,
+        robust: bool | None = None,
         cluster: Any = None,
         frailty: str | None = None,
         frailty_cluster: Any = None,
@@ -1079,8 +1079,9 @@ class CoxPH:
         `covariates` is a dataframe or 2-D array, or a right-hand-side formula string (for
         example `"age + sex + C(ph.ecog)"`) evaluated against `data`. `strata` gives
         per-stratum baseline hazards with shared coefficients. `robust=True` (or providing
-        `cluster` ids) reports the Lin-Wei sandwich variance. The `cluster` option sums the
-        score residuals within groups before forming the sandwich.
+        `cluster` ids) reports the Lin-Wei sandwich variance, which is also the default when the
+        case weights aren't whole numbers. The `cluster` option sums the score residuals within
+        groups before forming the sandwich.
 
         Parameters
         ----------
@@ -1105,8 +1106,10 @@ class CoxPH:
             Optional stratification variable, giving each stratum its own baseline
             hazard while sharing coefficients. Can be a 1-D array or series.
         robust
-            If `True`, report Lin-Wei sandwich variance (robust standard errors).
-            Default is `False`.
+            If `True`, report Lin-Wei sandwich variance (robust standard errors). If `False`, report
+            the model-based variance. The default, `None`, uses the robust variance when a case
+            weight isn't a whole number (as with sampling or inverse-probability weights) and the
+            model-based variance otherwise. Frailty fits always use the model-based variance.
         cluster
             Optional cluster labels for grouped robust variance estimation.
             Sums score residuals within groups before forming the sandwich.
@@ -1265,6 +1268,10 @@ class CoxPH:
             cluster_labels = cluster_labels[keep]
         if frailty_labels is not None:
             frailty_labels = frailty_labels[keep]
+        if robust is None:
+            # Weights that aren't whole numbers don't count copies of a row, so the model-based
+            # variance would understate the uncertainty.
+            robust = frailty is None and bool(np.any(weight != np.floor(weight)))
         if not event.any():
             raise ValueError("No events remain after dropping missing rows.")
 

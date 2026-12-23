@@ -5,8 +5,8 @@ replay the same numeric fixtures.
 
 | | |
 |---|---|
-| Reference | `survival::survfit(Surv(...) ~ ...)`, with `robust = FALSE` unless robust variance is requested |
-| Fixtures | `km_lung_overall`, `km_lung_by_sex`, `km_veteran_overall`, `lung_km_overall`, `counting_truncation`, `km_robust_lung_overall`, `km_robust_lung_by_sex`, `km_robust_lung_weighted`, `km_cluster_lung_inst` in [`../fixtures/r/`](../fixtures/r/) |
+| Reference | `survival::survfit(Surv(...) ~ ...)`, with `robust` left at its default unless set |
+| Fixtures | `km_lung_overall`, `km_lung_by_sex`, `km_veteran_overall`, `lung_km_overall`, `counting_truncation`, `km_robust_lung_overall`, `km_robust_lung_by_sex`, `km_robust_lung_weighted`, `km_cluster_lung_inst`, `robust_default_weights` in [`../fixtures/r/`](../fixtures/r/) |
 | Generator | [`scripts/regenerate_r_fixtures.R`](../scripts/regenerate_r_fixtures.R) |
 | Python | `KaplanMeier` in `python/greenwood/_nonparametric.py`, replayed in `python/tests/test_r_parity.py` |
 | R | `kaplan_meier()` in `r/R/kaplan-meier.R`, replayed in `r/tests/testthat/test-kaplan-meier.R` |
@@ -33,7 +33,8 @@ match where both have them (`conf_type`, `conf_level`, `weights`, `robust`, `clu
 - \(S(t) = \prod_{t_i \le t} (1 - d_i / n_i)\).
 - Greenwood: \(\mathrm{Var}(\log S) = \sum d_i / (n_i (n_i - d_i))\), and
   `std_error` \(= S \cdot \sqrt{\mathrm{Var}(\log S)}\). It is missing once \(S = 0\).
-- Robust variance (`robust = TRUE`, implied by `cluster`): the infinitesimal jackknife. Subject
+- Robust variance (`robust = TRUE`, implied by `cluster`): the infinitesimal jackknife. It is also
+  the default (`robust = None` or `NULL`) when a case weight isn't a whole number. Subject
   \(i\)'s influence on \(\log S(t)\) is \(U_i(t) = -\sum_{t_j \le t} dM_i(t_j) / (n_j - d_j)\) with
   \(dM_i(t_j) = w_i (\mathbf{1}[i \text{ has the event at } t_j] - \mathbf{1}[i \text{ at risk at } t_j]\, d_j / n_j)\).
   Influences are summed within clusters, then \(\mathrm{Var}(\log S(t)) = \sum U(t)^2\). Rows with a

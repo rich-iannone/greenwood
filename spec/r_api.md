@@ -17,7 +17,7 @@ and the places where the R package differs from the Python one on purpose.
 | `logrank_test()`, `pairwise_logrank_test()`, `trend_test()`, `maxcombo_test()` | same names | `logrank_*`, `grho_lung_sex_rho1`, `maxcombo_lung_sex`, `pairwise_logrank_veteran`, `trend_lung_ecog` |
 | `rmst_test()`, `rmst_diff()`, `pairwise_rmst_test()` | same names | `rmst_twogroup_lung` |
 | `km.rmst(tau)`, `km.rmrl(s, tau)` | `rmst(fit, tau)`, `rmrl(fit, s, tau)` | `rmst` |
-| `CoxPH` | `cox_ph()` | `cox_*` (including `cox_weighted_residuals`), `predict_*` |
+| `CoxPH` | `cox_ph()` | `cox_*` (including `cox_weighted_residuals`), `predict_*`, `robust_default_weights` |
 | `CoxPH.baseline_hazard()` | `baseline_hazard(fit)` | `cox_basehaz_ci`, `cox_diag_*` |
 | `CoxPH.cox_zph()` | `cox_zph(fit)` | `cox_zph_windowed` |
 | `CoxPH.fit(frailty=, frailty_cluster=)`, `CoxPH.frailty_test()` | `cox_ph()` with a `frailty()` term or the same arguments, `frailty_test(fit)` | checked against the Python values (lung by `inst`, and simulated clusters) |

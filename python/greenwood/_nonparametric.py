@@ -418,8 +418,8 @@ class KaplanMeier:
     $$
 
     where $n_i$ is the number at risk and $d_i$ is the number of events at time $t_i$.
-    Variance uses Greenwood's formula, and confidence intervals can be constructed on the
-    log, log-log, or identity scale.
+    Variance uses Greenwood's formula, or the robust variance when the case weights aren't whole
+    numbers. Confidence intervals can be constructed on the log, log-log, or identity scale.
 
     Parameters
     ----------
@@ -429,10 +429,11 @@ class KaplanMeier:
     conf_level
         Confidence level for the interval (default 0.95).
     robust
-        Use the infinitesimal-jackknife (sandwich) variance instead of Greenwood's formula (the
-        default is `False`). When `True`, standard errors and confidence intervals account for the
-        correlation structure induced by weighted or correlated observations, matching R's
-        `survfit(..., robust = TRUE)`.
+        Use the infinitesimal-jackknife (sandwich) variance instead of Greenwood's formula. When
+        `True`, standard errors and confidence intervals account for the correlation structure
+        induced by weighted or correlated observations. The default, `None`, uses it when a case
+        weight isn't a whole number (as with sampling or inverse-probability weights) or `cluster`
+        is given, and Greenwood's formula otherwise.
 
     Returns
     -------
@@ -477,7 +478,7 @@ class KaplanMeier:
     """
 
     def __init__(
-        self, *, conf_type: str = "log", conf_level: float = 0.95, robust: bool = False
+        self, *, conf_type: str = "log", conf_level: float = 0.95, robust: bool | None = None
     ) -> None:
         if conf_type not in _CONF_TYPES:
             raise ValueError(f"conf_type must be one of {sorted(_CONF_TYPES)}, got {conf_type!r}.")
@@ -619,7 +620,13 @@ class KaplanMeier:
         self.n_dropped_ = bound.n_dropped
 
         z = float(norm.ppf(1.0 - (1.0 - self.conf_level) / 2.0))
-        use_robust = self.robust or cluster is not None
+        if self.robust is None:
+            # Weights that aren't whole numbers don't count copies of a row, so Greenwood's formula
+            # would understate the uncertainty.
+            w = _resolve_weights(surv, weights)
+            use_robust = cluster is not None or bool(np.any(w != np.floor(w)))
+        else:
+            use_robust = self.robust or cluster is not None
         self._blocks = _fit_blocks(
             surv, strata, levels, weights, self.conf_type, z, robust=use_robust, cluster=cluster
         )

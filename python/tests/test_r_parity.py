@@ -608,6 +608,47 @@ def test_cox_weights_and_residuals_match_r(ties: str) -> None:
             assert_allclose_to_r(values.ravel(), rows.ravel(), what=f"{what} {kind}")
 
 
+@pytest.mark.parametrize("ties", ["efron", "breslow"])
+@pytest.mark.parametrize("kind", ["fractional", "whole"])
+def test_cox_default_variance_follows_weights_as_in_r(ties: str, kind: str) -> None:
+    # With `robust` left at its default, fractional weights give the robust variance and
+    # whole-number weights the model-based one. The curve limits follow the variance.
+    import pandas as pd
+
+    fixture = load_fixture("robust_default_weights")
+    lung = gw.load_dataset("lung", backend="pandas")
+    lung["w"] = fixture["weights" if kind == "fractional" else "counts"]
+    expected = fixture[ties][kind]
+    cox = gw.CoxPH(ties=ties).fit("Surv(time, status) ~ age + sex", data=lung, weights="w")
+    assert cox.robust is expected["robust"]
+    assert_allclose_to_r(cox.coef_, expected["coef"], what=f"{ties} {kind} coef")
+    assert_allclose_to_r(cox.std_error_, expected["se"], what=f"{ties} {kind} se")
+    newdata = pd.DataFrame({"age": fixture["newdata_age"], "sex": fixture["newdata_sex"]})
+    pred = cox.predict(newdata, type="survival", times=fixture["times"], ci=True)
+    # jsonlite writes the (time, subject) matrices as lists of rows.
+    lower = np.array(expected["lower"], dtype=float)
+    upper = np.array(expected["upper"], dtype=float)
+    for j in range(len(newdata)):
+        col = f"subject_{j + 1}"
+        assert_allclose_to_r(pred[f"{col}_lower"].to_numpy(), lower[:, j], what=f"{col} lower")
+        assert_allclose_to_r(pred[f"{col}_upper"].to_numpy(), upper[:, j], what=f"{col} upper")
+
+
+@pytest.mark.parametrize("kind", ["fractional", "whole", "fractional_sex"])
+def test_km_default_variance_follows_weights_as_in_r(kind: str) -> None:
+    fixture = load_fixture("robust_default_weights")
+    lung = gw.load_dataset("lung", backend="pandas")
+    lung["w"] = fixture["counts" if kind == "whole" else "weights"]
+    surv = "Surv(time, status) ~ sex" if kind == "fractional_sex" else "Surv(time, status) ~ 1"
+    km = gw.KaplanMeier().fit(surv, data=lung, weights="w")
+    expected = fixture["km"][kind]
+    assert list(km.strata_) == expected["strata"]
+    assert_allclose_to_r(km.time_, expected["time"], what=f"km {kind} time")
+    assert_allclose_to_r(km.survival_, expected["surv"], what=f"km {kind} surv")
+    assert_allclose_to_r(km.conf_low_, expected["lower"], what=f"km {kind} lower")
+    assert_allclose_to_r(km.conf_high_, expected["upper"], what=f"km {kind} upper")
+
+
 def test_cox_survival_ci_matches_r() -> None:
     import pandas as pd
 

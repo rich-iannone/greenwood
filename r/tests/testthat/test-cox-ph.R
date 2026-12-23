@@ -134,6 +134,36 @@ test_that("weighted, stratified, and clustered fits and residuals match the fixt
   }
 })
 
+test_that("the default variance is robust for fractional weights and model-based otherwise", {
+  skip_if_no_shared_cases()
+  fixture <- read_fixture("robust_default_weights")
+  newdata <- data.frame(age = r_numbers(fixture$newdata_age), sex = r_numbers(fixture$newdata_sex))
+  # jsonlite writes the (time, subject) matrices as lists of rows, and predict() puts the times
+  # within each subject.
+  by_subject <- function(rows) c(do.call(rbind, lapply(rows, r_numbers)))
+  lung <- survival::lung
+  for (ties in c("efron", "breslow")) {
+    for (kind in c("fractional", "whole")) {
+      lung$w <- r_numbers(fixture[[if (kind == "fractional") "weights" else "counts"]])
+      want <- fixture[[ties]][[kind]]
+      label <- paste(ties, kind)
+      fit <- cox_ph(Surv(time, status) ~ age + sex, data = lung, weights = w, ties = ties)
+      expect_identical(fit$robust, want$robust, label = paste(label, "robust"))
+      expect_equal(unname(coef(fit)), r_numbers(want$coef), tolerance = TOL, label = label)
+      expect_equal(unname(sqrt(diag(vcov(fit)))), r_numbers(want$se), tolerance = TOL,
+        label = paste(label, "se")
+      )
+      curves <- predict(fit, newdata = newdata, type = "survival", times = r_numbers(fixture$times))
+      expect_equal(curves$conf_low, by_subject(want$lower), tolerance = TOL,
+        label = paste(label, "lower")
+      )
+      expect_equal(curves$conf_high, by_subject(want$upper), tolerance = TOL,
+        label = paste(label, "upper")
+      )
+    }
+  }
+})
+
 test_that("the counting-process fit matches the fixture", {
   skip_if_no_shared_cases()
   expected <- read_fixture("cox_timevarying")

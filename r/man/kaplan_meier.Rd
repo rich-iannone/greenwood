@@ -12,7 +12,7 @@ kaplan_meier(
   na.action = stats::na.omit,
   conf_type = c("log", "log-log", "plain"),
   conf_level = 0.95,
-  robust = FALSE,
+  robust = NULL,
   cluster
 )
 }
@@ -34,7 +34,8 @@ one or more grouping variables on the right, such as \code{Surv(time, status) ~ 
 \item{conf_level}{The confidence level, between 0 and 1. The default is \code{0.95}.}
 
 \item{robust}{Use the robust (infinitesimal jackknife) variance instead of Greenwood's formula.
-The default is \code{FALSE}, or \code{TRUE} when \code{cluster} is given.}
+The default, \code{NULL}, uses it when \code{cluster} is given or a case weight isn't a whole number (as
+with sampling or inverse-probability weights), and Greenwood's formula otherwise.}
 
 \item{cluster}{Optional cluster identifiers, a column of \code{data} or a vector, for observations
 that are correlated within clusters (such as repeated events per subject or patients within a
@@ -66,8 +67,9 @@ The estimate at time \eqn{t} is the product of \eqn{(1 - d_i / n_i)} over the ev
 \eqn{t_i \le t}, where \eqn{n_i} is the number at risk and \eqn{d_i} the number of events.
 Standard errors use Greenwood's formula by default. With \code{robust = TRUE} or a \code{cluster}, they use
 the infinitesimal jackknife (a sandwich estimator) instead, which stays valid for non-integer
-weights and, with \code{cluster}, for observations that are correlated within clusters. Confidence
-intervals are built on the log scale by default, or on the log-log or plain (identity) scale.
+weights and, with \code{cluster}, for observations that are correlated within clusters. It is also
+the default when a case weight isn't a whole number. Confidence intervals are built on the log
+scale by default, or on the log-log or plain (identity) scale.
 
 Right-censored data and counting-process data are supported. With counting-process data,
 \code{Surv(start, stop, event)}, a subject is at risk only after its start time, which handles

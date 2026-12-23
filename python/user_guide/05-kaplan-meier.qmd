@@ -587,6 +587,8 @@ Greenwood's variance formula treats weighted counts as though they were ordinary
 When weights are non-integer, for example inverse-probability-of-censoring weights or survey design
 weights, this understates the true uncertainty. The robust (infinitesimal-jackknife) variance corrects
 for this by computing each subject's influence on the survival estimate and summing the squared influences.
+It is the default whenever a weight isn't a whole number. Pass `robust=False` to get Greenwood's
+formula anyway.
 
 ```{python}
 import numpy as np
@@ -595,11 +597,11 @@ import numpy as np
 np.random.seed(23)
 weights = np.random.uniform(0.5, 2.0, lung.height)
 
-# Greenwood SE (default): treats weighted counts as ordinary counts
-km_green = gw.KaplanMeier().fit(death, weights=weights, data=lung)
+# Robust SE (the default for non-integer weights): infinitesimal jackknife
+km_robust = gw.KaplanMeier().fit(death, weights=weights, data=lung)
 
-# Robust SE: infinitesimal-jackknife, correct for non-integer weights
-km_robust = gw.KaplanMeier(robust=True).fit(death, weights=weights, data=lung)
+# Greenwood SE: treats weighted counts as ordinary counts
+km_green = gw.KaplanMeier(robust=False).fit(death, weights=weights, data=lung)
 ```
 
 The survival estimates are identical. Only the standard errors and confidence intervals change.
@@ -613,10 +615,11 @@ print(f"Time {t_mid}: Greenwood SE = {km_green.std_error_[idx]:.6f}, "
 ```
 
 ::: {.callout-tip}
-## When to use `robust=True`
+## Which variance is used
 
-Use `robust=True` whenever weights are non-integer (IPW, survey weights). For unweighted data or
-integer frequency weights, Greenwood's formula is efficient and correct.
+With `robust` left at its default, non-integer weights (IPW, survey weights) get the robust variance.
+Unweighted data and integer frequency weights get Greenwood's formula, which is efficient and correct
+for them. Pass `robust=True` or `robust=False` to choose explicitly.
 :::
 
 ### Clustered robust variance
