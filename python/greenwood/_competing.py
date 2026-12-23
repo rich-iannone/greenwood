@@ -111,16 +111,19 @@ def _cif_block(
     exit_: Array, status: Array, causes: list[int], z: float, conf_type: str
 ) -> dict[int, dict[str, Array]]:
     """Cumulative incidence, delta-method SE, and CI for each cause in one group."""
-    times = np.unique(exit_)
-    n_risk = np.array([float((exit_ >= t).sum()) for t in times])
-    d_any = np.array([float(((exit_ == t) & (status > 0)).sum()) for t in times])
+    times, at = np.unique(exit_, return_inverse=True)
+    n_times = len(times)
+    # Rows still in the risk set at each time: all of them, less those that left earlier.
+    n_risk = len(exit_) - np.concatenate(([0], np.cumsum(np.bincount(at, minlength=n_times))[:-1]))
+    n_risk = n_risk.astype(float)
+    d_any = np.bincount(at, weights=(status > 0).astype(float), minlength=n_times)
 
     surv = np.cumprod(1.0 - d_any / n_risk)
     surv_left = np.concatenate(([1.0], surv[:-1]))
 
     out: dict[int, dict[str, Array]] = {}
     for cause in causes:
-        d_k = np.array([float(((exit_ == t) & (status == cause)).sum()) for t in times])
+        d_k = np.bincount(at, weights=(status == cause).astype(float), minlength=n_times)
         cif = np.cumsum(surv_left * d_k / n_risk)
 
         # Aalen (Marubini-Valsecchi) delta-method variance via cumulative sums.
