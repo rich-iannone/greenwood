@@ -719,6 +719,52 @@ cox_weighted_fixture <- function() {
 }
 write_json_fixture(cox_weighted_fixture(), "cox_weighted_residuals")
 
+# The variance chosen when `robust` is left at its default: the robust one when a case weight isn't
+# a whole number, and the model-based one (Greenwood's formula for survfit()) otherwise. Each fit
+# is made with fractional weights (`weights`) and with whole-number weights (`counts`), both with
+# one value per row of lung. The Cox fits carry their variance through to the curve limits.
+robust_default_fixture <- function() {
+  set.seed(1)
+  weights <- runif(nrow(lung), 0.5, 2.0)
+  counts <- sample(1:3, nrow(lung), replace = TRUE)
+  l <- lung
+  l$w <- weights
+  l$k <- counts
+  nd <- data.frame(age = c(50, 70), sex = c(1, 2))
+  times <- c(100, 200, 365, 500)
+  cox_one <- function(f) {
+    s <- summary(survfit(f, newdata = nd), times = times)
+    list(
+      robust = !is.null(f$naive.var),
+      coef = unname(coef(f)),
+      se = unname(sqrt(diag(f$var))),
+      lower = unname(s$lower),
+      upper = unname(s$upper)
+    )
+  }
+  km_one <- function(f) {
+    strata <- if (is.null(f$strata)) rep("all", length(f$time)) else rep(names(f$strata), f$strata)
+    list(
+      strata = strata, time = f$time, surv = f$surv, lower = f$lower, upper = f$upper
+    )
+  }
+  out <- list(weights = weights, counts = counts, times = times, newdata_age = nd$age,
+              newdata_sex = nd$sex)
+  for (ties in c("efron", "breslow")) {
+    out[[ties]] <- list(
+      fractional = cox_one(coxph(Surv(time, status) ~ age + sex, data = l, weights = w, ties = ties)),
+      whole = cox_one(coxph(Surv(time, status) ~ age + sex, data = l, weights = k, ties = ties))
+    )
+  }
+  out$km <- list(
+    fractional = km_one(survfit(Surv(time, status) ~ 1, data = l, weights = w)),
+    whole = km_one(survfit(Surv(time, status) ~ 1, data = l, weights = k)),
+    fractional_sex = km_one(survfit(Surv(time, status) ~ sex, data = l, weights = w))
+  )
+  out
+}
+write_json_fixture(robust_default_fixture(), "robust_default_weights")
+
 # -- Stratified Cox and robust (sandwich) variance ----------------------------------
 
 cm_strata <- coxph(Surv(time, status) ~ age + ph.ecog + strata(sex), data = lung)
