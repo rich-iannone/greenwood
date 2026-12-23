@@ -1579,7 +1579,7 @@ class CoxPH:
     def _baseline_cumhaz_se(self, times: Array, *, stratum_members: Array | None = None) -> Array:
         r"""Standard error of baseline cumulative hazard at given times.
 
-        Computes SE at the baseline (x = 0) using the Breslow-form variance: baseline variance
+        Computes SE at the baseline (x = 0) using the variance of `_cumhaz_se`: baseline variance
         within `stratum_members` (or all rows if unstratified) plus the delta-method term for
         coefficient uncertainty.
 
@@ -1870,7 +1870,10 @@ class CoxPH:
 
         With `ci=True` and `type="survival"`, the frame also carries `_lower` and `_upper` columns
         per subject: a pointwise confidence band from the cumulative-hazard standard error
-        (the log transform used by R's `survfit`), at the model's `conf_level`{.gd-no-link}. With
+        (the log transform used by R's `survfit`), at the model's `conf_level`{.gd-no-link}, with
+        the upper limit capped at 1. The standard error accounts for the uncertainty in both the
+        baseline hazard and the coefficients, taking the robust variance of the coefficients on a
+        robust or cluster fit. With
         `ci=True` and `type="lp"` or `"risk"`, the result is a frame with one row per subject
         holding the estimate, its standard error, and its confidence limits. The standard error of
         the linear predictor is $\sqrt{(x - \bar{x})^\top V (x - \bar{x})}$, where $V$ is the
@@ -2119,7 +2122,7 @@ class CoxPH:
                             se_h[:, i] = se_s[:, j_idx]
 
                 lower = surv * np.exp(-z * se_h)
-                upper = surv * np.exp(z * se_h)
+                upper = np.minimum(surv * np.exp(z * se_h), 1.0)
                 for i in range(n_subj):
                     columns[f"subject_{i + 1}"] = surv[:, i]
                     columns[f"subject_{i + 1}_lower"] = lower[:, i]
@@ -2264,7 +2267,7 @@ class CoxPH:
                     surv_at_events = np.exp(-bh * risk[i])
                     se_h_j = se_h[:, j]
 
-                    surv_upper = surv_at_events * np.exp(z * se_h_j)
+                    surv_upper = np.minimum(surv_at_events * np.exp(z * se_h_j), 1.0)
                     surv_lower = surv_at_events * np.exp(-z * se_h_j)
 
                     for k, pk in enumerate(p_arr):
@@ -2477,7 +2480,7 @@ class CoxPH:
                     se_h_j = se_h[:, j]
 
                     surv_lower = surv_at_events * np.exp(-z * se_h_j)
-                    surv_upper = surv_at_events * np.exp(z * se_h_j)
+                    surv_upper = np.minimum(surv_at_events * np.exp(z * se_h_j), 1.0)
 
                     heights_lo = np.concatenate([[1.0], surv_lower])
                     heights_hi = np.concatenate([[1.0], surv_upper])
@@ -2624,7 +2627,7 @@ class CoxPH:
                 is_last=is_last,
             )
             lower = surv * np.exp(-z * se_h)
-            upper = surv * np.exp(z * se_h)
+            upper = np.minimum(surv * np.exp(z * se_h), 1.0)
             columns["subject_1"] = surv
             columns["subject_1_lower"] = lower
             columns["subject_1_upper"] = upper
@@ -2639,6 +2642,10 @@ class CoxPH:
 
         Returns (et, cum_part1, cum_dl0, cum_xbar_dl0) where et are the unique event times. These
         arrays are reused by `_cumhaz_se` and `_trajectory_cumhaz_se`.
+
+        For Efron ties, the m deaths at a time are spread over m steps, the j-th with risk-set sum
+        s0 - (j / m) d0, where d0 is the deaths' share. The hazard increment, its variance, and the
+        covariate-mean term are the averages over the steps, scaled by the weighted death count.
         """
         xr, entry, exit_, event, w = self._x, self._entry, self._exit, self._event, self._weight
         if stratum_members is not None:
@@ -2654,19 +2661,31 @@ class CoxPH:
         rs = np.exp(xr @ self.coef_) * w * rm
         et = np.unique(exit_[ev])
         p = xr.shape[1]
-        s0 = np.empty(len(et))
-        xbar = np.empty((len(et), p))
-        d = np.empty(len(et))
+        efron = self.ties == "efron"
+        dl0 = np.empty(len(et))
+        part1 = np.empty(len(et))
+        xbar_dl0 = np.empty((len(et), p))
         for k, t in enumerate(et):
             at_risk = (entry < t) & (exit_ >= t)
-            s0[k] = rs[at_risk].sum()
-            xbar[k] = (xr[at_risk] * rs[at_risk, None]).sum(axis=0) / s0[k]
-            d[k] = w[(exit_ == t) & ev].sum()
-        dl0 = d / s0
-        cum_part1 = np.cumsum(d / s0**2)
-        cum_dl0 = np.cumsum(dl0)
-        cum_xbar_dl0 = np.cumsum(xbar * dl0[:, None], axis=0)
-        return et, cum_part1, cum_dl0, cum_xbar_dl0
+            dead = (exit_ == t) & ev
+            s0 = rs[at_risk].sum()
+            s1 = (xr[at_risk] * rs[at_risk, None]).sum(axis=0)
+            d = w[dead].sum()
+            m = int(dead.sum())
+            if efron and m > 1:
+                frac = np.arange(m) / m
+                denom = s0 - frac * rs[dead].sum()
+                d1 = (xr[dead] * rs[dead, None]).sum(axis=0)
+                dl0[k] = d * np.mean(1.0 / denom)
+                part1[k] = d * np.mean(1.0 / denom**2)
+                xbar_dl0[k] = d * np.mean(
+                    (s1[None, :] - frac[:, None] * d1) / denom[:, None] ** 2, axis=0
+                )
+            else:
+                dl0[k] = d / s0
+                part1[k] = d / s0**2
+                xbar_dl0[k] = s1 / s0 * dl0[k]
+        return et, np.cumsum(part1), np.cumsum(dl0), np.cumsum(xbar_dl0, axis=0)
 
     def _cumhaz_se(
         self,
@@ -2678,9 +2697,10 @@ class CoxPH:
     ) -> Array:
         """Standard error of the cumulative hazard `H(t | x)` at `query` times, per subject.
 
-        Uses the two-part Breslow-form variance (baseline variability plus the delta-method term for
-        coefficient uncertainty), matching R `survfit.coxph`'s `std.chaz` for a Breslow fit
-        (approximate for Efron ties, as with the score-residual variance).
+        Uses the two-part variance (baseline variability plus the delta-method term for coefficient
+        uncertainty), in the Breslow or Efron form to match the fit's ties. The coefficient term
+        uses `vcov_`, so robust and cluster fits carry their sandwich variance through. This
+        matches R `survfit.coxph`'s `std.chaz`.
 
         `stratum_members=` restricts baseline-variance summation to the specified training indices
         (i.e., one stratum), while coefficient uncertainty still uses the full model vcov.
@@ -2693,7 +2713,7 @@ class CoxPH:
         )
 
         r0 = np.exp(x_new @ self.coef_)  # (n_subj,)
-        vcov = self.naive_vcov_
+        vcov = self.vcov_
         se = np.zeros((query.shape[0], x_new.shape[0]))
         qi = np.searchsorted(et, query, side="right") - 1
 
@@ -2734,15 +2754,15 @@ class CoxPH:
 
         The trajectory cumulative hazard is a sum of per-interval contributions
         H_traj(t) = sum_k r_k * (H0(u_k) - H0(l_k)) where each interval k has its own covariate
-        vector x_k and risk score r_k = exp(x_k @ beta). The variance uses the two-part Breslow
-        form, summed across active intervals.
+        vector x_k and risk score r_k = exp(x_k @ beta). The variance uses the same two-part form
+        as `_cumhaz_se`, summed across active intervals.
         """
         et, cum_part1, cum_dl0, cum_xbar_dl0 = self._cumhaz_var_components(
             stratum_members=stratum_members
         )
 
         risk_k = np.exp(x_traj @ self.coef_)  # (n_intervals,)
-        vcov = self.naive_vcov_
+        vcov = self.vcov_
         p = x_traj.shape[1]
         se = np.zeros(query.shape[0])
 
