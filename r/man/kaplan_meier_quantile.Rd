@@ -29,6 +29,14 @@ for one curve as for several.
 confidence limits read from the confidence band. \code{median()} is the 0.5 quantile. A quantile is
 \code{NA} when the curve (or the band) never drops far enough.
 }
+\details{
+The \code{p} quantile is the first time the curve drops to \code{1 - p} or below, except when the curve
+sits exactly on \code{1 - p} for a while. Then any time in that flat stretch would do, so the
+quantile is its midpoint: halfway between the time the curve reaches \code{1 - p} and the time it
+next drops. If the curve ends on \code{1 - p}, the stretch runs to the last observed time. For
+example, with four deaths at times 1, 2, 3, and 4, the curve is 0.5 from time 2 to time 3, so
+the median is 2.5. \code{p = 0} gives time 0.
+}
 \examples{
 lung <- data.frame(
   time = c(306, 455, 1010, 210, 883, 1022, 310, 361, 218, 166),
