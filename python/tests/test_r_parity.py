@@ -105,6 +105,20 @@ def test_km_median_matches_r() -> None:
     assert med["conf_high"][0] == expected["median_upper"]
 
 
+def test_km_quantiles_on_tied_curves_match_r() -> None:
+    # Small tied curves often sit exactly on 1 - p, where R takes the midpoint of the flat stretch.
+    fixture = load_fixture("km_quantile_ties")
+    for name, case in fixture["cases"].items():
+        y = Surv(time=np.asarray(case["time"], dtype=float), event=np.asarray(case["status"]))
+        km = gw.KaplanMeier(conf_type=case["conf_type"]).fit(
+            y, weights=np.asarray(case["weights"], dtype=float)
+        )
+        q = km.quantile(p=fixture["probs"], format="pandas")
+        assert_allclose_to_r(q["time"].to_numpy(), case["quantile"], what=f"{name} quantile")
+        assert_allclose_to_r(q["conf_low"].to_numpy(), case["lower"], what=f"{name} lower")
+        assert_allclose_to_r(q["conf_high"].to_numpy(), case["upper"], what=f"{name} upper")
+
+
 def test_km_by_sex_matches_r() -> None:
     df = gw.load_dataset("lung", backend="pandas")
     y = Surv(time=df["time"], event=df["status"] == 2)
@@ -612,6 +626,31 @@ def test_cox_survival_ci_matches_r() -> None:
         )
         assert_allclose_to_r(
             pred[f"subject_{j}_upper"].to_numpy(), fixture["upper"][subj], what=f"{subj} upper"
+        )
+
+
+def test_cox_predict_lp_and_risk_se_match_r() -> None:
+    fixture = load_fixture("cox_predict_se")
+    lung = gw.load_dataset("lung", backend="pandas")
+    lung_inst = lung.dropna(subset=["inst"])
+    formula = "Surv(time, status) ~ age + sex"
+    fits = {
+        "efron": gw.CoxPH().fit(formula, data=lung),
+        "breslow": gw.CoxPH(ties="breslow").fit(formula, data=lung),
+        "cluster": gw.CoxPH().fit(formula, data=lung_inst, cluster="inst"),
+        "strata": gw.CoxPH().fit("Surv(time, status) ~ age + strata(sex)", data=lung),
+    }
+    newdata = pd.DataFrame({"age": fixture["newdata_age"], "sex": fixture["newdata_sex"]})
+    for name, cox in fits.items():
+        expected = fixture[name]
+        columns = newdata[["age"]] if name == "strata" else newdata
+        lp = cox.predict(columns, type="lp", ci=True, format="pandas")
+        risk = cox.predict(columns, type="risk", ci=True, format="pandas")
+        assert_allclose_to_r(lp["estimate"].to_numpy(), expected["lp"], what=f"{name} lp")
+        assert_allclose_to_r(lp["std_error"].to_numpy(), expected["lp_se"], what=f"{name} lp se")
+        assert_allclose_to_r(risk["estimate"].to_numpy(), expected["risk"], what=f"{name} risk")
+        assert_allclose_to_r(
+            risk["std_error"].to_numpy(), expected["risk_se"], what=f"{name} risk se"
         )
 
 
