@@ -818,7 +818,8 @@ print.cox_ph <- function(x, digits = getOption("digits"), ...) {
 #' cumulative hazard of a subject is the baseline cumulative hazard of its stratum (Breslow's
 #' estimator, or Efron's when the model uses Efron's ties) times \eqn{\exp(x^\top \beta)}, and its
 #' survival is \eqn{\exp(-H(t))}. The standard error of the cumulative hazard accounts for the
-#' uncertainty in both the baseline hazard and \eqn{\beta}. Confidence limits are built on the log
+#' uncertainty in both the baseline hazard and \eqn{\beta}, taking the robust variance of
+#' \eqn{\beta} on a robust or cluster fit. Confidence limits are built on the log
 #' scale of the cumulative hazard and of survival, with the upper survival limit capped at 1.
 #'
 #' With `conditional_after`, the curve is conditional on surviving to that time: the cumulative
@@ -1083,7 +1084,7 @@ cox_trajectory <- function(object, trajectory, type, times, z) {
     var0 <- var0 + risk^2 * over(piece$hazard2)
     q <- q + risk * (outer(hazard, x[i, ]) - matrix(x_hazard, nrow = n_times))
   }
-  v <- if (is.null(object$naive_var)) object$var else object$naive_var
+  v <- object$var
   variance <- var0 + rowSums((q %*% v) * q)
   curve <- list(cumhaz = cumhaz, std_error = sqrt(pmax(variance, 0)))
   # The stratum at each time is the one of the interval in effect then.
@@ -1149,7 +1150,7 @@ cox_curve <- function(object, detail, s, xc, times, conditional_after = NULL) {
   x_cum <- matrix(x_cum, nrow = length(times))
   d <- outer(cumhaz0, xc) - x_cum
   risk <- exp(sum(xc * object$coefficients))
-  v <- if (is.null(object$naive_var)) object$var else object$naive_var
+  v <- object$var
   variance <- (var0 + rowSums((d %*% v) * d)) * risk^2
   list(cumhaz = cumhaz0 * risk, std_error = sqrt(pmax(variance, 0)))
 }

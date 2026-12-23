@@ -654,6 +654,95 @@ def test_cox_predict_lp_and_risk_se_match_r() -> None:
         )
 
 
+def _cumhaz_se_fits() -> dict[str, gw.CoxPH]:
+    fixture = load_fixture("cox_cumhaz_se")
+    lung = gw.load_dataset("lung", backend="pandas")
+    lung_inst = lung.dropna(subset=["inst"])
+    months = lung.assign(time=np.ceil(lung["time"] / 30), w=fixture["ties_weights"])
+    formula = "Surv(time, status) ~ age + sex"
+    return {
+        "breslow": gw.CoxPH(ties="breslow").fit(formula, data=lung),
+        "efron": gw.CoxPH().fit(formula, data=lung),
+        "cluster_breslow": gw.CoxPH(ties="breslow").fit(formula, data=lung_inst, cluster="inst"),
+        "cluster_efron": gw.CoxPH().fit(formula, data=lung_inst, cluster="inst"),
+        "robust_efron": gw.CoxPH().fit(formula, data=lung, robust=True),
+        "strata_efron": gw.CoxPH().fit("Surv(time, status) ~ age + strata(sex)", data=lung),
+        "ties_efron": gw.CoxPH().fit(formula, data=months, weights="w"),
+    }
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "breslow",
+        "efron",
+        "cluster_breslow",
+        "cluster_efron",
+        "robust_efron",
+        "strata_efron",
+        "ties_efron",
+    ],
+)
+def test_cox_cumhaz_se_matches_r(name: str) -> None:
+    from scipy.stats import norm
+
+    fixture = load_fixture("cox_cumhaz_se")
+    expected = fixture[name]
+    cox = _cumhaz_se_fits()[name]
+    newdata = pd.DataFrame({"age": fixture["newdata_age"], "sex": expected["newdata_sex"]})
+    if name == "strata_efron":
+        pred = cox.predict(
+            newdata[["age"]],
+            type="survival",
+            times=expected["times"],
+            strata=expected["newdata_sex"],
+            ci=True,
+            format="pandas",
+        )
+    else:
+        pred = cox.predict(
+            newdata, type="survival", times=expected["times"], ci=True, format="pandas"
+        )
+    z = float(norm.ppf(0.975))
+    for j in (1, 2, 3):
+        subj = f"subj{j}"
+        surv = pred[f"subject_{j}"].to_numpy()
+        lower = pred[f"subject_{j}_lower"].to_numpy()
+        assert_allclose_to_r(surv, expected["surv"][subj], what=f"{name} {subj} surv")
+        assert_allclose_to_r(lower, expected["lower"][subj], what=f"{name} {subj} lower")
+        assert_allclose_to_r(
+            pred[f"subject_{j}_upper"].to_numpy(),
+            expected["upper"][subj],
+            what=f"{name} {subj} upper",
+        )
+        # The log limits are S exp(-+z se), so the lower one gives back the cumhaz SE.
+        assert_allclose_to_r(
+            -np.log(lower / surv) / z, expected["std_chaz"][subj], what=f"{name} {subj} se"
+        )
+
+
+@pytest.mark.parametrize("name", ["cluster_efron", "ties_efron"])
+def test_cox_trajectory_cumhaz_se_matches_r(name: str) -> None:
+    # Subject 2 (age 50, sex 1) split over two intervals has the same curve as the fixed subject.
+    fixture = load_fixture("cox_cumhaz_se")
+    expected = fixture[name]
+    cox = _cumhaz_se_fits()[name]
+    times = expected["times"]
+    split = (times[1] + times[2]) / 2
+    trajectory = pd.DataFrame(
+        {"tstart": [0.0, split], "tstop": [split, 9999.0], "age": [50.0, 50.0], "sex": [1, 1]}
+    )
+    pred = cox.predict(trajectory=trajectory, times=times, ci=True, format="pandas")
+    for column, field in (
+        ("subject_1", "surv"),
+        ("subject_1_lower", "lower"),
+        ("subject_1_upper", "upper"),
+    ):
+        assert_allclose_to_r(
+            pred[column].to_numpy(), expected[field]["subj2"], what=f"{name} trajectory {field}"
+        )
+
+
 def test_cox_baseline_hazard_ci_matches_r() -> None:
     df = gw.load_dataset("lung", backend="pandas")
     y = Surv(time=df["time"], event=df["status"] == 2)
