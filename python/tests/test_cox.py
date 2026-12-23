@@ -1557,6 +1557,49 @@ def test_predict_trajectory_ci_widens(lung_surv) -> None:  # type: ignore[no-unt
     assert np.all(np.diff(width[1:]) >= -1e-12)
 
 
+def _direct_cumhaz_var_components(
+    cox: CoxPH, members: np.ndarray
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """The cumulative-hazard variance pieces, summed over the risk set at each event time."""
+    x, entry, exit_ = cox._x[members], cox._entry[members], cox._exit[members]
+    ev, w = cox._event[members].astype(bool), cox._weight[members]
+    rs = np.exp(x @ cox.coef_) * w * cox._risk_multiplier[members]
+    times = np.unique(exit_[ev])
+    dl0, part1, xbar_dl0 = [], [], []
+    for t in times:
+        at_risk = (entry < t) & (exit_ >= t)
+        dead = (exit_ == t) & ev
+        s0, s1 = rs[at_risk].sum(), (x[at_risk] * rs[at_risk, None]).sum(axis=0)
+        m = int(dead.sum()) if cox.ties == "efron" else 1
+        frac = np.arange(m) / m
+        denom = s0 - frac * rs[dead].sum()
+        d1 = (x[dead] * rs[dead, None]).sum(axis=0)
+        d = w[dead].sum()
+        dl0.append(d * np.mean(1.0 / denom))
+        part1.append(d * np.mean(1.0 / denom**2))
+        xbar_dl0.append(d * np.mean((s1 - frac[:, None] * d1) / denom[:, None] ** 2, axis=0))
+    return times, np.cumsum(part1), np.cumsum(dl0), np.cumsum(xbar_dl0, axis=0)
+
+
+@pytest.mark.parametrize("ties", ["efron", "breslow"])
+def test_cumhaz_var_components_match_direct_sums(ties: str) -> None:
+    rng = np.random.default_rng(7)
+    n = 300
+    # Rounded times give many ties, and about half the rows enter late.
+    start = np.where(rng.random(n) < 0.5, 0.0, rng.integers(0, 5, n).astype(float))
+    stop = start + rng.integers(1, 12, n)
+    event = rng.random(n) < 0.6
+    covariates = np.column_stack([rng.normal(size=n), rng.integers(0, 2, n)])
+    weights = rng.uniform(0.5, 2.0, n)
+    strata = rng.integers(0, 2, n)
+    cox = CoxPH(ties=ties).fit(Surv(start, stop, event), covariates, weights=weights, strata=strata)
+    for members, _ in cox._strata_groups:
+        got = cox._cumhaz_var_components(stratum_members=members)
+        want = _direct_cumhaz_var_components(cox, members)
+        for a, b in zip(got, want, strict=True):
+            np.testing.assert_allclose(a, b, rtol=1e-12, atol=1e-14)
+
+
 def test_predict_trajectory_ci_matches_standard_single_interval(lung_surv) -> None:  # type: ignore[no-untyped-def]
     import pandas as pd
 
