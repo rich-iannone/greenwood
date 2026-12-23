@@ -67,7 +67,8 @@ The linear predictor is \eqn{(x - \bar{x})^\top \beta}, centered at the weighted
 cumulative hazard of a subject is the baseline cumulative hazard of its stratum (Breslow's
 estimator, or Efron's when the model uses Efron's ties) times \eqn{\exp(x^\top \beta)}, and its
 survival is \eqn{\exp(-H(t))}. The standard error of the cumulative hazard accounts for the
-uncertainty in both the baseline hazard and \eqn{\beta}. Confidence limits are built on the log
+uncertainty in both the baseline hazard and \eqn{\beta}, taking the robust variance of
+\eqn{\beta} on a robust or cluster fit. Confidence limits are built on the log
 scale of the cumulative hazard and of survival, with the upper survival limit capped at 1.
 
 With \code{conditional_after}, the curve is conditional on surviving to that time: the cumulative
