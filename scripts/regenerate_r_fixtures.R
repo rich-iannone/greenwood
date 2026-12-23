@@ -593,6 +593,62 @@ cox_predict_se_fixture <- function() {
 }
 write_json_fixture(cox_predict_se_fixture(), "cox_predict_se")
 
+# Standard errors of the cumulative hazard (survfit.coxph std.chaz) and the log limits of
+# survival, for subjects that include the all-zero baseline. They come in the Breslow or Efron
+# form to match the fit's ties, and carry the robust variance on cluster and robust fits. The
+# `ties` fit puts lung's times into 30-day months, giving many tied deaths, and adds integer case
+# weights (stored here) so the Efron steps are weighted.
+cox_cumhaz_se_fixture <- function() {
+  nd <- data.frame(age = c(0, 50, 70), sex = c(0, 1, 2))
+  times <- c(100, 200, 365, 500, 700)
+  lung_inst <- lung[!is.na(lung$inst), ]
+  set.seed(1931)
+  months <- lung
+  months$time <- ceiling(months$time / 30)
+  months$w <- sample(1:3, nrow(months), replace = TRUE)
+  fits <- list(
+    breslow = coxph(Surv(time, status) ~ age + sex, data = lung, ties = "breslow"),
+    efron = coxph(Surv(time, status) ~ age + sex, data = lung),
+    cluster_breslow = coxph(
+      Surv(time, status) ~ age + sex + cluster(inst),
+      data = lung_inst, ties = "breslow"
+    ),
+    cluster_efron = coxph(Surv(time, status) ~ age + sex + cluster(inst), data = lung_inst),
+    robust_efron = coxph(Surv(time, status) ~ age + sex, data = lung, robust = TRUE),
+    strata_efron = coxph(Surv(time, status) ~ age + strata(sex), data = lung),
+    ties_efron = coxph(Surv(time, status) ~ age + sex, data = months, weights = w)
+  )
+  one <- function(name) {
+    cm <- fits[[name]]
+    at <- if (name == "ties_efron") c(3, 6, 12, 18, 24) else times
+    # The stratified fit takes each subject's stratum from `sex`, so the baseline row moves to
+    # sex = 1.
+    newdata <- if (name == "strata_efron") transform(nd, sex = c(1, 1, 2)) else nd
+    sf <- survfit(cm, newdata = newdata, conf.type = "log")
+    pick <- function(field, j) {
+      curve <- sf[j]
+      i <- findInterval(at, curve$time)
+      unname(as.numeric(curve[[field]])[i])
+    }
+    by_subject <- function(field) {
+      stats::setNames(lapply(seq_len(nrow(newdata)), function(j) pick(field, j)), paste0("subj", 1:3))
+    }
+    list(
+      times = at,
+      newdata_sex = newdata$sex,
+      surv = by_subject("surv"),
+      lower = by_subject("lower"),
+      upper = by_subject("upper"),
+      std_chaz = by_subject("std.chaz")
+    )
+  }
+  c(
+    list(newdata_age = nd$age, ties_weights = months$w),
+    stats::setNames(lapply(names(fits), one), names(fits))
+  )
+}
+write_json_fixture(cox_cumhaz_se_fixture(), "cox_cumhaz_se")
+
 # Time-varying-covariate Cox on counting-process (start, stop] data (the heart transplant
 # study). `transplant` changes within a subject across intervals. The data are stored in the
 # fixture so the Python test reconstructs the exact same design.
