@@ -260,19 +260,59 @@ def _step_values(time: Array, curve: Array, query: Array, baseline: float) -> Ar
     return np.where(idx >= 0, curve[idx.clip(min=0)], baseline)
 
 
-def _crossing_time(time: Array, curve: Array, level: float) -> float:
-    """First time at which a monotone-decreasing `curve` drops to <= `level`."""
-    hit = np.nonzero(curve <= level)[0]
-    return float(time[hit[0]]) if hit.size else float("nan")
+# How close a curve must be to `1 - p` to count as sitting on it (R's `sqrt(.Machine$double.eps)`).
+_QUANTILE_TOL = float(np.sqrt(np.finfo(float).eps))
+
+
+def _first_reaching(values: Array, level: float) -> int | None:
+    """Position of the smallest of `values` at or above `level`, skipping NaN.
+
+    None when `level` is outside the range of `values`.
+    """
+    finite = np.nonzero(~np.isnan(values))[0]
+    order = finite[np.argsort(values[finite], kind="stable")]
+    ranked = values[order]
+    if level < ranked[0] or level > ranked[-1]:
+        return None
+    return int(order[np.searchsorted(ranked, level, side="left")])
+
+
+def _curve_quantile(time: Array, curve: Array, p: float) -> float:
+    """The `p` quantile of a decreasing survival `curve`, read at `time`.
+
+    This is the first time the curve drops to `1 - p` or below. When the curve sits on `1 - p` (to
+    within `_QUANTILE_TOL`) over a stretch, the quantile is the midpoint of the stretch, which runs
+    to the last time when the curve ends there. `p = 0` gives time 0, where every curve starts. NaN
+    values in `curve` (a confidence limit where the estimate is 0) are skipped. This is the rule
+    of R's `quantile.survfit()`.
+    """
+    x = np.concatenate(([0.0], time))
+    y = np.concatenate(([0.0], 1.0 - curve))
+    if np.nanmax(y) < p:
+        return float("nan")
+    last_time = float(x[-1])
+    # Keep the first time at each level of the curve, so a stretch ends where the curve next moves.
+    _, first = np.unique(y, return_index=True)
+    keep = np.sort(first)
+    x, y = x[keep], y[keep]
+    start = _first_reaching(y + _QUANTILE_TOL, p)
+    end = _first_reaching(y - _QUANTILE_TOL, p)
+    out = float("nan")
+    if start is not None and end is not None:
+        out = (float(x[start]) + float(x[end])) / 2.0
+    if p == 0.0:
+        out = 0.0
+    if not np.isnan(y[-1]) and abs(p - y[-1]) < _QUANTILE_TOL:
+        out = float("nan") if start is None else (float(x[start]) + last_time) / 2.0
+    return out
 
 
 def _block_quantile(block: _Block, p: float) -> tuple[float, float, float]:
     """The `p` quantile of one curve and its confidence limits."""
-    level = 1.0 - p
     return (
-        _crossing_time(block.time, block.surv, level),
-        _crossing_time(block.time, block.conf_low, level),
-        _crossing_time(block.time, block.conf_high, level),
+        _curve_quantile(block.time, block.surv, p),
+        _curve_quantile(block.time, block.conf_low, p),
+        _curve_quantile(block.time, block.conf_high, p),
     )
 
 
@@ -656,9 +696,16 @@ class KaplanMeier:
 
         Details
         -------
-        The quantile is the smallest time $t$ with $S(t) \le 1 - p$. Its confidence limits are
-        the same crossing times for the lower and upper confidence curves. These are pointwise,
-        not simultaneous, intervals.
+        The quantile is the smallest time $t$ with $S(t) \le 1 - p$, except when the curve sits
+        exactly on $1 - p$ for a while. Then any time in that flat stretch would do, so the
+        quantile is its midpoint: halfway between the time the curve reaches $1 - p$ and the time
+        it next drops. If the curve ends on $1 - p$, the stretch runs to the last observed time.
+        For example, with four deaths at times 1, 2, 3, and 4, the curve is 0.5 from time 2 to
+        time 3, so the median is 2.5. `p=0` gives time 0. This is the rule R's
+        `quantile.survfit()` uses.
+
+        The confidence limits are the same quantiles of the lower and upper confidence curves.
+        These are pointwise, not simultaneous, intervals.
 
         Examples
         --------
@@ -715,7 +762,8 @@ class KaplanMeier:
         Details
         -------
         This is `~~greenwood.KaplanMeier.quantile()` at `p=0.5`, without the `prob` column. When
-        the curve jumps over 0.5, the first time it reaches or falls below 0.5 is used.
+        the curve jumps over 0.5, the first time it falls below 0.5 is used. When it sits exactly
+        on 0.5 for a while, the median is the midpoint of that flat stretch.
 
         Examples
         --------
@@ -1020,9 +1068,10 @@ def _glance_kaplan_meier(km: KaplanMeier, *, format: str | None = None, **_: Any
     cols: dict[str, list[Any]] = {"strata": [b.label for b in km._blocks]}
     cols["n_start"] = [float(b.n_risk[0]) if b.n_risk.size else float("nan") for b in km._blocks]
     cols["events"] = [float(b.n_event.sum()) for b in km._blocks]
-    cols["median"] = [_crossing_time(b.time, b.surv, 0.5) for b in km._blocks]
-    cols["median_lower"] = [_crossing_time(b.time, b.conf_low, 0.5) for b in km._blocks]
-    cols["median_upper"] = [_crossing_time(b.time, b.conf_high, 0.5) for b in km._blocks]
+    medians = [_block_quantile(b, 0.5) for b in km._blocks]
+    cols["median"] = [m[0] for m in medians]
+    cols["median_lower"] = [m[1] for m in medians]
+    cols["median_upper"] = [m[2] for m in medians]
     return to_dataframe(cols, format=format)
 
 
