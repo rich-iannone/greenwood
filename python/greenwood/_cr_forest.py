@@ -17,6 +17,11 @@ from typing_extensions import Self
 
 from ._backends import to_dataframe
 from ._cox import _design_matrix_spec
+from ._forest import (
+    _best_of_features,
+    _split_candidates,
+    _split_logrank_terms,
+)
 from ._outcome import bind_fit_inputs
 from ._repr import dropped_note
 
@@ -68,62 +73,45 @@ def _prepare_cr_response(surv: Surv) -> tuple[Array, Array, tuple[str, ...], lis
 class _CREventGrid:
     """Pre-computed event/risk counts for the logrankCR split search.
 
-    For each unique event time, stores total at-risk (standard and Lau-inclusive), per-cause event
-    counts, and the per-subject membership arrays needed to compute left-child counts for any
-    candidate split.
+    For each unique event time, stores the per-cause event counts and the Lau-inclusive number at
+    risk for each cause, with the hypergeometric variance factor on it. A subject is at risk at the
+    event times up to its own time, so `reach[j]`, the number of event times at or before subject
+    j's time, says where it leaves the risk set.
     """
 
-    __slots__ = (
-        "times",
-        "at_risk",
-        "events_by_cause",
-        "causes",
-        "n_tot",
-        "d_by_cause",
-        "d_other_cumsum",
-        "subj_at_risk",
-        "subj_events_by_cause",
-    )
+    __slots__ = ("times", "causes", "status", "reach", "d_by_cause", "n_inc", "var_factor")
 
     def __init__(self, time: Array, status: Array, causes: list[int]) -> None:
         self.causes = causes
+        self.status = status
         event_mask = status > 0
         event_times = np.unique(time[event_mask])
         self.times = event_times
         m = event_times.size
         if m == 0:
             return
+        self.reach = np.searchsorted(event_times, time, side="right")
+        n_tot = (time.shape[0] - np.searchsorted(np.sort(time), event_times, side="left")).astype(
+            float
+        )
+        self.d_by_cause: dict[int, Array] = {
+            k: np.bincount(self.reach[status == k] - 1, minlength=m).astype(float) for k in causes
+        }
+        d_any = np.bincount(self.reach[event_mask] - 1, minlength=m).astype(float)
 
-        # Subject-level boolean matrices: (n_subjects, n_times)
-        self.subj_at_risk = time[:, None] >= event_times[None, :]  # (n, m)
-        self.n_tot = self.subj_at_risk.sum(axis=0).astype(float)
-
-        # Per-cause event matrices
-        self.subj_events_by_cause: dict[int, Array] = {}
-        self.d_by_cause: dict[int, Array] = {}
+        # The Lau-inclusive risk set for cause k keeps the subjects with an other-cause event at
+        # every later time: Y_inc_k(i) = Y(i) + (other-cause events at indices < i).
+        self.n_inc: dict[int, Array] = {}
+        self.var_factor: dict[int, Array] = {}
         for k in causes:
-            ev_k = (time[:, None] == event_times[None, :]) & (status == k)[:, None]
-            self.subj_events_by_cause[k] = ev_k
-            dk = ev_k.sum(axis=0).astype(float)
-            self.d_by_cause[k] = dk
-
-        # Total events at each time
-        d_any = np.zeros(m, dtype=float)
-        for k in causes:
-            d_any += self.d_by_cause[k]
-
-        # Cumulative competing events (for Lau-inclusive risk set)
-        # For each cause k, "other" = d_any - d_k
-        # Lau-inclusive at-risk for cause k at time m:
-        #   Y_inc_k(m) = Y(m) + cumsum(d_other_k)[m-1]
-        # where d_other_k = d_any - d_k
-        self.d_other_cumsum: dict[int, Array] = {}
-        for k in causes:
-            d_other_k = d_any - self.d_by_cause[k]
-            # Strict prefix sum: at time index i, sum of other-cause events at indices < i
-            cs = np.cumsum(d_other_k)
-            prefix = np.concatenate(([0.0], cs[:-1]))
-            self.d_other_cumsum[k] = prefix
+            d_k = self.d_by_cause[k]
+            prefix = np.concatenate(([0.0], np.cumsum(d_any - d_k)[:-1]))
+            n_inc = n_tot + prefix
+            self.n_inc[k] = n_inc
+            # Hypergeometric variance factor, guarded on the standard number at risk being >= 2.
+            with np.errstate(divide="ignore", invalid="ignore"):
+                factor = d_k * (n_inc - d_k) / (n_inc - 1.0)
+            self.var_factor[k] = np.where(n_tot >= 2, factor, 0.0)
 
 
 def _best_logrankcr_split(
@@ -141,94 +129,32 @@ def _best_logrankcr_split(
     if m == 0:
         return None
 
+    feats, orders, sorted_cols, valid = _split_candidates(x, features, min_samples_leaf)
+    if not feats:
+        return None
+
+    # The orders for every feature and cause at once. A subject with an other-cause event stays in
+    # the inclusive risk set to the end.
+    status = grid.status[orders]
+    reach = grid.reach[orders]
     causes = grid.causes
-    best: tuple[int, float, float] | None = None
+    reach_by_cause = np.stack([np.where((status > 0) & (status != k), m, reach) for k in causes], 1)
+    observed = np.stack([status == k for k in causes], axis=1)
+    shape = reach_by_cause.shape
+    num, var = _split_logrank_terms(
+        reach_by_cause.reshape(-1, n),
+        observed.reshape(-1, n),
+        *(
+            np.tile(np.stack([counts[k] for k in causes]), (len(feats), 1))
+            for counts in (grid.n_inc, grid.d_by_cause, grid.var_factor)
+        ),
+    )
 
-    for feat in features:
-        col = x[:, feat]
-        order = np.argsort(col, kind="mergesort")
-        col_sorted = col[order]
-
-        # Cumulative left-child at-risk counts (standard)
-        n1_std = np.cumsum(grid.subj_at_risk[order], axis=0).astype(float)  # (n, m)
-
-        # Cumulative left-child events per cause (compute once, reuse)
-        d1_per_cause: dict[int, Array] = {}
-        for k in causes:
-            d1_per_cause[k] = np.cumsum(grid.subj_events_by_cause[k][order], axis=0).astype(
-                float
-            )  # (n, m)
-
-        # Left-child all-cause events (sum across causes)
-        d1_any = np.zeros((n, m), dtype=float)
-        for k in causes:
-            d1_any += d1_per_cause[k]
-
-        pooled_num = np.zeros(n)
-        pooled_var = np.zeros(n)
-
-        for k in causes:
-            d1_k = d1_per_cause[k]
-            d_k = grid.d_by_cause[k]  # (m,)
-
-            # Left-child other-cause events and their strict prefix sum
-            d1_other_k = d1_any - d1_k
-            d1_other_prefix = np.concatenate(
-                [np.zeros((n, 1)), np.cumsum(d1_other_k, axis=1)[:, :-1]], axis=1
-            )
-
-            # Lau-inclusive at-risk: left and total
-            n1_inc = n1_std + d1_other_prefix
-            n_tot_inc = grid.n_tot + grid.d_other_cumsum[k]  # (m,)
-
-            # Expected left-child events
-            with np.errstate(divide="ignore", invalid="ignore"):
-                frac_inc = np.divide(
-                    n1_inc,
-                    n_tot_inc[None, :],
-                    out=np.zeros_like(n1_inc),
-                    where=n_tot_inc[None, :] > 0,
-                )
-            expected_k = (frac_inc * d_k[None, :]).sum(axis=1)  # (n,)
-            obs_k = d1_k.sum(axis=1)  # (n,) observed left-child cause-k events
-            num_k = obs_k - expected_k
-
-            # Variance (hypergeometric, guarded on standard n_tot >= 2)
-            with np.errstate(divide="ignore", invalid="ignore"):
-                var_factor = np.where(
-                    grid.n_tot[None, :] >= 2,
-                    d_k[None, :]
-                    * frac_inc
-                    * (1.0 - frac_inc)
-                    * (n_tot_inc[None, :] - d_k[None, :])
-                    / (n_tot_inc[None, :] - 1.0),
-                    0.0,
-                )
-            var_k = var_factor.sum(axis=1)  # (n,)
-
-            pooled_num += num_k
-            pooled_var += var_k
-
-        # Composite statistic: (sum_k num_k)^2 / sum_k var_k
-        with np.errstate(divide="ignore", invalid="ignore"):
-            chi = np.divide(pooled_num**2, pooled_var, out=np.zeros(n), where=pooled_var > 0)
-
-        # Valid splits
-        distinct = col_sorted[:-1] < col_sorted[1:]
-        left_size = np.arange(1, n)
-        valid = distinct & (left_size >= min_samples_leaf) & (n - left_size >= min_samples_leaf)
-        if not valid.any():
-            continue
-        chi_valid = np.where(valid, chi[:-1], -np.inf)
-        p = int(np.argmax(chi_valid))
-        if not np.isfinite(chi_valid[p]):
-            continue
-        score = float(chi_valid[p])
-        if best is None or score > best[2]:
-            threshold = 0.5 * (col_sorted[p] + col_sorted[p + 1])
-            best = (int(feat), float(threshold), score)
-
-    return best
+    # Composite statistic: (sum_k num_k)^2 / sum_k var_k
+    pooled_num = num.reshape(shape).sum(axis=1)
+    pooled_var = var.reshape(shape).sum(axis=1)
+    chi = np.divide(pooled_num**2, pooled_var, out=np.zeros_like(pooled_num), where=pooled_var > 0)
+    return _best_of_features(feats, sorted_cols, valid, chi)
 
 
 # ---------------------------------------------------------------------------
