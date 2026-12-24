@@ -53,6 +53,30 @@ def test_penalizer_zero_matches_unpenalized_cox(data) -> None:  # type: ignore[n
     np.testing.assert_allclose(cn, ref, atol=1e-4)
 
 
+def test_baseline_matches_direct_risk_sets() -> None:
+    # Tied times, delayed entry, and case weights.
+    rng = np.random.default_rng(1)
+    n = 200
+    x = rng.normal(size=(n, 2))
+    exit_ = np.round(rng.exponential(5, n), 0) + 1
+    entry = np.where(rng.random(n) < 0.5, 0.0, np.floor(exit_ * rng.random(n)))
+    event = rng.random(n) < 0.7
+    weight = rng.uniform(0.5, 2, n)
+    y = Surv(time=entry, time2=exit_, event=event, type="counting")
+    model = CoxNet(penalizer=0.05, l1_ratio=0.5).fit(y, x, weights=weight)
+    times, cumhaz = model._baseline()
+
+    risk = np.exp(x @ model.coef_) * weight
+    expected = np.cumsum(
+        [
+            weight[(exit_ == t) & event].sum() / risk[(entry < t) & (exit_ >= t)].sum()
+            for t in np.unique(exit_[event])
+        ]
+    )
+    np.testing.assert_array_equal(times, np.unique(exit_[event]))
+    np.testing.assert_allclose(cumhaz, expected, rtol=1e-12)
+
+
 @pytest.mark.parametrize("penalizer,l1_ratio", [(0.05, 1.0), (0.1, 0.5), (0.2, 0.5), (0.05, 0.0)])
 def test_kkt_conditions_hold(data, penalizer, l1_ratio) -> None:  # type: ignore[no-untyped-def]
     y, x = data
