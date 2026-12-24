@@ -21,7 +21,7 @@ import greenwood as gw
 
 ## Roadmap fit
 
-Is this related to an existing phase in [`ROADMAP.md`](../../python/ROADMAP.md)?
+Is this related to an existing phase in [`ROADMAP.md`](https://github.com/rich-iannone/greenwood/blob/main/python/ROADMAP.md)?
 
 ## Alternatives considered
 
