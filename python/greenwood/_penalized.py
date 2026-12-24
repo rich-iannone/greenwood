@@ -26,7 +26,7 @@ import numpy as np
 import numpy.typing as npt
 
 from ._backends import to_dataframe
-from ._cox import _cox_terms, _design_matrix, _design_matrix_spec
+from ._cox import _breslow_cumhaz, _cox_terms, _design_matrix, _design_matrix_spec
 from ._outcome import bind_fit_inputs
 from ._repr import dropped_note
 
@@ -358,15 +358,10 @@ class CoxNet:
 
     def _baseline(self) -> tuple[Array, Array]:
         """Breslow baseline cumulative hazard (uncentered), at the event times."""
-        risk = np.exp(self._x @ self.coef_) * self._weight
-        cumhaz = np.empty(self._event_times.shape[0])
-        total = 0.0
-        for i, t in enumerate(self._event_times):
-            at_risk = (self._entry < t) & (self._exit >= t)
-            dying = (self._exit == t) & self._event
-            total += self._weight[dying].sum() / risk[at_risk].sum()
-            cumhaz[i] = total
-        return self._event_times, cumhaz
+        eta = self._x @ self.coef_
+        return _breslow_cumhaz(
+            self._entry, self._exit, self._event, self._weight, eta, np.ones_like(eta)
+        )
 
     def predict(
         self,
