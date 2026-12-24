@@ -103,7 +103,7 @@ described by column names and R-style expressions (such as `status == 2`) that G
 against `data=`, rather than by data frame code. When the values are already in hand as lists or
 arrays, `gw.Surv(time=..., event=...)` builds the response from them directly.
 
-That's it! See the [user guide](user-guide/quick-start.qmd) for more details on each step, and scroll down for a comprehensive example covering more of Greenwood's capabilities.
+That's it! See the [user guide](https://rich-iannone.github.io/greenwood/user-guide/quick-start.html) for more details on each step, and scroll down for a comprehensive example covering more of Greenwood's capabilities.
 
 ## See more
 
