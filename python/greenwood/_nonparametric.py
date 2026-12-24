@@ -106,33 +106,62 @@ def _robust_sigma(
 
     When `cluster_labels=` is provided, per-subject influences are summed within each cluster before
     squaring, accounting for within-cluster correlation.
+
+    With $C_k$ the running sum of $h_j / (n_j - d_j)$ ($h_j = d_j / n_j$) and $b_i$ its value just
+    before subject $i$ enters, $U_i$ is 0 before entry, $w_i (C_k - b_i)$ while at risk before its
+    exit time, and a constant $a_i$ from its exit time on. So every cluster's influence has the form
+    $A + C_k B$, with $A$ and $B$ changing only when a member enters or exits. The sums of $A^2$,
+    $A B$, and $B^2$ over clusters are step functions, which difference arrays add up in
+    O(n log n), where building the influences at every time is O(n K).
     """
-    hazard = n_event / n_risk  # (K,)
-    survivor = n_risk - n_event  # (K,)
-
-    # (n, K) indicator matrices
-    at_risk = (entry[:, None] < event_times[None, :]) & (exit_[:, None] >= event_times[None, :])
-    event_here = (exit_[:, None] == event_times[None, :]) & event[:, None]
-
-    # Martingale increments: dM_i(t_k) = w_i * [event_here - at_risk * hazard]
-    dm = weight[:, None] * (event_here.astype(float) - at_risk.astype(float) * hazard[None, :])
-
-    # Scale by 1/(n_k - d_k), setting to 0 where everyone fails (survivor == 0)
+    n_times = event_times.shape[0]
     with np.errstate(divide="ignore", invalid="ignore"):
+        hazard = np.where(n_risk > 0, n_event / n_risk, 0.0)
+        survivor = n_risk - n_event
         scale = np.where(survivor > 0, 1.0 / survivor, 0.0)
-    scaled = dm * scale[None, :]  # (n, K)
+    cumulative = np.cumsum(hazard * scale)
 
-    # Cumulative influence on log S: IJ_i(t) = -cumsum of scaled increments
-    ij = -np.cumsum(scaled, axis=1)  # (n, K)
+    # The first time index after entry, and the index of the exit time (always one of the times).
+    k_enter = np.searchsorted(event_times, entry, side="right")
+    k_exit = np.searchsorted(event_times, exit_, side="left")
+    before_entry = np.concatenate([[0.0], cumulative])[k_enter]
+    after_exit = -weight * (event * scale[k_exit] - (cumulative[k_exit] - before_entry))
 
-    # For clustered data, sum per-subject influences within each cluster
-    if cluster_labels is not None:
-        levels = list(dict.fromkeys(cluster_labels.tolist()))
-        ij = np.array([ij[cluster_labels == lev].sum(axis=0) for lev in levels])
+    # Each subject changes its cluster's (A, B) at entry by (-w b, w) and at exit to (a, 0).
+    if cluster_labels is None:
+        ids = np.arange(entry.shape[0])
+    else:
+        codes = {label: i for i, label in enumerate(dict.fromkeys(cluster_labels.tolist()))}
+        ids = np.array([codes[label] for label in cluster_labels.tolist()], dtype=np.int64)
+    change_id = np.concatenate([ids, ids])
+    change_k = np.concatenate([k_enter, k_exit])
+    d_a = np.concatenate([-weight * before_entry, after_exit + weight * before_entry])
+    d_b = np.concatenate([weight, -weight])
+    keep = change_k < n_times
+    order = np.lexsort((change_k[keep], change_id[keep]))
+    change_id, change_k = change_id[keep][order], change_k[keep][order]
 
-    # Robust variance of log S at each event time
-    var_logs = np.sum(ij**2, axis=0)  # (K,)
-    return np.sqrt(var_logs)
+    # A cluster's (A, B) is the running sum of its changes. The influences sum to zero over the
+    # subjects, so the running totals across clusters stay small.
+    first = np.concatenate([[True], change_id[1:] != change_id[:-1]])
+    last = np.concatenate([first[1:], [True]])
+    group_start = np.maximum.accumulate(np.where(first, np.arange(first.shape[0]), 0))
+
+    def _running(change: Array) -> Array:
+        total = np.cumsum(change[keep][order])
+        return total - np.concatenate([[0.0], total])[group_start]
+
+    a, b = _running(d_a), _running(d_b)
+    until = np.where(last, n_times, np.concatenate([change_k[1:], [n_times]]))
+
+    def _step_sum(value: Array) -> Array:
+        diffs = np.bincount(change_k, value, n_times + 1) - np.bincount(until, value, n_times + 1)
+        return np.cumsum(diffs)[:n_times]
+
+    variance = (
+        _step_sum(a * a) + 2.0 * cumulative * _step_sum(a * b) + cumulative**2 * _step_sum(b * b)
+    )
+    return np.sqrt(np.maximum(variance, 0.0))
 
 
 def _resolve_weights(surv: Surv, weights: Any) -> Array:
