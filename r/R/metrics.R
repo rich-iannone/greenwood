@@ -141,18 +141,13 @@ check_metric_times <- function(times, at_least = 1L) {
 concordance_index <- function(response, risk) {
   y <- metric_response(response, "concordance_index()")
   risk <- metric_scores(risk, length(y$time), "risk")
-  event <- y$status == 1
-  concordant <- 0
-  comparable <- 0
-  for (i in which(event)) {
-    later <- y$time > y$time[i] | (y$time == y$time[i] & !event)
-    comparable <- comparable + sum(later)
-    concordant <- concordant + concordant_count(risk[i], risk[later])
-  }
+  n <- length(y$time)
+  counts <- harrell_pairs(score_ranks(risk), rep(-Inf, n), y$time, y$status, rep(1, n))$counts
+  comparable <- sum(counts)
   if (comparable == 0) {
     stop("There are no comparable pairs.", call. = FALSE)
   }
-  concordant / comparable
+  (counts[1L] + 0.5 * counts[3L]) / comparable
 }
 
 #' @rdname concordance_index
@@ -209,26 +204,23 @@ concordance_input <- function(response, cause, tau, fn) {
 # both members get its contribution.
 weighted_concordance <- function(input, score, influence = FALSE) {
   time <- input$time
-  competing <- input$competing
-  g_all <- censoring_before(time, input$censored)(time)
-  cases <- input$cases[g_all[input$cases] > 0]
-  pairs <- function(i) {
-    later <- which(time > time[i])
-    earlier <- which(competing & time <= time[i] & g_all > 0)
-    j <- c(later, earlier)
-    list(
-      j = j,
-      w = c(rep(1 / g_all[i]^2, length(later)), 1 / (g_all[i] * g_all[earlier])),
-      pair = (score[i] > score[j]) + 0.5 * (score[i] == score[j])
-    )
-  }
-  numerator <- 0
-  denominator <- 0
-  for (i in cases) {
-    p <- pairs(i)
-    numerator <- numerator + sum(p$w * p$pair)
-    denominator <- denominator + sum(p$w)
-  }
+  n <- length(time)
+  g <- censoring_before(time, input$censored)(time)
+  cases <- input$cases[g[input$cases] > 0]
+  rank <- score_ranks(score)
+  by_time <- order(time)
+  # Each case's later rows, a prefix of the rows in decreasing time.
+  later <- rev(by_time)
+  a <- comparison_sums(
+    rank[cases], rank[later], rep(1, n), n - findInterval(time[cases], time[by_time])
+  )
+  # And the competing events at or before it, a prefix of them in increasing time.
+  pool <- by_time[input$competing[by_time] & g[by_time] > 0]
+  b <- comparison_sums(rank[cases], rank[pool], 1 / g[pool], findInterval(time[cases], time[pool]))
+  weight_a <- 1 / g[cases]^2
+  weight_b <- 1 / g[cases]
+  numerator <- sum(weight_a * (a$below + 0.5 * a$tied)) + sum(weight_b * (b$below + 0.5 * b$tied))
+  denominator <- sum(weight_a * a$total) + sum(weight_b * b$total)
   if (denominator == 0) {
     stop("There are no comparable pairs.", call. = FALSE)
   }
@@ -236,13 +228,27 @@ weighted_concordance <- function(input, score, influence = FALSE) {
   if (!influence) {
     return(list(estimate = estimate))
   }
-  phi <- numeric(length(time))
-  for (i in cases) {
-    p <- pairs(i)
-    d <- p$w * (p$pair - estimate) / denominator
-    phi[i] <- phi[i] + sum(d)
-    phi[p$j] <- phi[p$j] + d
-  }
+  # Each pair's contribution, w * (pair - estimate) / denominator, goes to both members. A case sums
+  # it over its own pairs.
+  phi <- numeric(n)
+  phi[cases] <- (weight_a * (a$below + 0.5 * a$tied - estimate * a$total) +
+    weight_b * (b$below + 0.5 * b$tied - estimate * b$total)) / denominator
+  # A row's pairs as the later member are with the cases before it, where the pair is concordant
+  # when the case's score is above the row's.
+  case_order <- cases[order(time[cases])]
+  as_later <- comparison_sums(
+    rank, rank[case_order], 1 / g[case_order]^2,
+    findInterval(time, time[case_order], left.open = TRUE)
+  )
+  phi <- phi + (as_later$above + 0.5 * as_later$tied - estimate * as_later$total) / denominator
+  # A competing event's pairs are with the cases at or after it.
+  after <- rev(case_order)
+  as_competing <- comparison_sums(
+    rank[pool], rank[after], 1 / g[after],
+    length(cases) - findInterval(time[pool], time[case_order], left.open = TRUE)
+  )
+  phi[pool] <- phi[pool] + (as_competing$above + 0.5 * as_competing$tied -
+    estimate * as_competing$total) / g[pool] / denominator
   list(estimate = estimate, phi = phi)
 }
 
