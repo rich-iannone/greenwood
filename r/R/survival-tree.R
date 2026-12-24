@@ -4,6 +4,15 @@
 # random numbers, against log-rank statistics and leaf curves built by hand, and for the forests'
 # bagging, out-of-bag, and permutation logic.
 
+# Two split scores this close (relative to the larger, or absolutely below 1) are a tie, which goes
+# to the first covariate tried and the smallest cut-point.
+TIE_TOLERANCE <- 1e-9
+# Below this many (rows x event times), a split search adds up the numbers at risk at every event
+# time, which is quicker on a small node.
+DENSE_SPLIT_LIMIT <- 2^13
+# The most numbers at risk (blocks x event times) that `earlier_pair_sums()` holds at once.
+PAIR_BATCH_LIMIT <- 2^22
+
 #' A log-rank survival tree
 #'
 #' `survival_tree()` splits the subjects into groups with similar survival. Starting from all of
@@ -498,14 +507,120 @@ col_cumsum <- function(x) {
   sums - rep(c(0, sums[n, -ncol(x)]), each = n)
 }
 
+# The left group's log-rank numerator `u` and variance `v` at each split of one order of a node's
+# rows, with the first p rows on the left. A row is at risk at the first `reach` of the node's
+# event times. With S(t) of the left rows at risk at event time t out of R(t), the numerator is the
+# observed events less the sum over t of d(t) S(t) / R(t), and the variance is the sum of
+# v(t) f (1 - f) with f = S(t) / R(t).
+#
+# S(t) adds up one indicator per row, so the expected events are a running sum over the rows, and
+# so is the S(t) term of the variance. The S(t)^2 term is a sum over pairs of rows, each pair at
+# risk together up to the smaller reach, which `earlier_pair_sums()` adds up. That's O(n sqrt(m)),
+# where adding up S(t) at every t is O(n m). The variance is the difference of the two terms, which
+# loses precision when it's small next to them, as when one side is a few rows. So each split is
+# taken from its smaller side: the right group's numerator is the left's negated, and its variance
+# is the same.
+split_logrank_terms <- function(reach, observed, n_risk, n_event, var_factor) {
+  n <- length(reach)
+  m <- length(n_risk)
+  if (n * m <= DENSE_SPLIT_LIMIT) {
+    # A small node is quicker adding up S(t) at every t.
+    frac <- col_cumsum(outer(reach, seq_len(m), ">=")) / rep(n_risk, each = n)
+    return(list(
+      u = cumsum(observed) - drop(frac %*% n_event),
+      v = drop((frac * (1 - frac)) %*% var_factor)
+    ))
+  }
+  pair_rate <- var_factor / (n_risk * n_risk)
+  rate <- c(0, cumsum(n_event / n_risk))
+  share <- c(0, cumsum(var_factor / n_risk))
+  pair <- c(0, cumsum(pair_rate))
+  sweep <- function(rows) {
+    e <- reach[rows] + 1L
+    list(
+      u = cumsum(observed[rows]) - cumsum(rate[e]),
+      v = cumsum(share[e] - pair[e] - 2 * earlier_pair_sums(reach[rows], pair_rate))
+    )
+  }
+  # The first half of the splits from the left and the rest from the right. The last split has
+  # every row on the left.
+  half <- n %/% 2L
+  left <- sweep(seq_len(half))
+  right <- sweep(seq.int(n, by = -1L, length.out = n - 1L - half))
+  u <- c(left$u, -rev(right$u), 0)
+  v <- c(left$v, rev(right$v), 0)
+  # The variance is zero when one side has no row at risk at the first event time with a nonzero
+  # variance factor (or there's no such time). The sums leave roundoff there, so those splits get
+  # an exact zero.
+  live <- which(var_factor > 0)
+  counts <- cumsum(reach >= if (length(live)) live[1L] else m + 1L)
+  v[counts == 0L | counts == counts[n]] <- 0
+  list(u = u, v = v)
+}
+
+# For each row, its sum over the earlier rows of W(the smaller of their reaches), with W(e) the sum
+# of the first e of `rate`. The rows split into blocks of about sqrt(m). A row's pairs within its
+# block are a small dense sum, and with the earlier blocks it's the sum over t below its reach of
+# rate(t) times their number at risk at t. Those numbers are kept for each block's start, so n rows
+# cost O(n sqrt(m)), in time and in memory.
+earlier_pair_sums <- function(rows, rate) {
+  n <- length(rows)
+  m <- length(rate)
+  if (n == 0L) {
+    return(numeric())
+  }
+  size <- max(1L, min(n, as.integer(sqrt(m))))
+  n_blocks <- (n + size - 1L) %/% size
+  padded <- c(rows, integer(n_blocks * size - n))
+  pair <- c(0, cumsum(rate))
+  earlier <- rep(seq_len(size), size) < rep(seq_len(size), each = size)
+  # Blocks go in batches to bound the memory, with the numbers at risk carried between them.
+  batch <- max(1L, PAIR_BATCH_LIMIT %/% (m + 1L))
+  running <- numeric(m)
+  sums <- vector("list", (n_blocks + batch - 1L) %/% batch)
+  for (i in seq_along(sums)) {
+    n_chunk <- min(batch, n_blocks - (i - 1L) * batch)
+    chunk <- matrix(padded[(i - 1L) * batch * size + seq_len(n_chunk * size)], size)
+    cell <- chunk + 1L + rep((seq_len(n_chunk) - 1L) * (m + 1L), each = size)
+    hist <- matrix(tabulate(cell, n_chunk * (m + 1L)), m + 1L)
+    # A block's rows at risk at each time t, those with a reach of at least t.
+    at_risk <- t(col_cumsum(hist[(m + 1L):2L, , drop = FALSE])[m:1L, , drop = FALSE])
+    before <- col_cumsum(at_risk) - at_risk + rep(running, each = n_chunk)
+    running <- before[n_chunk, ] + at_risk[n_chunk, ]
+    gain <- rbind(0, col_cumsum(t(before) * rate))
+    cross <- gain[cbind(c(chunk) + 1L, rep(seq_len(n_chunk), each = size))]
+    lower <- pmin(
+      chunk[rep(seq_len(size), size), , drop = FALSE],
+      chunk[rep(seq_len(size), each = size), , drop = FALSE]
+    )
+    within <- colSums(matrix(pair[lower + 1L] * earlier, size))
+    sums[[i]] <- cross + within
+  }
+  unlist(sums)[seq_len(n)]
+}
+
+# The first position of `scores` within a tie of the largest.
+first_best <- function(scores) {
+  top <- max(scores)
+  which.max(scores >= top - TIE_TOLERANCE * max(1, top))
+}
+
+# The best of the best splits of each covariate, or NULL when there are none.
+first_best_split <- function(candidates) {
+  if (length(candidates) == 0L) {
+    return(NULL)
+  }
+  candidates[[first_best(vapply(candidates, `[[`, numeric(1), "score"))]]
+}
+
 # The split of a node with the largest log-rank statistic over `features`: every cut-point between
 # two distinct values that leaves `min_leaf` rows on each side. NULL when there is no such split.
-# A tie goes to the first covariate tried and the smallest cut-point.
+# A tie, within `TIE_TOLERANCE`, goes to the first covariate tried and the smallest cut-point.
 logrank_best_split <- function(x, time, event, features, min_leaf) {
   node <- logrank_node(time, event)
   n <- length(time)
   left_size <- seq_len(n - 1L)
-  best <- NULL
+  candidates <- list()
   for (f in features) {
     col <- unname(x[, f])
     o <- order(col)
@@ -514,19 +629,17 @@ logrank_best_split <- function(x, time, event, features, min_leaf) {
     if (!any(valid)) {
       next
     }
-    # The numbers at risk on the left, with the first p rows (in covariate order) on the left.
-    n_left <- col_cumsum(outer(node$k[o], seq_len(node$m), ">="))
-    frac <- n_left / rep(node$n_risk, each = n)
-    u <- cumsum(event[o]) - drop(frac %*% node$d)
-    v <- drop((frac * (1 - frac)) %*% node$var_factor)
-    chi <- ifelse(v > 0, u * u / v, 0)[-n]
+    terms <- split_logrank_terms(node$k[o], event[o], node$n_risk, node$d, node$var_factor)
+    chi <- ifelse(terms$v > 0, terms$u * terms$u / terms$v, 0)[-n]
     chi[!valid] <- -Inf
-    p <- which.max(chi)
-    if (is.null(best) || chi[p] > best$score) {
-      best <- list(feature = f, threshold = 0.5 * (sorted[p] + sorted[p + 1L]), score = chi[p])
-    }
+    p <- first_best(chi)
+    candidates[[length(candidates) + 1L]] <- list(
+      feature = f,
+      threshold = 0.5 * (sorted[p] + sorted[p + 1L]),
+      score = chi[p]
+    )
   }
-  best
+  first_best_split(candidates)
 }
 
 # The extremely randomized split of a node: one cut-point for each covariate, drawn uniformly
