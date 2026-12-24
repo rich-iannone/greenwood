@@ -40,17 +40,12 @@ def _censoring_km_standard(time: Array, event: Array) -> tuple[Array, Array]:
     """
     cens_indicator = ~event.astype(bool)
     unique_times = np.unique(time[cens_indicator])
-    surv_val = 1.0
-    drop_times: list[float] = []
-    drop_surv: list[float] = []
-    for t in unique_times:
-        n_risk = float((time >= t).sum())
-        d = float((cens_indicator & (time == t)).sum())
-        if n_risk > 0:
-            surv_val *= 1.0 - d / n_risk
-        drop_times.append(float(t))
-        drop_surv.append(surv_val)
-    return np.array(drop_times), np.array(drop_surv)
+    # Rows still at risk at each censoring time (time >= t), and the censorings there.
+    n_risk = time.size - np.searchsorted(np.sort(time), unique_times, side="left")
+    d = np.bincount(
+        np.searchsorted(unique_times, time[cens_indicator]), minlength=unique_times.size
+    )
+    return unique_times.astype(float), np.cumprod(1.0 - d / n_risk)
 
 
 class CensoringDistribution:

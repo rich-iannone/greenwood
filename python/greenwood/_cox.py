@@ -802,15 +802,10 @@ def _breslow_cumhaz(
     eta: Array,
     risk_multiplier: Array,
 ) -> tuple[Array, Array]:
-    event_times = np.unique(exit_[event])
-    increments = np.zeros(event_times.shape[0])
-    for k, t in enumerate(event_times):
-        at_risk = (entry < t) & (exit_ >= t)
-        dying = (exit_ == t) & event
-        s0 = np.sum(np.exp(eta[at_risk]) * weight[at_risk] * risk_multiplier[at_risk])
-        dw = np.sum(weight[dying])
-        increments[k] = dw / s0
-    return event_times, np.cumsum(increments)
+    event_times, at = np.unique(exit_[event], return_inverse=True)
+    s0 = _at_risk_sums(entry, exit_, np.exp(eta) * weight * risk_multiplier, event_times)
+    dw = np.bincount(at, weights=weight[event], minlength=event_times.size)
+    return event_times, np.cumsum(dw / s0)
 
 
 def _at_risk_sums(entry: Array, exit_: Array, values: Array, times: Array) -> Array:
@@ -818,12 +813,13 @@ def _at_risk_sums(entry: Array, exit_: Array, values: Array, times: Array) -> Ar
 
     The rows with exit >= t, less those with entry >= t (who enter later), are the rows at risk.
     Both come from cumulative sums over rows sorted by the time, so the cost is O(n log n).
+    Integer values give exact integer sums.
     """
 
     def from_time(key: Array) -> Array:
         order = np.argsort(key, kind="stable")
         tail = np.cumsum(values[order][::-1], axis=0)[::-1]
-        tail = np.concatenate([tail, np.zeros((1, *values.shape[1:]))])
+        tail = np.concatenate([tail, np.zeros((1, *values.shape[1:]), dtype=tail.dtype)])
         return tail[np.searchsorted(key[order], times, side="left")]
 
     return from_time(exit_) - from_time(entry)

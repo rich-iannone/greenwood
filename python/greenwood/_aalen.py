@@ -191,7 +191,7 @@ class AalenAdditive:
         self._n_input = bound.n_input
         self.n_dropped_ = bound.n_dropped
 
-        from ._cox import _design_matrix_spec
+        from ._cox import _at_risk_sums, _design_matrix_spec
         from ._surv import CensoringType
 
         if surv.type not in (CensoringType.RIGHT, CensoringType.COUNTING):
@@ -223,91 +223,87 @@ class AalenAdditive:
         event_order = np.argsort(exit_[event], kind="stable")
         event_indices = np.nonzero(event)[0][event_order]
 
-        times_list: list[float] = []
-        nrisk_list: list[int] = []
-        increments_list: list[Array] = []
-        tweight_list: list[Array] = []
+        # The distinct event times, and the time of each event among them.
+        ev_times, at = np.unique(exit_[event_indices], return_inverse=True)
+        m = ev_times.size
 
-        cached_time: float | None = None
-        cached_vmat: Array | None = None
-        cached_means: Array | None = None
-        cached_nrisk: int = 0
-        cached_twt: Array = np.zeros(pp1)
-        cached_x_centered: Array = np.zeros((0, p))
-        risk_mask: Array = np.zeros(0, dtype=bool)
+        # The number at risk and the means and covariances of the covariates of those at risk, all
+        # from sums over the rows at risk. The covariates are centered on their overall means
+        # first, which keeps the covariances accurate.
+        center = x_raw.mean(axis=0)
+        xc = x_raw - center
+        n_risk = _at_risk_sums(entry, exit_, np.ones(n, dtype=np.int64), ev_times)
+        usable = n_risk >= max(nmin, 1)
+        safe_n = np.maximum(n_risk, 1)[:, None]
+        mean_c = _at_risk_sums(entry, exit_, xc, ev_times) / safe_n
+        cross = (xc[:, :, None] * xc[:, None, :]).reshape(n, p * p)
+        cov_x = _at_risk_sums(entry, exit_, cross, ev_times).reshape(m, p, p) / safe_n[:, :, None]
+        cov_x -= mean_c[:, :, None] * mean_c[:, None, :]
+        means = mean_c + center
 
-        for idx in event_indices:
-            t = float(exit_[idx])
+        # A time is skipped when the covariates at risk are collinear: some column of the
+        # covariance matrix is, to within `qrtol` of its length, a combination of the ones before.
+        vmat = np.zeros((m, p, p))
+        if p > 0 and usable.any():
+            # The sums leave rounding error where a covariance is exactly zero, as it is for a
+            # covariate that is constant among those at risk. Exact integer sums of the ranks of
+            # each covariate's values settle this: the ranks at risk are all c exactly when their
+            # sum is c N and the sum of their squares is c times that. Such a column is zeroed. The
+            # sums are exact while they stay below 2^62, and past that only a single row at risk
+            # counts as constant.
+            codes = np.column_stack(
+                [np.unique(x_raw[:, j], return_inverse=True)[1].astype(np.int64) for j in range(p)]
+            )
+            exact = n * codes.max(axis=0).astype(float) ** 2 < 2.0**62
+            s1 = _at_risk_sums(entry, exit_, codes, ev_times)
+            s2 = _at_risk_sums(entry, exit_, codes**2, ev_times)
+            n_col = np.maximum(n_risk, 1)[:, None]
+            constant = (s1 % n_col == 0) & (s2 == s1 // n_col * s1) & exact
+            usable &= n_risk > 1
+            t_idx, j_idx = np.nonzero(constant)
+            cov_x[t_idx, j_idx, :] = 0.0
+            cov_x[t_idx, :, j_idx] = 0.0
 
-            if t != cached_time:
-                at_risk = (entry < t) & (exit_ >= t)
-                n_risk = int(at_risk.sum())
-                if n_risk < nmin:
-                    cached_time = t
-                    cached_vmat = None
-                    continue
+            # Times with a pivot close to `qrtol`, where rounding could tip the decision, are
+            # recomputed from the rows at risk.
+            idx = np.nonzero(usable)[0]
+            ratio = _pivot_ratios(cov_x[idx])
+            recheck = (ratio > 1e-3 * self.qrtol) & (ratio < 1e3 * self.qrtol)
+            for j in idx[recheck]:
+                rows_at_risk = (entry < ev_times[j]) & (exit_ >= ev_times[j])
+                xr = x_raw[rows_at_risk]
+                means[j] = xr.sum(axis=0) / n_risk[j]
+                centred = xr - means[j]
+                cov_x[j] = centred.T @ centred / n_risk[j]
+            ratio[recheck] = _pivot_ratios(cov_x[idx[recheck]])
 
-                x_risk = x_raw[at_risk]
-                means = x_risk.mean(axis=0)
-                x_centered = x_risk - means
-                cov_x = (x_centered.T @ x_centered) / n_risk
+            usable[idx] = ratio >= self.qrtol
+            vmat[usable] = np.linalg.inv(cov_x[usable])
+            usable &= np.all(np.diagonal(vmat, axis1=1, axis2=2) > 0, axis=1)
 
-                try:
-                    vmat = np.linalg.solve(cov_x, np.eye(p))
-                except np.linalg.LinAlgError:
-                    cached_time = t
-                    cached_vmat = None
-                    continue
+        twt = np.zeros((m, pp1))
+        nr = n_risk[usable].astype(float)
+        vm, mu = vmat[usable], means[usable]
+        twt[usable, 0] = nr / (1.0 + np.einsum("tp,tpq,tq->t", mu, vm, mu))
+        twt[usable, 1:] = nr[:, None] / np.diagonal(vm, axis1=1, axis2=2)
 
-                diag_v = np.diag(vmat)
-                if np.any(diag_v <= 0):
-                    cached_time = t
-                    cached_vmat = None
-                    continue
-
-                twt_intercept = n_risk / (1.0 + float(means @ vmat @ means))
-                twt_covs = n_risk / diag_v
-                twt = np.concatenate([[twt_intercept], twt_covs])
-
-                cached_time = t
-                cached_vmat = vmat
-                cached_means = means
-                cached_nrisk = n_risk
-                risk_mask = at_risk
-                cached_twt = twt
-                cached_x_centered = x_centered
-            else:
-                if cached_vmat is None:
-                    continue
-
-            vmat = cached_vmat
-            means = cached_means
-            assert means is not None
-            n_risk = cached_nrisk
-
-            local_idx = int(np.searchsorted(np.nonzero(risk_mask)[0], idx))
-
-            x_death_centered = cached_x_centered[local_idx]
-            coef_slopes = (vmat @ x_death_centered) / n_risk
-            b0 = 1.0 / n_risk - float(means @ coef_slopes)
-            db = np.concatenate([[b0], coef_slopes])
-
-            times_list.append(t)
-            nrisk_list.append(n_risk)
-            increments_list.append(db)
-            tweight_list.append(cached_twt)
-
-        if not increments_list:
+        # Each event's increment: slopes V^{-1} (x_i - m) / N and an intercept of 1 / N - m' slopes.
+        keep_event = usable[at]
+        k = at[keep_event]
+        rows = event_indices[keep_event]
+        slopes = np.einsum("tpq,tq->tp", vmat[k], x_raw[rows] - means[k]) / n_risk[k, None]
+        b0 = 1.0 / n_risk[k] - np.einsum("tp,tp->t", means[k], slopes)
+        if k.size == 0:
             raise ValueError("No usable event times (risk sets too small or rank-deficient).")
 
-        self.event_times_ = np.array(times_list)
-        self.nrisk_ = np.array(nrisk_list, dtype=int)
-        self.coef_increments_ = np.array(increments_list)
+        self.event_times_ = ev_times[k]
+        self.nrisk_ = n_risk[k]
+        self.coef_increments_ = np.column_stack([b0, slopes])
         self.cumulative_coefs_ = np.cumsum(self.coef_increments_, axis=0)
-        tweight = np.array(tweight_list)
+        tweight = twt[k]
         self.tweight_ = tweight
 
-        n_events_used = len(times_list)
+        n_events_used = k.size
 
         if self.test == "nrisk":
             tw = self.nrisk_.astype(float)[:, np.newaxis] * np.ones((1, pp1))
@@ -501,6 +497,17 @@ class AalenAdditive:
             },
             format=format,
         )
+
+
+def _pivot_ratios(cov: Array) -> Array:
+    """The smallest QR pivot of each matrix relative to its column's length.
+
+    A column of zeros counts as having length 1, so its ratio is 0.
+    """
+    pivots = np.abs(np.diagonal(np.linalg.qr(cov, mode="r"), axis1=1, axis2=2))
+    lengths = np.linalg.norm(cov, axis=1)
+    lengths[lengths == 0.0] = 1.0
+    return np.min(pivots / lengths, axis=1)
 
 
 def _tidy_aalen(model: AalenAdditive, *, format: str | None = None, **_: Any) -> Any:

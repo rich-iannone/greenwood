@@ -350,6 +350,20 @@ tabulate_sum <- function(index, value, n) {
   out
 }
 
+# Column sums of `value` (a vector or a matrix) over the rows at risk (start < t <= stop) at each
+# of the sorted `times`: the rows with stop >= t, less those with start >= t, who enter later.
+# Both come from sums over the rows sorted by the time, so the cost is O(n log n).
+at_risk_sums <- function(start, stop, value, times) {
+  value <- as.matrix(value)
+  n <- nrow(value)
+  from_time <- function(key) {
+    o <- order(key)
+    tail <- matrix(apply(value[o, , drop = FALSE], 2L, function(col) rev(cumsum(rev(col)))), n)
+    rbind(tail, 0)[findInterval(times, key[o], left.open = TRUE) + 1L, , drop = FALSE]
+  }
+  from_time(stop) - from_time(start)
+}
+
 # Read a right-continuous step function at `query`: the last step at a time <= t, or `baseline`
 # before the first step.
 step_at <- function(time, value, query, baseline) {

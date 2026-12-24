@@ -120,6 +120,58 @@ class TestFit:
         assert np.all(m.tweight_ > 0)
 
 
+def _direct_increments(
+    entry: np.ndarray, exit_: np.ndarray, event: np.ndarray, x: np.ndarray, nmin: int
+) -> tuple[np.ndarray, np.ndarray]:
+    """The usable event times and the increments, from a regression on each risk set in turn."""
+    p = x.shape[1]
+    times, pieces = [], []
+    for t in np.unique(exit_[event]):
+        at_risk = (entry < t) & (exit_ >= t)
+        n_risk = at_risk.sum()
+        if n_risk < nmin:
+            continue
+        xr = x[at_risk]
+        means = xr.mean(axis=0)
+        v = (xr - means).T @ (xr - means) / n_risk
+        if np.linalg.matrix_rank(v) < p:
+            continue
+        for i in np.nonzero(event & (exit_ == t))[0]:
+            slopes = np.linalg.solve(v, x[i] - means) / n_risk
+            times.append(t)
+            pieces.append(np.concatenate([[1.0 / n_risk - means @ slopes], slopes]))
+    return np.array(times), np.array(pieces)
+
+
+class TestRiskSetRank:
+    """Times where a covariate is constant among those at risk are skipped."""
+
+    @pytest.fixture(scope="class")
+    def data(self) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        rng = np.random.default_rng(11)
+        n = 300
+        group = rng.integers(0, 3, n)
+        exit_ = rng.exponential(10.0, n).round(1) + 0.1
+        # Group 2 has all left by time 4, after which its dummy and `dose` are constant at 0.
+        exit_[group == 2] = np.minimum(exit_[group == 2], 4.0)
+        entry = np.where(rng.random(n) < 0.3, exit_ * rng.uniform(0.0, 0.8, n), 0.0).round(2)
+        event = rng.random(n) < 0.8
+        dose = np.where(group == 2, rng.uniform(0.5, 2.5, n), 0.0)
+        x = np.column_stack([rng.normal(60.0, 9.0, n), group == 1, group == 2, dose])
+        return entry, exit_, event, x.astype(float)
+
+    @pytest.mark.parametrize("columns", [[0, 1, 2], [0, 3], [0, 1, 2, 3]])
+    def test_matches_direct_regressions(self, data, columns: list[int]) -> None:
+        entry, exit_, event, x = data
+        x = x[:, columns]
+        fit = AalenAdditive().fit(Surv(time=entry, time2=exit_, event=event), x)
+        times, increments = _direct_increments(entry, exit_, event, x, nmin=3 * x.shape[1])
+
+        assert times.max() <= 4.0
+        np.testing.assert_array_equal(fit.event_times_, times)
+        np.testing.assert_allclose(fit.coef_increments_, increments, rtol=1e-9, atol=1e-12)
+
+
 class TestOutputMethods:
     def test_cumulative_coefficients_default(self, fitted_model) -> None:
         df = fitted_model.cumulative_coefficients()

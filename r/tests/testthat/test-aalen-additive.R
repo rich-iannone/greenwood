@@ -212,6 +212,50 @@ test_that("nmin and collinear risk sets leave event times out", {
   expect_true(all(is.finite(sparse$increments)))
 })
 
+test_that("the increments match a weighted regression on each risk set", {
+  set.seed(11)
+  n <- 300
+  group <- sample(0:2, n, TRUE)
+  stop <- round(stats::rexp(n, 0.1), 1) + 0.1
+  # Group 2 has all left by time 4, after which its dummy and `dose` are constant at 0.
+  stop[group == 2] <- pmin(stop[group == 2], 4)
+  start <- ifelse(stats::runif(n) < 0.3, round(stop * stats::runif(n, 0, 0.8), 2), 0)
+  data <- data.frame(
+    start = start, stop = stop, event = as.integer(stats::runif(n) < 0.8),
+    age = stats::rnorm(n, 60, 9), group = factor(group),
+    dose = ifelse(group == 2, stats::runif(n, 0.5, 2.5), 0), w = stats::runif(n, 0.5, 2)
+  )
+  direct <- function(x, w) {
+    times <- sort(unique(data$stop[data$event == 1]))
+    pieces <- lapply(times, function(s) {
+      at_risk <- data$start < s & data$stop >= s
+      n_risk <- sum(w[at_risk])
+      xr <- x[at_risk, , drop = FALSE]
+      means <- colSums(w[at_risk] * xr) / n_risk
+      centred <- xr - rep(means, each = nrow(xr))
+      v <- crossprod(centred * sqrt(w[at_risk])) / n_risk
+      if (n_risk < 3 * ncol(x) || qr(v)$rank < ncol(x)) {
+        return(NULL)
+      }
+      who <- which(data$event == 1 & data$stop == s)
+      xd <- w[who] * (x[who, , drop = FALSE] - rep(means, each = length(who)))
+      slopes <- t(solve(v, t(xd))) / n_risk
+      cbind(s, w[who] / n_risk - drop(slopes %*% means), slopes)
+    })
+    do.call(rbind, pieces)
+  }
+  for (formula in list(~ age + group, ~ age + dose, ~ age + group + dose)) {
+    x <- stats::model.matrix(formula, data)[, -1L, drop = FALSE]
+    fit <- aalen_additive(
+      stats::update(formula, Surv(start, stop, event) ~ .), data = data, weights = w
+    )
+    expected <- direct(x, data$w)
+    expect_lte(max(fit$times), 4)
+    expect_identical(fit$times, unname(expected[, 1L]))
+    expect_equal(unname(fit$increments), unname(expected[, -1L]), tolerance = 1e-9)
+  }
+})
+
 test_that("factors, the table, and print work", {
   skip_if_not_installed("survival")
   lung <- survival::lung
