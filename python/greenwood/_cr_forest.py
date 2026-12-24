@@ -246,23 +246,24 @@ def _leaf_cif(time: Array, status: Array, causes: list[int], grid_times: Array) 
     if leaf_event_times.size == 0:
         return {k: np.zeros(grid_times.size) for k in causes}
 
-    n_risk = np.array([float((time >= t).sum()) for t in leaf_event_times])
-    d_any = np.array([float(((time == t) & (status > 0)).sum()) for t in leaf_event_times])
+    # Rows still at risk at each event time (time >= t), and the deaths of each cause there.
+    n_risk = (time.size - np.searchsorted(np.sort(time), leaf_event_times, side="left")).astype(
+        float
+    )
+    events = status > 0
+    at = np.searchsorted(leaf_event_times, time[events])
+    m = leaf_event_times.size
+    d_any = np.bincount(at, minlength=m).astype(float)
     surv = np.cumprod(1.0 - d_any / n_risk)
     surv_left = np.concatenate(([1.0], surv[:-1]))
 
+    # The leaf's last event time at or before each grid time (-1 before the first).
+    on_grid = np.searchsorted(leaf_event_times, grid_times, side="right") - 1
     result: dict[int, Array] = {}
     for k in causes:
-        d_k = np.array([float(((time == t) & (status == k)).sum()) for t in leaf_event_times])
+        d_k = np.bincount(at, weights=(status[events] == k).astype(float), minlength=m)
         cif_leaf = np.cumsum(surv_left * d_k / n_risk)
-
-        # Map to the global grid via step-function evaluation
-        cif_on_grid = np.zeros(grid_times.size)
-        for i, t in enumerate(grid_times):
-            idx = np.searchsorted(leaf_event_times, t, side="right") - 1
-            if idx >= 0:
-                cif_on_grid[i] = cif_leaf[idx]
-        result[k] = cif_on_grid
+        result[k] = np.where(on_grid >= 0, cif_leaf[np.maximum(on_grid, 0)], 0.0)
 
     return result
 
