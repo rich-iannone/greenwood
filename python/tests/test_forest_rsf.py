@@ -415,12 +415,100 @@ def test_logrank_kernel_impl_pure_python() -> None:
     event_times, n_tot, d_tot, var_factor = _compact_grid(time, event)
     time_idx_le = np.searchsorted(event_times, time, side="right").astype(np.int64)
 
-    thr, chi = _logrank_kernel_impl(col, time_idx_le, event, n_tot, d_tot, var_factor, 1)
+    thr, chi = _logrank_kernel_impl(col, time_idx_le, event, n_tot, d_tot, var_factor, 1, 1e-9)
     assert np.isfinite(thr) and chi >= 0.0
 
     # No valid split when the leaf minimum exceeds the sample size.
-    thr_none, chi_none = _logrank_kernel_impl(col, time_idx_le, event, n_tot, d_tot, var_factor, 10)
+    thr_none, chi_none = _logrank_kernel_impl(
+        col, time_idx_le, event, n_tot, d_tot, var_factor, 10, 1e-9
+    )
     assert np.isnan(thr_none) and chi_none == -1.0
+
+
+# -- the split sums --------------------------------------------------------------------------
+
+
+def _dense_split_terms(reach, observed, n_risk, n_event, var_factor):
+    """The split sums from the numbers at risk at every event time."""
+    m = n_risk.shape[-1]
+    frac = np.cumsum(reach[:, :, None] > np.arange(m), axis=1) / n_risk[..., None, :]
+    u = np.cumsum(observed, axis=1) - (frac * n_event[..., None, :]).sum(axis=2)
+    return u, (var_factor[..., None, :] * frac * (1.0 - frac)).sum(axis=2)
+
+
+@pytest.mark.parametrize("n", [7, 300, 301])
+@pytest.mark.parametrize("dense_limit, batch_limit", [(1 << 15, 1 << 22), (0, 1 << 22), (0, 1)])
+def test_split_logrank_terms_match_dense_sums(monkeypatch, n, dense_limit, batch_limit) -> None:
+    monkeypatch.setattr(forest, "_DENSE_SPLIT_LIMIT", dense_limit)
+    monkeypatch.setattr(forest, "_PAIR_BATCH_LIMIT", batch_limit)
+    rng = np.random.default_rng(n)
+    time = np.round(rng.exponential(50, n))
+    event = rng.random(n) < 0.6
+    grid = _RiskEventGrid(time, event)
+    orders = np.stack([rng.permutation(n) for _ in range(3)])
+    args = (grid.reach[orders], event[orders], grid.n_tot, grid.d_tot, grid.var_factor)
+
+    u, variance = forest._split_logrank_terms(*args)
+    u_dense, variance_dense = _dense_split_terms(*args)
+    np.testing.assert_allclose(u, u_dense, rtol=1e-10, atol=1e-10)
+    np.testing.assert_allclose(variance, variance_dense, rtol=1e-10, atol=1e-10)
+    # A split with no variance gets an exact zero.
+    np.testing.assert_array_equal(variance == 0, np.abs(variance_dense) < 1e-12)
+
+
+def test_earlier_pair_sums_match_every_pair(monkeypatch) -> None:
+    rng = np.random.default_rng(4)
+    rows = rng.integers(0, 41, size=(2, 200))
+    rate = rng.random((2, 40))
+    pair = np.hstack([np.zeros((2, 1)), np.cumsum(rate, axis=1)])
+    expected = np.array(
+        [[pair[r, np.minimum(rows[r, :q], rows[r, q])].sum() for q in range(200)] for r in range(2)]
+    )
+    for limit in (1 << 22, 1):
+        monkeypatch.setattr(forest, "_PAIR_BATCH_LIMIT", limit)
+        np.testing.assert_allclose(forest._earlier_pair_sums(rows, rate), expected, rtol=1e-12)
+
+
+def test_split_tie_goes_to_the_first() -> None:
+    assert forest._first_best(np.array([1.0, 3.0, 3.0 + 1e-12, 2.0])) == 1
+    assert forest._first_best(np.array([1.0, 3.0, 3.0 + 1e-6, 2.0])) == 2
+    # Two copies of a covariate tie, and the split is on the first one tried.
+    time, event, col = _small()
+    grid = _RiskEventGrid(time, event)
+    for features in ([0, 1], [1, 0]):
+        best = _best_logrank_split(grid, np.column_stack([col, col]), np.array(features), 1)
+        assert best is not None and best[0] == features[0]
+
+
+def test_logrank_kernel_impl_breaks_ties_like_numpy() -> None:
+    rng = np.random.default_rng(6)
+    for _ in range(50):
+        n = int(rng.integers(6, 30))
+        time = rng.integers(1, 6, n).astype(float)
+        event = rng.random(n) < 0.7
+        col = rng.integers(0, 4, n).astype(float)
+        grid = _RiskEventGrid(time, event)
+        best = _best_logrank_split(grid, col[:, None], np.array([0]), 2)
+        threshold, chi = _logrank_kernel_impl(
+            col, grid.reach, event, grid.n_tot, grid.d_tot, grid.var_factor, 2, 1e-9
+        )
+        if best is None:
+            assert chi == -1.0
+        else:
+            assert threshold == best[1]
+            np.testing.assert_allclose(chi, best[2], rtol=1e-12, atol=1e-12)
+
+
+def test_leaf_curves_count_the_leaf_rows() -> None:
+    time = np.array([2.0, 3.0, 3.0, 5.0, 7.0, 8.0])
+    event = np.array([True, True, False, True, False, True])
+    # A grid time with no leaf event, and a leaf event (at 8) past the grid.
+    grid_times = np.array([1.0, 3.0, 4.0, 5.0, 6.0])
+    at_risk = (time[:, None] >= grid_times).sum(axis=0)
+    events = ((time[:, None] == grid_times) & event[:, None]).sum(axis=0)
+    cumhaz, survival = forest._leaf_curves(time, event, grid_times)
+    np.testing.assert_allclose(cumhaz, np.cumsum(events / at_risk))
+    np.testing.assert_allclose(survival, np.cumprod(1.0 - events / at_risk))
 
 
 # -- SurvivalTree constructor and fit validation --------------------------------------------
