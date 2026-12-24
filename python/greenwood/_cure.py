@@ -92,14 +92,9 @@ def _cox_weighted_negpl(beta: Array, x: Array, time: Array, status: Array, w: Ar
     event_lp = lp_sorted[event_mask]
     event_w = w_sorted[event_mask]
 
-    unique_times = np.unique(event_times)
-    log_risk_at_time = np.empty(len(unique_times))
-    for j, ut in enumerate(unique_times):
-        last_idx = np.searchsorted(-time_sorted, -ut, side="right") - 1
-        log_risk_at_time[j] = np.log(max(cumrisk[last_idx], 1e-300))
-
-    time_to_logrisk = dict(zip(unique_times, log_risk_at_time, strict=True))
-    log_denom = np.array([time_to_logrisk[t] for t in event_times])
+    # Each event's risk set ends at the last row with its time, in the descending order.
+    last_idx = np.searchsorted(-time_sorted, -event_times, side="right") - 1
+    log_denom = np.log(np.maximum(cumrisk[last_idx], 1e-300))
 
     nll = -float(np.sum(np.log(np.maximum(event_w, 1e-300)) + event_lp - log_denom))
     return nll
@@ -123,13 +118,8 @@ def _cox_weighted_grad(beta: Array, x: Array, time: Array, status: Array, w: Arr
     event_times = time_sorted[event_mask]
     event_x = x_sorted[event_mask]
 
-    unique_times = np.unique(event_times)
-    xbar_at_time: dict[float, Array] = {}
-    for ut in unique_times:
-        last_idx = int(np.searchsorted(-time_sorted, -ut, side="right")) - 1
-        xbar_at_time[ut] = weighted_x_cumsum[last_idx] / max(cumrisk[last_idx], 1e-300)
-
-    xbar = np.array([xbar_at_time[t] for t in event_times])
+    last_idx = np.searchsorted(-time_sorted, -event_times, side="right") - 1
+    xbar = weighted_x_cumsum[last_idx] / np.maximum(cumrisk[last_idx], 1e-300)[:, np.newaxis]
     grad = -(event_x - xbar).sum(axis=0)
     return grad
 
@@ -163,13 +153,13 @@ def _breslow_baseline(
     uses w_i * exp(beta' x_i) as risk weights.
     """
     risk = w * np.exp(x @ beta)
-    death_times = np.sort(np.unique(time[status == 1]))
+    death_times, deaths = np.unique(time[status == 1], return_counts=True)
 
-    lambdas = np.empty(len(death_times))
-    for i, dt in enumerate(death_times):
-        d_i = np.sum(status[time == dt])
-        at_risk = time >= dt
-        lambdas[i] = d_i / np.maximum(np.sum(risk[at_risk]), 1e-300)
+    # The risk at or after each death time, from a reverse running sum over the sorted times.
+    order = np.argsort(time, kind="stable")
+    tail = np.cumsum(risk[order][::-1])[::-1]
+    at_risk = tail[np.searchsorted(time[order], death_times, side="left")]
+    lambdas = deaths / np.maximum(at_risk, 1e-300)
 
     cum_hazard = np.cumsum(lambdas)
     baseline_surv = np.exp(-cum_hazard)
@@ -177,20 +167,13 @@ def _breslow_baseline(
 
 
 def _baseline_survival_at(t: Array, death_times: Array, baseline_surv: Array) -> Array:
-    """Evaluate baseline survival S_0(t) for arbitrary time points."""
-    out = np.ones(len(t))
-    for i, ti in enumerate(t):
-        if ti >= death_times[-1]:
-            if ti > death_times[-1]:
-                out[i] = 0.0
-            else:
-                out[i] = baseline_surv[-1]
-        elif ti < death_times[0]:
-            out[i] = 1.0
-        else:
-            idx = np.searchsorted(death_times, ti, side="right") - 1
-            out[i] = baseline_surv[idx]
-    return out
+    """Evaluate baseline survival S_0(t) for arbitrary time points.
+
+    The survival is 1 before the first death time and 0 after the last.
+    """
+    idx = np.searchsorted(death_times, t, side="right") - 1
+    out = np.where(idx >= 0, baseline_surv[np.maximum(idx, 0)], 1.0)
+    return np.where(t > death_times[-1], 0.0, out)
 
 
 class MixtureCure:

@@ -22,6 +22,7 @@ import numpy.typing as npt
 from scipy.stats import chi2, norm
 
 from ._backends import to_dataframe
+from ._cox import _at_risk_sums
 from ._outcome import bind_fit_inputs
 from ._repr import dropped_note
 from ._strata import group_levels, resolve_strata
@@ -2206,21 +2207,28 @@ class MultiState:
         p0 = np.array([float((from_idx[entry] == j).sum()) for j in range(n_states)])
         p0 /= p0.sum()
 
-        times = np.unique(t1)
+        times, at = np.unique(t1, return_inverse=True)
+        # The number at risk in each state at each time, and the transitions out of it to each
+        # other state.
+        in_state = (from_idx[:, np.newaxis] == np.arange(n_states)).astype(np.int64)
+        at_risk = _at_risk_sums(t0, t1, in_state, times).astype(float)
+        moves = np.zeros((times.shape[0], n_states, n_states))
+        moved = to_idx >= 0
+        np.add.at(moves, (at[moved], from_idx[moved], to_idx[moved]), 1.0)
+        moves[:, np.arange(n_states), np.arange(n_states)] = 0.0
+        increments = np.divide(
+            moves,
+            at_risk[:, :, np.newaxis],
+            out=np.zeros_like(moves),
+            where=at_risk[:, :, np.newaxis] > 0,
+        )
+        diagonal = increments.sum(axis=2)
+        increments[:, np.arange(n_states), np.arange(n_states)] = -diagonal
+
         prob = np.eye(n_states)
         occupancy = np.empty((times.shape[0], n_states))
         transition = np.empty((times.shape[0], n_states, n_states))
-        for row, t in enumerate(times):
-            increment = np.zeros((n_states, n_states))
-            for j in range(n_states):
-                y_j = float(((from_idx == j) & (t0 < t) & (t1 >= t)).sum())
-                if y_j == 0:
-                    continue
-                for k in range(n_states):
-                    if k != j:
-                        d = float(((from_idx == j) & (t1 == t) & (to_idx == k)).sum())
-                        increment[j, k] = d / y_j
-                increment[j, j] = -increment[j].sum()
+        for row, increment in enumerate(increments):
             prob = prob @ (np.eye(n_states) + increment)
             transition[row] = prob
             occupancy[row] = p0 @ prob

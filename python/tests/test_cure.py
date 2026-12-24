@@ -7,6 +7,12 @@ import pytest
 
 import greenwood as gw
 from greenwood import MixtureCure, Surv
+from greenwood._cure import (
+    _baseline_survival_at,
+    _breslow_baseline,
+    _cox_weighted_grad,
+    _cox_weighted_negpl,
+)
 
 
 @pytest.fixture(scope="module")
@@ -180,3 +186,55 @@ class TestTidyGlance:
         assert isinstance(df, pl.DataFrame)
         assert len(df) == 1
         assert df["n"][0] == 284
+
+
+class TestRiskSets:
+    @pytest.fixture
+    def tied(self):  # type: ignore[no-untyped-def]
+        rng = np.random.default_rng(2)
+        n = 200
+        time = np.round(rng.exponential(5, n)) + 1
+        status = (rng.random(n) < 0.6).astype(float)
+        x = rng.normal(size=(n, 2))
+        w = np.where(status == 1, 1.0, rng.uniform(0, 1, n))
+        return time, status, x, np.array([0.3, -0.5]), w
+
+    def test_breslow_baseline_matches_direct_risk_sets(self, tied) -> None:  # type: ignore[no-untyped-def]
+        time, status, x, beta, w = tied
+        death_times, surv = _breslow_baseline(time, status, x, beta, w)
+
+        risk = w * np.exp(x @ beta)
+        expected = np.exp(
+            -np.cumsum(
+                [
+                    status[time == t].sum() / risk[time >= t].sum()
+                    for t in np.unique(time[status == 1])
+                ]
+            )
+        )
+        np.testing.assert_array_equal(death_times, np.unique(time[status == 1]))
+        np.testing.assert_allclose(surv, expected, rtol=1e-12)
+
+    def test_baseline_survival_steps(self) -> None:
+        death_times = np.array([2.0, 4.0, 7.0])
+        surv = np.array([0.9, 0.6, 0.3])
+        t = np.array([0.0, 2.0, 3.0, 4.0, 6.9, 7.0, 7.1])
+        np.testing.assert_array_equal(
+            _baseline_survival_at(t, death_times, surv), [1.0, 0.9, 0.9, 0.6, 0.6, 0.3, 0.0]
+        )
+
+    def test_partial_likelihood_matches_direct_risk_sets(self, tied) -> None:  # type: ignore[no-untyped-def]
+        time, status, x, beta, w = tied
+        lp = x @ beta
+        risk = w * np.exp(lp)
+        dead = np.nonzero(status == 1)[0]
+        denom = np.array([risk[time >= time[i]].sum() for i in dead])
+        xbar = np.array([(risk[time >= time[i]] @ x[time >= time[i]]) for i in dead])
+        expected = -np.sum(np.log(w[dead]) + lp[dead] - np.log(denom))
+
+        np.testing.assert_allclose(_cox_weighted_negpl(beta, x, time, status, w), expected)
+        np.testing.assert_allclose(
+            _cox_weighted_grad(beta, x, time, status, w),
+            -(x[dead] - xbar / denom[:, np.newaxis]).sum(axis=0),
+            rtol=1e-12,
+        )
