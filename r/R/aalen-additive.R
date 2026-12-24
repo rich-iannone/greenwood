@@ -172,49 +172,98 @@ aalen_additive <- function(formula,
 # weights: N / (1 + m' V^{-1} m) for the intercept and N / diag(V^{-1}) for the covariates.
 aa_increments <- function(start, stop, event, w, x, nmin, qrtol) {
   p <- ncol(x)
+  n <- nrow(x)
   deaths <- which(event == 1)
   deaths <- deaths[order(stop[deaths])]
   times <- unique(stop[deaths])
-  pieces <- vector("list", length(times))
-  for (k in seq_along(times)) {
-    s <- times[k]
-    at_risk <- start < s & stop >= s
-    wr <- w[at_risk]
-    n_risk <- sum(wr)
-    if (n_risk < nmin || n_risk <= 0) {
+  m <- length(times)
+  at <- match(stop[deaths], times)
+
+  # The weight at risk and the weighted means and covariances of the covariates of those at risk,
+  # all from sums over the rows at risk. The covariates are centred on their overall means first,
+  # which keeps the covariances accurate.
+  center <- colMeans(x)
+  xc <- x - rep(center, each = n)
+  n_risk <- drop(at_risk_sums(start, stop, w, times))
+  safe <- ifelse(n_risk > 0, n_risk, 1)
+  mean_c <- at_risk_sums(start, stop, w * xc, times) / safe
+  first <- rep(seq_len(p), p)
+  second <- rep(seq_len(p), each = p)
+  cov_x <- at_risk_sums(start, stop, w * xc[, first] * xc[, second], times) / safe -
+    mean_c[, first] * mean_c[, second]
+  means <- mean_c + rep(center, each = m)
+
+  # The sums leave rounding error where a covariance is exactly zero, as it is for a covariate
+  # that is constant among those at risk. Exact sums of the ranks of each covariate's values
+  # settle this: the ranks at risk are all c exactly when their sum is c N and the sum of their
+  # squares is c times that. Such a time is skipped. The sums are exact while they stay below
+  # 2^53, and past that only a single row at risk counts as constant.
+  counted <- as.numeric(w > 0)
+  codes <- apply(x, 2L, function(col) match(col, sort(unique(col))) - 1)
+  rows <- drop(at_risk_sums(start, stop, counted, times))
+  s1 <- at_risk_sums(start, stop, counted * codes, times)
+  s2 <- at_risk_sums(start, stop, counted * codes^2, times)
+  exact <- n * apply(codes, 2L, max)^2 < 2^53
+  safe_rows <- ifelse(rows > 0, rows, 1)
+  constant <- (s1 %% safe_rows == 0 & s2 == s1 / safe_rows * s1) &
+    rep(exact, each = m)
+  usable <- n_risk >= nmin & n_risk > 0 & rows > 1 & rowSums(constant) == 0
+
+  # A time is also skipped when the covariates at risk are collinear: some column of the
+  # covariance matrix is, to within `qrtol` of its length, a combination of the ones before. Times
+  # with a pivot close to `qrtol`, where rounding could tip the decision, are recomputed from the
+  # rows at risk.
+  vinv <- matrix(0, m, p * p)
+  for (k in which(usable)) {
+    v <- matrix(cov_x[k, ], p, p)
+    ratio <- aa_pivot_ratio(v)
+    if (ratio > 1e-3 * qrtol && ratio < 1e3 * qrtol) {
+      at_risk <- start < times[k] & stop >= times[k]
+      wr <- w[at_risk]
+      xr <- x[at_risk, , drop = FALSE]
+      means[k, ] <- colSums(wr * xr) / n_risk[k]
+      centred <- xr - rep(means[k, ], each = nrow(xr))
+      v <- crossprod(centred * sqrt(wr)) / n_risk[k]
+      ratio <- aa_pivot_ratio(v)
+    }
+    if (ratio < qrtol) {
+      usable[k] <- FALSE
       next
     }
-    xr <- x[at_risk, , drop = FALSE]
-    means <- colSums(wr * xr) / n_risk
-    centred <- xr - rep(means, each = nrow(xr))
-    v <- crossprod(centred * sqrt(wr)) / n_risk
-    q <- qr(v, tol = qrtol)
-    if (q$rank < p) {
-      next
-    }
-    vmat <- qr.coef(q, diag(p))
-    who <- deaths[stop[deaths] == s]
-    xd <- x[who, , drop = FALSE] - rep(means, each = length(who))
-    slopes <- t(qr.coef(q, t(w[who] * xd))) / n_risk
-    slopes <- matrix(slopes, nrow = length(who))
-    b0 <- w[who] / n_risk - drop(slopes %*% means)
-    twt <- n_risk / c(1 + drop(means %*% vmat %*% means), diag(vmat))
-    pieces[[k]] <- list(
-      times = rep(s, length(who)),
-      n_risk = rep(n_risk, length(who)),
-      n_event_at = rep(sum(w[who]), length(who)),
-      increments = cbind(b0, slopes),
-      tweight = matrix(twt, length(who), p + 1L, byrow = TRUE)
-    )
+    vinv[k, ] <- solve(v)
   }
-  pieces <- pieces[!vapply(pieces, is.null, logical(1))]
+
+  # Each event's increment: slopes V^{-1} w_i (x_i - m) / N and an intercept of w_i / N - m'
+  # slopes. Each time's test weights come from its V^{-1} and means.
+  keep <- usable[at]
+  k <- at[keep]
+  who <- deaths[keep]
+  xd <- w[who] * (x[who, , drop = FALSE] - means[k, , drop = FALSE])
+  m_k <- means[k, , drop = FALSE]
+  slopes <- matrix(0, length(k), p)
+  inv_m <- matrix(0, length(k), p)
+  for (b in seq_len(p)) {
+    column <- vinv[k, (b - 1L) * p + seq_len(p), drop = FALSE]
+    slopes <- slopes + column * xd[, b]
+    inv_m <- inv_m + column * m_k[, b]
+  }
+  slopes <- slopes / n_risk[k]
+  diag_inv <- vinv[k, (seq_len(p) - 1L) * p + seq_len(p), drop = FALSE]
   list(
-    times = unlist(lapply(pieces, `[[`, "times")),
-    n_risk = unlist(lapply(pieces, `[[`, "n_risk")),
-    n_event_at = unlist(lapply(pieces, `[[`, "n_event_at")),
-    increments = do.call(rbind, lapply(pieces, `[[`, "increments")),
-    tweight = do.call(rbind, lapply(pieces, `[[`, "tweight"))
+    times = times[k],
+    n_risk = n_risk[k],
+    n_event_at = tabulate_sum(at, w[deaths], m)[k],
+    increments = cbind(w[who] / n_risk[k] - rowSums(slopes * m_k), slopes),
+    tweight = n_risk[k] / cbind(1 + rowSums(m_k * inv_m), diag_inv)
   )
+}
+
+# The smallest pivot of the QR decomposition of `v` relative to its column's length, without column
+# pivoting. A column of zeros counts as having length 1, so its ratio is 0.
+aa_pivot_ratio <- function(v) {
+  lengths <- sqrt(colSums(v^2))
+  lengths[lengths == 0] <- 1
+  min(abs(diag(qr.R(qr(v, tol = 0)))) / lengths)
 }
 
 #' @export
