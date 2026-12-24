@@ -409,3 +409,50 @@ class TestEdgeCases:
         n_subjects = cif.shape[1] - 1  # minus the time column
 
         assert n_subjects == fitted_forest.n_
+
+
+# ---------------------------------------------------------------------------
+# The split search
+# ---------------------------------------------------------------------------
+
+
+def _composite_logrank(time, status, causes, left):
+    """The composite log-rank statistic of a split, from the inclusive risk sets at each time."""
+    times = np.unique(time[status > 0])
+    num = var = 0.0
+    for k in causes:
+        other = (status > 0) & (status != k)
+        for t in times:
+            # Rows with another cause before t stay in the risk set for cause k.
+            in_set = (time >= t) | (other & (time < t))
+            r, r_left = in_set.sum(), (in_set & left).sum()
+            d = ((time == t) & (status == k)).sum()
+            d_left = ((time == t) & (status == k) & left).sum()
+            num += d_left - d * r_left / r
+            if (time >= t).sum() >= 2:
+                var += d * (r - d) / (r - 1) * (r_left / r) * (1 - r_left / r)
+    return num * num / var if var > 0 else 0.0
+
+
+@pytest.mark.parametrize("n", [12, 200])
+def test_logrankcr_split_is_the_best_one(n) -> None:
+    from greenwood._cr_forest import _best_logrankcr_split, _CREventGrid
+
+    rng = np.random.default_rng(n)
+    time = np.round(rng.exponential(30, n))
+    status = rng.choice([0, 1, 2], size=n, p=[0.3, 0.4, 0.3])
+    x = np.column_stack([rng.integers(0, 6, n), rng.normal(size=n)]).astype(float)
+    best = _best_logrankcr_split(_CREventGrid(time, status, [1, 2]), x, np.array([0, 1]), 3)
+    assert best is not None
+
+    scores = []
+    for feature in (0, 1):
+        values = np.unique(x[:, feature])
+        for threshold in (values[1:] + values[:-1]) / 2:
+            left = x[:, feature] <= threshold
+            if 3 <= left.sum() <= n - 3:
+                scores.append((_composite_logrank(time, status, [1, 2], left), feature, threshold))
+    top = max(score for score, _, _ in scores)
+    expected = next(s for s in scores if s[0] >= top - 1e-9 * max(1.0, top))
+    assert best[:2] == (expected[1], expected[2])
+    np.testing.assert_allclose(best[2], expected[0], rtol=1e-10)
