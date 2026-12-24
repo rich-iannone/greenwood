@@ -31,6 +31,7 @@ from scipy.stats import chi2, norm
 
 from ._backends import to_dataframe
 from ._outcome import bind_fit_inputs
+from ._pairs import harrell_counts
 from ._repr import dropped_note
 from ._strata import category_levels, group_order, resolve_strata
 
@@ -3660,23 +3661,12 @@ class CoxPH:
         ```
         """
         risk = self._x @ self.coef_
-        exit_ = self._exit
-        event = self._event
         concordant = 0.0
         comparable = 0.0
         for members, _ in self._strata_groups:
-            rk = risk[members]
-            ex = exit_[members]
-            ev = event[members]
-            for i in range(ex.shape[0]):
-                if not ev[i]:
-                    continue
-                later = (ex > ex[i]) | ((ex == ex[i]) & ~ev)
-                if not later.any():
-                    continue
-                comparable += float(later.sum())
-                concordant += float(np.sum(rk[i] > rk[later]))
-                concordant += 0.5 * float(np.sum(rk[i] == rk[later]))
+            pairs = harrell_counts(self._exit[members], self._event[members], risk[members])
+            concordant += pairs[0]
+            comparable += pairs[1]
         return concordant / comparable
 
     def frailty_test(self) -> dict[str, float]:
