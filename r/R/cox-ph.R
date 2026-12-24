@@ -633,29 +633,13 @@ cox_schoenfeld <- function(object, detail = cox_detail(object)) {
 # A higher linear predictor for the member with the event is concordant, and ties in the linear
 # predictor count half. Pairs are weighted by the product of their case weights.
 cox_concordance <- function(lp, start, stop, event, w, stratum, cluster = NULL) {
-  n <- length(lp)
-  influence <- matrix(0, n, 3L)
+  rank <- score_ranks(lp)
+  influence <- matrix(0, length(lp), 3L)
   counts <- numeric(3L)
-  counting <- any(is.finite(start))
-  for (s in unique(stratum)) {
-    rows <- which(stratum == s)
-    dead_rows <- rows[event[rows] == 1]
-    for (t in sort(unique(stop[dead_rows]))) {
-      dead <- dead_rows[stop[dead_rows] == t]
-      later <- rows[(stop[rows] > t | (stop[rows] == t & event[rows] == 0)) &
-        (!counting | start[rows] < t)]
-      if (length(later) == 0L) {
-        next
-      }
-      diff <- outer(lp[dead], lp[later], "-")
-      kinds <- list(diff > 0, diff < 0, diff == 0)
-      for (k in 1:3) {
-        pair <- kinds[[k]] * outer(w[dead], w[later])
-        counts[k] <- counts[k] + sum(pair)
-        influence[dead, k] <- influence[dead, k] + drop(kinds[[k]] %*% w[later])
-        influence[later, k] <- influence[later, k] + drop(w[dead] %*% kinds[[k]])
-      }
-    }
+  for (rows in split(seq_along(lp), stratum)) {
+    fit <- harrell_pairs(rank[rows], start[rows], stop[rows], event[rows], w[rows], influence = TRUE)
+    counts <- counts + fit$counts
+    influence[rows, ] <- fit$influence
   }
   pairs <- sum(counts)
   if (pairs == 0) {

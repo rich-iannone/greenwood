@@ -16,6 +16,7 @@ import numpy as np
 import numpy.typing as npt
 
 from ._outcome import bind_fit_inputs
+from ._pairs import comparison_sums, harrell_counts, score_ranks
 
 if TYPE_CHECKING:
     from ._outcome import Outcome
@@ -156,22 +157,10 @@ def concordance_index(surv: Surv | Outcome | str, risk: Any, *, data: Any = None
     from ._ingest import to_1d_array as _to_1d_array
 
     scores = _to_1d_array(risk)
-    exit_ = surv.stop
-    event = surv.event
     if scores.shape[0] != surv.n:
         raise ValueError("`risk` must have the same length as the response.")
 
-    concordant = 0.0
-    comparable = 0.0
-    for i in range(exit_.shape[0]):
-        if not event[i]:
-            continue
-        later = (exit_ > exit_[i]) | ((exit_ == exit_[i]) & ~event)
-        if not later.any():
-            continue
-        comparable += float(later.sum())
-        concordant += float(np.sum(scores[i] > scores[later]))
-        concordant += 0.5 * float(np.sum(scores[i] == scores[later]))
+    concordant, comparable = harrell_counts(surv.stop, surv.event.astype(bool), scores)
     return concordant / comparable
 
 
@@ -304,28 +293,81 @@ def concordance_index_ipcw(
     if not case_mask.any():
         raise ValueError(f"No events before tau={tau}.")
 
-    T_case = T[case_mask]
-    eta_case = scores[case_mask]
+    no_competing = np.zeros(n, dtype=bool)
+    return _uno_concordance(T, scores, np.nonzero(case_mask)[0], _g_left(T), no_competing)[0]
 
-    g_case = _g_left(T_case)
-    with np.errstate(divide="ignore", invalid="ignore"):
-        w = np.where(g_case > 0, 1.0 / g_case**2, 0.0)
 
-    numerator = 0.0
-    denominator = 0.0
-    for i in range(T_case.shape[0]):
-        later = T_case[i] < T
-        n_later = int(later.sum())
-        if n_later == 0:
-            continue
-        conc = float(np.sum(eta_case[i] > scores[later]))
-        conc += 0.5 * float(np.sum(eta_case[i] == scores[later]))
-        numerator += w[i] * conc
-        denominator += w[i] * n_later
+def _uno_concordance(
+    time: Array,
+    scores: Array,
+    cases: Array,
+    g: Array,
+    competing: Array,
+    *,
+    influence: bool = False,
+) -> tuple[float, Array]:
+    """Uno's IPCW concordance, and each row's influence on it when asked for.
 
+    Each case i is compared with every row whose time is later, with weight 1 / G(T_i-)^2, and
+    with every competing event j (a row in `competing` with G(T_j-) > 0) at or before T_i, with
+    weight 1 / (G(T_i-) G(T_j-)). `g` holds G(T-) for each row, and cases with G(T_i-) = 0 are
+    left out. The influence of a row is the derivative of the estimate in its case weight, with
+    the censoring weights held fixed. It's an empty array unless asked for.
+    """
+    n = time.shape[0]
+    cases = cases[g[cases] > 0]
+    rank, valid = score_ranks(scores)
+    case_rank = rank[cases]
+    case_valid = valid[cases]
+    order = np.argsort(time, kind="stable")
+    sorted_time = time[order]
+
+    # Type A pairs: the rows with a later time, a prefix of the rows in decreasing time.
+    later = order[::-1]
+    count_a = n - np.searchsorted(sorted_time, time[cases], side="right")
+    below_a, tied_a, _, total_a = comparison_sums(
+        case_rank, case_valid, rank[later], valid[later], np.ones(n), count_a
+    )
+    # Type B pairs: the competing events at or before the case, in increasing time.
+    pool_b = order[competing[order] & (g[order] > 0)]
+    count_b = np.searchsorted(time[pool_b], time[cases], side="right")
+    below_b, tied_b, _, total_b = comparison_sums(
+        case_rank, case_valid, rank[pool_b], valid[pool_b], 1.0 / g[pool_b], count_b
+    )
+
+    weight_a = 1.0 / g[cases] ** 2
+    weight_b = 1.0 / g[cases]
+    numerator = float(weight_a @ (below_a + 0.5 * tied_a) + weight_b @ (below_b + 0.5 * tied_b))
+    denominator = float(weight_a @ total_a + weight_b @ total_b)
     if denominator == 0.0:
         raise ValueError("No comparable pairs found.")
-    return numerator / denominator
+    c_hat = numerator / denominator
+    if not influence:
+        return c_hat, np.zeros(0)
+
+    # Upweighting either member of a pair scales that pair, so both members get its contribution
+    # w * (pair - c_hat) / denominator. A case sums it over its own pairs.
+    phi = np.zeros(n)
+    phi[cases] = (
+        weight_a * (below_a + 0.5 * tied_a - c_hat * total_a)
+        + weight_b * (below_b + 0.5 * tied_b - c_hat * total_b)
+    ) / denominator
+    # A row's type A pairs are with the cases before it, where the pair is concordant when the
+    # case's score is above the row's.
+    by_time = cases[np.argsort(time[cases], kind="stable")]
+    count = np.searchsorted(time[by_time], time, side="left")
+    _, tied, above, total = comparison_sums(
+        rank, valid, rank[by_time], valid[by_time], 1.0 / g[by_time] ** 2, count
+    )
+    phi += (above + 0.5 * tied - c_hat * total) / denominator
+    # A competing event's type B pairs are with the cases at or after it.
+    after = by_time[::-1]
+    count = cases.shape[0] - np.searchsorted(time[by_time], time[pool_b], side="left")
+    _, tied, above, total = comparison_sums(
+        rank[pool_b], valid[pool_b], rank[after], valid[after], 1.0 / g[after], count
+    )
+    phi[pool_b] += (above + 0.5 * tied - c_hat * total) / g[pool_b] / denominator
+    return c_hat, phi
 
 
 def _censoring_survival(surv: Surv) -> tuple[Array, Array]:
@@ -1418,44 +1460,8 @@ def concordance_index_incidence(
     if not case_mask.any():
         raise ValueError(f"No events of cause {cause_int} before tau={tau}.")
 
-    T_case = T[case_mask]
-    eta_case = scores[case_mask]
-    g_case = _g_left(T_case)
-
-    numerator = 0.0
-    denominator = 0.0
-
-    for i in range(T_case.shape[0]):
-        if g_case[i] <= 0:
-            continue
-
-        # Type A: j still at risk after T_case[i]
-        type_a = T_case[i] < T
-        if type_a.any():
-            w_a = 1.0 / g_case[i] ** 2
-            conc_a = float(np.sum(eta_case[i] > scores[type_a]))
-            conc_a += 0.5 * float(np.sum(eta_case[i] == scores[type_a]))
-            n_a = int(type_a.sum())
-            numerator += w_a * conc_a
-            denominator += w_a * n_a
-
-        # Type B: j had a competing event at T_j <= T_case[i]
-        type_b = (status > 0) & (status != cause_int) & (T_case[i] >= T)
-        if type_b.any():
-            g_b = _g_left(T[type_b])
-            valid_b = g_b > 0
-            if valid_b.any():
-                w_b = 1.0 / (g_case[i] * g_b[valid_b])
-                eta_b = scores[type_b][valid_b]
-                conc_b = (eta_case[i] > eta_b).astype(float) + 0.5 * (eta_case[i] == eta_b).astype(
-                    float
-                )
-                numerator += float(np.dot(w_b, conc_b))
-                denominator += float(w_b.sum())
-
-    if denominator == 0.0:
-        raise ValueError("No comparable pairs found.")
-    return numerator / denominator
+    competing = (status > 0) & (status != cause_int)
+    return _uno_concordance(T, scores, np.nonzero(case_mask)[0], _g_left(T), competing)[0]
 
 
 def calibration_incidence(
@@ -1923,57 +1929,10 @@ def _ipcw_concordance_influence(
     if not case_mask.any():
         raise ValueError(f"No events before tau={tau}.")
 
-    T_case = T[case_mask]
-    eta_case = scores[case_mask]
-    g_case = _g_left(T_case)
-
-    with np.errstate(divide="ignore", invalid="ignore"):
-        w = np.where(g_case > 0, 1.0 / g_case**2, 0.0)
-
-    # Compute concordance and per-subject influence
-    numerator = 0.0
-    denominator = 0.0
-    # phi_i = sum over all pairs involving subject i of the IPCW contribution
-    phi = np.zeros(n)
-
-    for ci in range(T_case.shape[0]):
-        later = T_case[ci] < T
-        n_later = int(later.sum())
-        if n_later == 0 or w[ci] == 0:
-            continue
-        # Concordance contributions
-        conc_j = (eta_case[ci] > scores[later]).astype(float) + 0.5 * (
-            eta_case[ci] == scores[later]
-        ).astype(float)
-        conc_total = float(conc_j.sum())
-        numerator += w[ci] * conc_total
-        denominator += w[ci] * n_later
-
-    if denominator == 0.0:
-        raise ValueError("No comparable pairs found.")
-    c_hat = numerator / denominator
-
-    # Influence function: for each subject i, compute its contribution to the
-    # concordance. Recompute per-subject contributions.
-    for ci in range(T_case.shape[0]):
-        i_global = np.where(case_mask)[0][ci]
-        later = T_case[ci] < T
-        n_later = int(later.sum())
-        if n_later == 0 or w[ci] == 0:
-            continue
-
-        conc_j = (eta_case[ci] > scores[later]).astype(float) + 0.5 * (
-            eta_case[ci] == scores[later]
-        ).astype(float)
-        # Subject i is the "case" in this set of pairs
-        pair_contrib = w[ci] * (conc_j - c_hat) / denominator
-        phi[i_global] += float(pair_contrib.sum())
-        # Upweighting either member of a pair scales that pair, so each j in the "later" set
-        # gets the same contribution as the case.
-        j_indices = np.where(later)[0]
-        phi[j_indices] += w[ci] * (conc_j - c_hat) / denominator
-
-    return c_hat, phi
+    no_competing = np.zeros(n, dtype=bool)
+    return _uno_concordance(
+        T, scores, np.nonzero(case_mask)[0], _g_left(T), no_competing, influence=True
+    )
 
 
 def _ipcw_concordance_influence_incidence(
@@ -1985,7 +1944,6 @@ def _ipcw_concordance_influence_incidence(
     """
     T = surv.stop
     status = surv.status
-    n = surv.n
     cause_int = int(cause)
 
     if tau is None:
@@ -2006,78 +1964,10 @@ def _ipcw_concordance_influence_incidence(
     if not case_mask.any():
         raise ValueError(f"No events of cause {cause_int} before tau={tau}.")
 
-    T_case = T[case_mask]
-    eta_case = scores[case_mask]
-    g_case = _g_left(T_case)
-
-    numerator = 0.0
-    denominator = 0.0
-
-    for i in range(T_case.shape[0]):
-        if g_case[i] <= 0:
-            continue
-        type_a = T_case[i] < T
-        if type_a.any():
-            w_a = 1.0 / g_case[i] ** 2
-            conc_a = float(np.sum(eta_case[i] > scores[type_a]))
-            conc_a += 0.5 * float(np.sum(eta_case[i] == scores[type_a]))
-            n_a = int(type_a.sum())
-            numerator += w_a * conc_a
-            denominator += w_a * n_a
-        type_b = (status > 0) & (status != cause_int) & (T_case[i] >= T)
-        if type_b.any():
-            g_b = _g_left(T[type_b])
-            valid_b = g_b > 0
-            if valid_b.any():
-                w_b = 1.0 / (g_case[i] * g_b[valid_b])
-                eta_b = scores[type_b][valid_b]
-                conc_b = (eta_case[i] > eta_b).astype(float) + 0.5 * (eta_case[i] == eta_b).astype(
-                    float
-                )
-                numerator += float(np.dot(w_b, conc_b))
-                denominator += float(w_b.sum())
-
-    if denominator == 0.0:
-        raise ValueError("No comparable pairs found.")
-    c_hat = numerator / denominator
-
-    # Infinitesimal jackknife: phi[k] is the derivative of c_hat in subject k's case weight.
-    # Upweighting either member of a pair scales that pair, so both members get its contribution.
-    phi = np.zeros(n)
-    case_indices = np.where(case_mask)[0]
-
-    for ci_idx in range(T_case.shape[0]):
-        i_global = case_indices[ci_idx]
-        if g_case[ci_idx] <= 0:
-            continue
-
-        type_a = T_case[ci_idx] < T
-        if type_a.any():
-            w_a = 1.0 / g_case[ci_idx] ** 2
-            conc_j = (eta_case[ci_idx] > scores[type_a]).astype(float) + 0.5 * (
-                eta_case[ci_idx] == scores[type_a]
-            ).astype(float)
-            pair_val = w_a * (conc_j - c_hat) / denominator
-            phi[i_global] += float(pair_val.sum())
-            j_indices = np.where(type_a)[0]
-            phi[j_indices] += pair_val
-
-        type_b = (status > 0) & (status != cause_int) & (T_case[ci_idx] >= T)
-        if type_b.any():
-            g_b = _g_left(T[type_b])
-            valid_b = g_b > 0
-            if valid_b.any():
-                w_b = 1.0 / (g_case[ci_idx] * g_b[valid_b])
-                eta_b = scores[type_b][valid_b]
-                conc_b = (eta_case[ci_idx] > eta_b).astype(float) + 0.5 * (
-                    eta_case[ci_idx] == eta_b
-                ).astype(float)
-                pair_val_b = w_b * (conc_b - c_hat) / denominator
-                phi[i_global] += float(pair_val_b.sum())
-                j_b = np.where(type_b)[0][valid_b]
-                phi[j_b] += pair_val_b
-
-    return c_hat, phi
+    competing = (status > 0) & (status != cause_int)
+    return _uno_concordance(
+        T, scores, np.nonzero(case_mask)[0], _g_left(T), competing, influence=True
+    )
 
 
 def concordance_index_ci(
@@ -2166,18 +2056,20 @@ def concordance_index_ci(
     n = surv.n
     se = float(np.sqrt(np.sum(phi**2)))
     z_val = sp_norm.ppf((1 + conf_level) / 2)
+    # A NumPy float, so the limits for an estimate of 0 or 1 are NaN rather than an error.
+    c_np = np.float64(c_hat)
 
     if transform == "logit":
         with np.errstate(divide="ignore", invalid="ignore"):
-            logit_c = np.log(c_hat / (1 - c_hat))
-            se_logit = se / (c_hat * (1 - c_hat))
+            logit_c = np.log(c_np / (1 - c_np))
+            se_logit = se / (c_np * (1 - c_np))
         ci_lo = 1.0 / (1.0 + np.exp(-(logit_c - z_val * se_logit)))
         ci_hi = 1.0 / (1.0 + np.exp(-(logit_c + z_val * se_logit)))
     elif transform == "log":
         with np.errstate(divide="ignore", invalid="ignore"):
-            se_log = se / c_hat
-        ci_lo = c_hat * np.exp(-z_val * se_log)
-        ci_hi = c_hat * np.exp(z_val * se_log)
+            se_log = se / c_np
+        ci_lo = c_np * np.exp(-z_val * se_log)
+        ci_hi = c_np * np.exp(z_val * se_log)
     else:
         ci_lo = c_hat - z_val * se
         ci_hi = c_hat + z_val * se
