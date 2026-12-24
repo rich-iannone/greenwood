@@ -137,8 +137,8 @@ competing_risk_forest <- function(formula,
 # The split of a node with the largest composite log-rank statistic over `features`, among the
 # cut-points between two distinct values that leave `min_leaf` rows on each side. `event` is the
 # cause of each row (0 for censored). For cause k, the risk set at each event time also keeps the
-# rows that had another cause before it. NULL when there is no such split. A tie goes to the
-# first covariate tried and the smallest cut-point.
+# rows that had another cause before it. NULL when there is no such split. A tie, within
+# `TIE_TOLERANCE`, goes to the first covariate tried and the smallest cut-point.
 logrank_cr_best_split <- function(x, time, event, features, min_leaf) {
   n <- length(time)
   tau <- sort(unique(time[event > 0L]))
@@ -155,8 +155,7 @@ logrank_cr_best_split <- function(x, time, event, features, min_leaf) {
     ifelse(n_risk >= 2, d_k * (r - d_k) / (r - 1), 0)
   }, d, inclusive)
   left_size <- seq_len(n - 1L)
-  times <- seq_len(m)
-  best <- NULL
+  candidates <- list()
   for (f in features) {
     col <- unname(x[, f])
     o <- order(col)
@@ -167,25 +166,27 @@ logrank_cr_best_split <- function(x, time, event, features, min_leaf) {
     }
     k_o <- k[o]
     event_o <- event[o]
-    # The numbers at risk on the left, with the first p rows (in covariate order) on the left.
-    n_left <- col_cumsum(outer(k_o, times, ">="))
     u <- numeric(n)
     v <- numeric(n)
     for (i in seq_along(causes)) {
+      # A row with another cause stays at risk of this one at every event time.
       other <- event_o > 0L & event_o != causes[i]
-      earlier <- col_cumsum(outer(ifelse(other, k_o, m + 1L), times, "<"))
-      frac <- (n_left + earlier) / rep(inclusive[[i]], each = n)
-      u <- u + cumsum(event_o == causes[i]) - drop(frac %*% d[[i]])
-      v <- v + drop((frac * (1 - frac)) %*% var_factor[[i]])
+      terms <- split_logrank_terms(
+        ifelse(other, m, k_o), event_o == causes[i], inclusive[[i]], d[[i]], var_factor[[i]]
+      )
+      u <- u + terms$u
+      v <- v + terms$v
     }
     chi <- ifelse(v > 0, u * u / v, 0)[-n]
     chi[!valid] <- -Inf
-    p <- which.max(chi)
-    if (is.null(best) || chi[p] > best$score) {
-      best <- list(feature = f, threshold = 0.5 * (sorted[p] + sorted[p + 1L]), score = chi[p])
-    }
+    p <- first_best(chi)
+    candidates[[length(candidates) + 1L]] <- list(
+      feature = f,
+      threshold = 0.5 * (sorted[p] + sorted[p + 1L]),
+      score = chi[p]
+    )
   }
-  best
+  first_best_split(candidates)
 }
 
 # The Aalen-Johansen cumulative incidence of each cause in each leaf, at the times of `grid`, from

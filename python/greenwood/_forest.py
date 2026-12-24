@@ -44,9 +44,9 @@ Array = npt.NDArray[Any]
 _PREDICT_TYPES = ("risk", "survival", "cumulative_hazard")
 
 # Optional Numba acceleration for the log-rank split search. When Numba is installed (the `fast`
-# extra) and requested via `engine=`, the best-split search runs a compiled kernel that avoids
-# materializing the O(n x m) risk/event matrices, which is the dominant cost on large datasets.
-# The default `engine="numpy"` keeps the deterministic, environment-independent vectorized path.
+# extra) and requested via `engine=`, the best-split search runs a compiled kernel that sweeps the
+# samples one at a time, in place of the vectorized NumPy sums. The default `engine="numpy"` keeps
+# the deterministic, environment-independent vectorized path.
 _njit: Any = None
 try:
     _njit = importlib.import_module("numba").njit
@@ -55,6 +55,17 @@ except Exception:  # pragma: no cover - exercised only when Numba is absent
 _HAS_NUMBA = _njit is not None
 
 _ENGINES = ("numpy", "numba", "auto")
+
+# Two split scores this close (relative to the larger, or absolutely below 1) are a tie, which goes
+# to the first feature tried and the smallest cut-point.
+_TIE_TOLERANCE = 1e-9
+
+# Below this many (orders x rows x event times), a split search adds up the numbers at risk at
+# every event time, which is quicker on a small node.
+_DENSE_SPLIT_LIMIT = 1 << 15
+
+# The most numbers at risk (blocks x event times x runs) that `_earlier_pair_sums()` holds at once.
+_PAIR_BATCH_LIMIT = 1 << 22
 
 
 def _resolve_engine(engine: str) -> bool:
@@ -112,28 +123,131 @@ def _prepare_response(surv: Surv) -> tuple[Array, Array]:
 
 
 class _RiskEventGrid:
-    """At-risk and event counts for a set of samples on a fixed event-time grid.
+    """At-risk and event counts for a set of samples on the node's own event times.
 
-    Precomputes, for the samples in a node, the boolean at-risk matrix and event matrix against the
-    node's own unique event times. The log-rank split search reuses these to evaluate every
-    candidate threshold of a feature in a single vectorized pass.
+    A sample is at risk at the event times up to its own time, so `reach[j]`, the number of event
+    times at or before sample j's time, says where it leaves the risk set. With the totals at each
+    event time, this is all the log-rank split search needs.
     """
 
-    __slots__ = ("times", "at_risk", "events", "n_tot", "d_tot", "var_factor")
+    __slots__ = ("times", "event", "reach", "n_tot", "d_tot", "var_factor")
 
     def __init__(self, time: Array, event: Array) -> None:
-        event_times = np.unique(time[event])
-        self.times = event_times
-        # at_risk[j, i] = subject j is at risk at event time i (time_j >= tau_i)
-        self.at_risk = time[:, None] >= event_times[None, :]
-        # events[j, i] = subject j has an event exactly at tau_i
-        self.events = (time[:, None] == event_times[None, :]) & event[:, None]
-        self.n_tot = self.at_risk.sum(axis=0).astype(float)
-        self.d_tot = self.events.sum(axis=0).astype(float)
-        # Hypergeometric variance factor d_i (n_i - d_i) / (n_i - 1), zero when n_i <= 1.
-        with np.errstate(divide="ignore", invalid="ignore"):
-            factor = self.d_tot * (self.n_tot - self.d_tot) / (self.n_tot - 1.0)
-        self.var_factor = np.where(self.n_tot > 1.0, factor, 0.0)
+        self.times, self.n_tot, self.d_tot, self.var_factor = _compact_grid(time, event)
+        self.event = event
+        self.reach = np.searchsorted(self.times, time, side="right")
+
+
+def _split_logrank_terms(
+    reach: Array, observed: Array, n_risk: Array, n_event: Array, var_factor: Array
+) -> tuple[Array, Array]:
+    """The left group's log-rank numerator and variance, for each split of each row order.
+
+    Each row of `reach` is one order of a node's rows (one for each feature, say), with the first
+    p rows on the left, and a row is at risk at the first `reach` of the node's event times. With
+    S(t) of the left rows at risk at event time t out of R(t), the numerator is the observed
+    events less the sum over t of d(t) S(t) / R(t), and the variance is the sum of v(t) f (1 - f)
+    with f = S(t) / R(t). The counts at the event times are vectors, or matrices with a row per
+    order.
+
+    S(t) adds up one indicator per row, so the expected events are a running sum over the rows,
+    and so is the S(t) term of the variance. The S(t)^2 term is a sum over pairs of rows, each pair
+    at risk together up to the smaller reach, which `_earlier_pair_sums()` adds up. That's
+    O(n sqrt(m)) for each order, where adding up S(t) at every t is O(n m).
+
+    The variance is the difference of the two terms, which loses precision when it's small next to
+    them, as when one side is a few rows. So each split is taken from its smaller side: the right
+    group's numerator is the left's negated, and its variance is the same.
+    """
+    n_orders, n = reach.shape
+    m = n_risk.shape[-1]
+    n_risk, n_event, var_factor = (
+        np.broadcast_to(a, (n_orders, m)) for a in (n_risk, n_event, var_factor)
+    )
+    if reach.size * m <= _DENSE_SPLIT_LIMIT:
+        # A small node is quicker adding up S(t) at every t.
+        frac = np.cumsum(reach[:, :, None] > np.arange(m), axis=1) / n_risk[:, None, :]
+        u = np.cumsum(observed, axis=1) - (frac * n_event[:, None, :]).sum(axis=2)
+        return u, (var_factor[:, None, :] * frac * (1.0 - frac)).sum(axis=2)
+    # The first half of the splits from the left and the rest from the right, as one batch of
+    # runs. The right run is a row shorter for an even n, so it ends with a row at risk nowhere.
+    # The last split has every row on the left.
+    half = n // 2
+    right = n - 1 - half
+    pad = np.zeros((n_orders, half - right), dtype=reach.dtype)
+    rows = np.concatenate([reach[:, :half], np.hstack([reach[:, : half - n : -1], pad])])
+    events = np.concatenate([observed[:, :half], np.hstack([observed[:, : half - n : -1], pad])])
+    pair_rate = np.tile(var_factor / (n_risk * n_risk), (2, 1))
+    zero = np.zeros((2 * n_orders, 1))
+    rate, share, pair = (
+        np.concatenate([zero, np.cumsum(a, axis=1)], axis=1)
+        for a in (
+            np.tile(n_event / n_risk, (2, 1)),
+            np.tile(var_factor / n_risk, (2, 1)),
+            pair_rate,
+        )
+    )
+    w = np.take_along_axis(pair, rows, axis=1)
+    pairs = _earlier_pair_sums(rows, pair_rate)
+    u_run = np.cumsum(events, axis=1) - np.cumsum(np.take_along_axis(rate, rows, axis=1), axis=1)
+    v_run = np.cumsum(np.take_along_axis(share, rows, axis=1) - w - 2.0 * pairs, axis=1)
+    last = zero[:n_orders]
+    u = np.hstack([u_run[:n_orders], -u_run[n_orders:, :right][:, ::-1], last])
+    variance = np.hstack([v_run[:n_orders], v_run[n_orders:, :right][:, ::-1], last])
+    # The variance is zero when one side has no row at risk at the first event time with a nonzero
+    # variance factor (or there's no such time). The sums leave roundoff there, so those splits get
+    # an exact zero.
+    live = var_factor > 0
+    first_live = np.where(live.any(axis=1), np.argmax(live, axis=1), m)
+    counts = np.cumsum(reach > first_live[:, None], axis=1)
+    variance[(counts == 0) | (counts == counts[:, -1:])] = 0.0
+    return u, variance
+
+
+def _earlier_pair_sums(rows: Array, rate: Array) -> Array:
+    """For each row of each run, its sum over the earlier rows of W(the smaller of their reaches).
+
+    W(e) is the sum of the first e of the run's `rate`. The rows split into blocks of about
+    sqrt(m). A row's pairs within its block are a small dense sum, and with the earlier blocks
+    it's the sum over t below its reach of rate(t) times their number at risk at t. Those
+    numbers are kept for each block's start, so a run of n rows costs O(n sqrt(m)), in time
+    and in memory.
+    """
+    n_runs, n = rows.shape
+    m = rate.shape[1]
+    out = np.zeros((n_runs, n))
+    if n == 0:
+        return out
+    size = max(1, min(n, int(np.sqrt(m))))
+    n_blocks = -(-n // size)
+    padded = np.zeros((n_runs, n_blocks * size), dtype=np.int64)
+    padded[:, :n] = rows
+    blocks = padded.reshape(n_runs, n_blocks, size)
+    pair = np.concatenate([np.zeros((n_runs, 1)), np.cumsum(rate, axis=1)], axis=1)
+    run_offset = (np.arange(n_runs) * (m + 1))[:, None, None, None]
+    earlier = np.triu(np.ones((size, size), dtype=bool), k=1)
+    # Blocks go in batches to bound the memory, with the numbers at risk carried between them.
+    batch = max(1, _PAIR_BATCH_LIMIT // (n_runs * (m + 1)))
+    running = np.zeros((n_runs, 1, m))
+    sums: list[Array] = []
+    for start in range(0, n_blocks, batch):
+        chunk = blocks[:, start : start + batch]
+        n_chunk = chunk.shape[1]
+        cell = (np.arange(n_runs * n_chunk).reshape(n_runs, n_chunk, 1)) * (m + 1) + chunk
+        hist = np.bincount(cell.ravel(), minlength=n_runs * n_chunk * (m + 1))
+        hist = hist.reshape(n_runs, n_chunk, m + 1)
+        # A block's rows at risk at each time t, those with a reach above t.
+        at_risk = np.cumsum(hist[:, :, :0:-1], axis=2)[:, :, ::-1]
+        before = running + np.cumsum(at_risk, axis=1) - at_risk
+        running = before[:, -1:] + at_risk[:, -1:]
+        gain = np.cumsum(rate[:, None, :] * before, axis=2)
+        gain = np.concatenate([np.zeros((n_runs, n_chunk, 1)), gain], axis=2)
+        cross = np.take_along_axis(gain, chunk, axis=2)
+        lower = np.minimum(chunk[..., :, None], chunk[..., None, :])
+        within = (pair.ravel()[run_offset + lower] * earlier).sum(axis=2)
+        sums.append(cross + within)
+    out[:] = np.concatenate(sums, axis=1).reshape(n_runs, -1)[:, :n]
+    return out
 
 
 def _best_logrank_split(
@@ -147,38 +261,80 @@ def _best_logrank_split(
     Returns `(feature_index, threshold, chi_square)` for the best split, or `None` if no valid
     split (respecting `min_samples_leaf` and requiring distinct feature values) exists.
     """
-    n = x.shape[0]
     if grid.times.size == 0:
         return None
-    n_tot, d_tot, var_factor = grid.n_tot, grid.d_tot, grid.var_factor
-    best: tuple[int, float, float] | None = None
+    feats, orders, sorted_cols, valid = _split_candidates(x, features, min_samples_leaf)
+    if not feats:
+        return None
+    # The left group's log-rank numerator and variance, with the first p+1 sorted samples on the
+    # left, for all the features at once.
+    u, v = _split_logrank_terms(
+        grid.reach[orders], grid.event[orders], grid.n_tot, grid.d_tot, grid.var_factor
+    )
+    chi = np.divide(u * u, v, out=np.zeros_like(u), where=v > 0)
+    return _best_of_features(feats, sorted_cols, valid, chi)
+
+
+def _split_candidates(
+    x: Array, features: Array, min_samples_leaf: int
+) -> tuple[list[int], Array, Array, Array]:
+    """The features with a valid split, each one's row order, sorted values, and valid splits.
+
+    A split after sorted position p is valid when the feature value strictly increases there (so
+    the threshold separates the two groups) and both sides meet the leaf minimum.
+    """
+    n = x.shape[0]
+    left_size = np.arange(1, n)
+    sizes_ok = (left_size >= min_samples_leaf) & (n - left_size >= min_samples_leaf)
+    feats: list[int] = []
+    orders: list[Array] = []
+    sorted_cols: list[Array] = []
+    valid: list[Array] = []
     for feat in features:
         col = x[:, feat]
         order = np.argsort(col, kind="mergesort")
         col_sorted = col[order]
-        # Cumulative at-risk / event counts for the "left" group = first p+1 sorted samples.
-        n1 = np.cumsum(grid.at_risk[order], axis=0).astype(float)  # (n, m)
-        d1 = np.cumsum(grid.events[order], axis=0).astype(float)  # (n, m)
-        frac = np.divide(n1, n_tot, out=np.zeros_like(n1), where=n_tot > 0)
-        u = (d1 - frac * d_tot).sum(axis=1)  # (n,) log-rank numerator per split
-        v = (var_factor * frac * (1.0 - frac)).sum(axis=1)  # (n,) variance per split
-        chi = np.divide(u * u, v, out=np.zeros_like(u), where=v > 0)
-        # A split after sorted position p is valid when the feature value strictly increases
-        # there (so the threshold separates the two groups) and both sides meet the leaf minimum.
-        distinct = col_sorted[:-1] < col_sorted[1:]
-        left_size = np.arange(1, n)
-        valid = distinct & (left_size >= min_samples_leaf) & (n - left_size >= min_samples_leaf)
-        if not valid.any():
-            continue
-        chi_valid = np.where(valid, chi[:-1], -np.inf)
-        p = int(np.argmax(chi_valid))
-        if not np.isfinite(chi_valid[p]):  # pragma: no cover - argmax over valid is always finite
-            continue
-        score = float(chi_valid[p])
-        if best is None or score > best[2]:
-            threshold = 0.5 * (col_sorted[p] + col_sorted[p + 1])
-            best = (int(feat), float(threshold), score)
-    return best
+        ok = sizes_ok & (col_sorted[:-1] < col_sorted[1:])
+        if ok.any():
+            feats.append(int(feat))
+            orders.append(order)
+            sorted_cols.append(col_sorted)
+            valid.append(ok)
+    if not feats:
+        empty = np.empty((0, n))
+        return feats, empty.astype(np.int64), empty, empty.astype(bool)
+    return feats, np.array(orders), np.array(sorted_cols), np.array(valid)
+
+
+def _best_of_features(
+    feats: list[int], sorted_cols: Array, valid: Array, chi: Array
+) -> tuple[int, float, float] | None:
+    """The best valid split of each feature, then the best feature, with ties to the first."""
+    candidates: list[tuple[int, float, float]] = []
+    for i, feat in enumerate(feats):
+        p = _first_best(np.where(valid[i], chi[i, :-1], -np.inf))
+        threshold = 0.5 * (sorted_cols[i, p] + sorted_cols[i, p + 1])
+        candidates.append((feat, float(threshold), float(chi[i, p])))
+    return _first_best_split(candidates)
+
+
+def _first_best(scores: Array) -> int:
+    """The position of the first score within `_TIE_TOLERANCE` of the largest.
+
+    Splits that tie in exact arithmetic can differ by roundoff, so the tolerance makes a tie go to
+    the first candidate however the sums were taken.
+    """
+    top = float(scores.max())
+    return int(np.argmax(scores >= top - _TIE_TOLERANCE * max(1.0, top)))
+
+
+def _first_best_split(
+    candidates: list[tuple[int, float, float]],
+) -> tuple[int, float, float] | None:
+    """The best of each feature's `(feature, threshold, score)`, with a tie to the first feature."""
+    if not candidates:
+        return None
+    return candidates[_first_best(np.array([score for _, _, score in candidates]))]
 
 
 def _random_logrank_split(
@@ -197,6 +353,7 @@ def _random_logrank_split(
     n = x.shape[0]
     if grid.times.size == 0:
         return None
+    m = grid.times.size
     n_tot, d_tot, var_factor = grid.n_tot, grid.d_tot, grid.var_factor
     best: tuple[int, float, float] | None = None
     for feat in features:
@@ -209,8 +366,10 @@ def _random_logrank_split(
         left_size = int(mask.sum())
         if left_size < min_samples_leaf or n - left_size < min_samples_leaf:
             continue
-        n1 = grid.at_risk[mask].sum(axis=0).astype(float)
-        d1 = grid.events[mask].sum(axis=0).astype(float)
+        # A left sample is at risk at the first `reach` event times, and an event is at the last.
+        reach = grid.reach[mask]
+        n1 = np.cumsum(np.bincount(reach, minlength=m + 1)[::-1])[::-1][1:].astype(float)
+        d1 = np.bincount(reach[grid.event[mask]] - 1, minlength=m).astype(float)
         frac = np.divide(n1, n_tot, out=np.zeros_like(n1), where=n_tot > 0)
         u = float((d1 - frac * d_tot).sum())
         v = float((var_factor * frac * (1.0 - frac)).sum())
@@ -251,6 +410,7 @@ def _logrank_kernel_impl(
     d_tot: Array,
     var_factor: Array,
     min_leaf: int,
+    tie_tolerance: float,
 ) -> tuple[Any, Any]:
     """Best log-rank split for one feature via an incremental sweep (Numba-compiled when available).
 
@@ -265,8 +425,7 @@ def _logrank_kernel_impl(
     running_e = 0.0  # sum_i d_tot_i * n1_i / n_tot_i
     running_v = 0.0  # sum_i var_factor_i * f_i (1 - f_i)
     left_events = 0.0
-    best_chi = -1.0
-    best_thr = np.nan
+    scores = np.full(n, -1.0)
     for p in range(n):
         j = order[p]
         k = time_idx_le[j]
@@ -290,11 +449,16 @@ def _logrank_kernel_impl(
                 and running_v > 0.0
             ):
                 u = left_events - running_e
-                chi = u * u / running_v
-                if chi > best_chi:
-                    best_chi = chi
-                    best_thr = 0.5 * (col[j] + col[nxt])
-    return best_thr, best_chi
+                scores[p] = u * u / running_v
+    # The first split within the tie tolerance of the largest score, as in `_first_best()`.
+    top = scores.max()
+    if top < 0.0:
+        return np.nan, -1.0
+    cutoff = top - tie_tolerance * max(1.0, top)
+    for p in range(n):
+        if scores[p] >= cutoff:
+            return 0.5 * (col[order[p]] + col[order[p + 1]]), scores[p]
+    return np.nan, -1.0  # pragma: no cover - the largest score is always found
 
 
 _logrank_kernel = _njit(cache=True)(_logrank_kernel_impl) if _HAS_NUMBA else None
@@ -313,15 +477,22 @@ def _best_logrank_split_numba(
         return None
     time_idx_le = np.searchsorted(event_times, time, side="right").astype(np.int64)
     is_event = np.ascontiguousarray(event.astype(np.bool_))
-    best: tuple[int, float, float] | None = None
+    candidates: list[tuple[int, float, float]] = []
     for feat in features:
         col = np.ascontiguousarray(x[:, feat], dtype=np.float64)
         thr, chi = _logrank_kernel(  # type: ignore[misc]
-            col, time_idx_le, is_event, n_tot, d_tot, var_factor, int(min_samples_leaf)
+            col,
+            time_idx_le,
+            is_event,
+            n_tot,
+            d_tot,
+            var_factor,
+            int(min_samples_leaf),
+            _TIE_TOLERANCE,
         )
-        if chi >= 0.0 and (best is None or chi > best[2]):
-            best = (int(feat), float(thr), float(chi))
-    return best
+        if chi >= 0.0:
+            candidates.append((int(feat), float(thr), float(chi)))
+    return _first_best_split(candidates)
 
 
 def _leaf_curves(time: Array, event: Array, grid_times: Array) -> tuple[Array, Array]:
@@ -330,8 +501,15 @@ def _leaf_curves(time: Array, event: Array, grid_times: Array) -> tuple[Array, A
     Counts are taken against the global `grid_times`, so where no leaf sample is at risk the
     increments are zero and the curves carry their previous value forward.
     """
-    at_risk = (time[:, None] >= grid_times[None, :]).sum(axis=0).astype(float)  # n_i
-    events = ((time[:, None] == grid_times[None, :]) & event[:, None]).sum(axis=0).astype(float)
+    at_risk = (time.shape[0] - np.searchsorted(np.sort(time), grid_times, side="left")).astype(
+        float
+    )
+    # Each event's place on the grid, for the events at a grid time.
+    event_time = time[event]
+    where = np.searchsorted(grid_times, event_time, side="left")
+    found = where < grid_times.size
+    found[found] = grid_times[where[found]] == event_time[found]
+    events = np.bincount(where[found], minlength=grid_times.size).astype(float)
     with np.errstate(divide="ignore", invalid="ignore"):
         na_inc = np.where(at_risk > 0, events / at_risk, 0.0)
         km_inc = np.where(at_risk > 0, 1.0 - events / at_risk, 1.0)

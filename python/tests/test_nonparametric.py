@@ -678,3 +678,36 @@ class TestNelsonAalenEdgeCases:
 
         assert "NelsonAalen" in r
         assert "3" in r
+
+
+@pytest.mark.parametrize("clustered", [False, True])
+def test_km_robust_sigma_matches_the_influence_of_every_row(clustered: bool) -> None:
+    from greenwood._nonparametric import _robust_sigma
+
+    rng = np.random.default_rng(7)
+    n = 200
+    exit_ = np.round(rng.exponential(10, n)) + 1
+    entry = np.where(rng.random(n) < 0.5, 0.0, np.floor(exit_ * rng.random(n)))
+    event = rng.random(n) < 0.6
+    # The last row to leave has an event, so every row at risk then fails.
+    exit_[0], event[0] = exit_.max() + 1, True
+    weight = rng.uniform(0.5, 2, n)
+    cluster = rng.integers(0, 40, n) if clustered else None
+    # The curve's times are every exit time, with or without an event.
+    event_times = np.unique(exit_)
+    at_risk = (entry[:, None] < event_times) & (exit_[:, None] >= event_times)
+    event_here = (exit_[:, None] == event_times) & event[:, None]
+    n_risk = weight @ at_risk
+    n_event = weight @ event_here
+
+    # Each row's influence on log S at every event time, summed within its cluster.
+    survivor = n_risk - n_event
+    scale = np.divide(1.0, survivor, out=np.zeros_like(survivor), where=survivor > 0)
+    dm = weight[:, None] * (event_here - at_risk * (n_event / n_risk))
+    influence = -np.cumsum(dm * scale, axis=1)
+    if cluster is not None:
+        influence = np.array([influence[cluster == c].sum(axis=0) for c in np.unique(cluster)])
+    expected = np.sqrt((influence**2).sum(axis=0))
+
+    sigma = _robust_sigma(entry, exit_, event, weight, event_times, n_risk, n_event, cluster)
+    np.testing.assert_allclose(sigma, expected, rtol=1e-10, atol=1e-12)

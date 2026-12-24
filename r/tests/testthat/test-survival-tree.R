@@ -97,6 +97,42 @@ test_that("each split maximizes the log-rank statistic", {
   expect_identical(child$n_event, sum(left$status == 2))
 })
 
+test_that("the split sums match the numbers at risk at every event time", {
+  set.seed(3)
+  # A small node adds up the numbers at risk, and a larger one sums over pairs of rows.
+  for (n in c(8, 300)) {
+    time <- round(rexp(n) * 50)
+    event <- runif(n) < 0.6
+    node <- logrank_node(time, event)
+    o <- sample(n)
+    terms <- split_logrank_terms(node$k[o], event[o], node$n_risk, node$d, node$var_factor)
+    at_risk <- outer(node$k[o], seq_len(node$m), ">=")
+    frac <- apply(at_risk, 2, cumsum) / rep(node$n_risk, each = n)
+    u <- cumsum(event[o]) - drop(frac %*% node$d)
+    v <- drop((frac * (1 - frac)) %*% node$var_factor)
+    expect_equal(terms$u, u, tolerance = 1e-10)
+    expect_equal(terms$v, v, tolerance = 1e-10)
+    expect_identical(terms$v == 0, abs(v) < 1e-12)
+  }
+
+  rows <- sample(0:40, 200, replace = TRUE)
+  rate <- runif(40)
+  w <- c(0, cumsum(rate))
+  pairs <- vapply(seq_along(rows), function(q) {
+    sum(w[pmin(rows[seq_len(q - 1L)], rows[q]) + 1L])
+  }, numeric(1))
+  expect_equal(earlier_pair_sums(rows, rate), pairs, tolerance = 1e-12)
+})
+
+test_that("a tie in the split scores goes to the first", {
+  expect_identical(first_best(c(1, 3, 3 + 1e-12, 2)), 2L)
+  expect_identical(first_best(c(1, 3, 3 + 1e-6, 2)), 3L)
+  expect_identical(first_best(c(-Inf, 1e-12, 0)), 2L)
+  candidates <- list(list(feature = 2, score = 5), list(feature = 1, score = 5 + 1e-12))
+  expect_identical(first_best_split(candidates)$feature, 2)
+  expect_null(first_best_split(list()))
+})
+
 test_that("the leaves hold the curves of their subjects", {
   lung <- tree_lung()
   fit <- survival_tree(tree_formula, data = lung, min_samples_leaf = 15)
