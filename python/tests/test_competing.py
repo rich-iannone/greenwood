@@ -395,6 +395,35 @@ def test_multistate_illness_death_occupancy() -> None:
     assert table.iloc[0]["mgus"] <= 1.0 and table["death"].iloc[-1] > 0.0
 
 
+def test_multistate_matches_direct_risk_sets() -> None:
+    from greenwood import MultiState
+
+    # Tied times, delayed entry, censoring, and moves into the current state.
+    rng = np.random.default_rng(4)
+    n = 300
+    t0 = np.round(rng.uniform(0, 5, n))
+    t1 = t0 + np.round(rng.exponential(3, n)) + 1
+    frm = rng.choice(["a", "b", "c"], n)
+    evt = rng.choice(["a", "b", "c", "d", None], n).tolist()
+    ms = MultiState().fit(start=t0, stop=t1, state=frm, event=evt, states=("a", "b", "c", "d"))
+
+    # The product of the transition increments, with each time's risk sets taken directly.
+    index = {s: i for i, s in enumerate(ms.states_)}
+    from_idx = np.array([index[s] for s in frm])
+    to_idx = np.array([-1 if v is None else index[v] for v in evt])
+    prob = np.eye(4)
+    for row, t in enumerate(np.unique(t1)):
+        increment = np.zeros((4, 4))
+        for j in range(4):
+            y_j = ((from_idx == j) & (t0 < t) & (t1 >= t)).sum()
+            for k in range(4):
+                if k != j and y_j > 0:
+                    increment[j, k] = ((from_idx == j) & (t1 == t) & (to_idx == k)).sum() / y_j
+            increment[j, j] = -increment[j].sum()
+        prob = prob @ (np.eye(4) + increment)
+        np.testing.assert_allclose(ms.transition_[row], prob, rtol=1e-12, atol=1e-14)
+
+
 def test_multistate_length_mismatch() -> None:
     from greenwood import MultiState
 
