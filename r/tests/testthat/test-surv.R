@@ -23,6 +23,21 @@ test_that("Surv() agrees with the reference implementation", {
   }
 })
 
+test_that("type = 'mstate' is deprecated and accepted only in full", {
+  expect_warning(
+    y <- Surv(c(5, 6, 7), c(0, 2, 1), type = "mstate"),
+    "type= 'mstate' is deprecated, use a factor variable as status",
+    fixed = TRUE
+  )
+  expect_identical(attr(y, "type"), "mright")
+  # Other types still match partially, but "mstate" is no longer one of the choices.
+  expect_identical(attr(Surv(c(5, 6), c(1, 0), type = "l"), "type"), "left")
+  expect_error(Surv(c(5, 6, 7), c(0, 2, 1), type = "ms"), "should be one of")
+  message <- tryCatch(Surv(c(5, 6), c(1, 0), type = "bogus"), error = conditionMessage)
+  expect_match(message, "should be one of")
+  expect_no_match(message, "mstate")
+})
+
 test_that("Surv objects work with the survival package", {
   skip_if_not_installed("survival")
   lung <- survival::lung
