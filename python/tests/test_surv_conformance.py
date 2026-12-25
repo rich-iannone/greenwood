@@ -45,16 +45,20 @@ def test_case_ids_are_unique() -> None:
 @pytest.mark.parametrize("case", CASES, ids=[case["id"] for case in CASES])
 def test_surv_matches_r(case: dict[str, Any]) -> None:
     result = case["result"]
+    surv: gw.Surv | None = None
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        if not result["ok"]:
+        if result["ok"]:
+            surv = _call(case)
+        else:
             with pytest.raises((TypeError, ValueError)) as excinfo:
                 _call(case)
             assert str(excinfo.value) == result["message"]
-            return
-        surv = _call(case)
 
+    # Warnings raised before an error are part of the contract too.
     assert [str(w.message) for w in caught] == _expected_warnings(result)
+    if surv is None:
+        return
     assert surv.type == result["type"]
     assert surv.states == (None if result["states"] is None else tuple(result["states"]))
     columns = surv.to_frame(format="polars").to_dict(as_series=False)
