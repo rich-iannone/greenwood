@@ -349,7 +349,7 @@ def test_factor_without_levels_sorts_the_values() -> None:
 def test_factor_level_label_length_mismatch_errors() -> None:
     o = Outcome.surv(time="t", event="factor(e, c(0, 1, 2), c('censor', 'a'))")
 
-    with pytest.raises(ValueError, match="3 levels but 2 labels"):
+    with pytest.raises(ValueError, match="invalid 'labels'; length 2 should be 1 or 3"):
         o.bind({"t": [1, 2], "e": [0, 1]})
 
 
@@ -377,9 +377,16 @@ def test_duckdb_dotted_column_names() -> None:
 
 def test_factor_rejects_duplicated_levels_like_r() -> None:
     with pytest.raises(ValueError, match=r"factor level \[3\] is duplicated"):
-        Outcome.surv(time="t", event="factor(e, c(0, 1, 1), c('censor', 'a', 'b'))").bind(
-            {"t": [1.0, 2.0], "e": [0, 1]}
-        )
+        Outcome.surv(time="t", event="factor(e, c(0, 1, 1))").bind({"t": [1.0, 2.0], "e": [0, 1]})
+
+
+def test_factor_with_labels_takes_the_first_duplicated_level_like_r() -> None:
+    y = Outcome.surv(time="t", event="factor(e, c(0, 1, 1), c('censor', 'a', 'b'))").bind(
+        {"t": [1.0, 2.0], "e": [0, 1]}
+    )
+
+    assert y.states == ("a", "b")
+    np.testing.assert_array_equal(y.status, [0.0, 1.0])
 
 
 def test_comparisons_coerce_numbers_and_strings_like_r() -> None:
