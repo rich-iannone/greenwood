@@ -21,7 +21,8 @@ or a factor for multi-state data.}
 \item{type}{One of \code{"right"}, \code{"left"}, \code{"interval"}, \code{"counting"}, \code{"interval2"}, or
 \code{"mstate"}. Inferred from the arguments when not given. With \code{"interval2"}, \code{time} and \code{time2}
 are the bounds, and a missing or infinite bound is open. With \code{"mstate"}, the status is
-converted to a factor with sorted levels.}
+converted to a factor with sorted levels. \code{"mstate"} is deprecated and warns. A factor status
+gives the same multi-state response.}
 
 \item{origin}{A value subtracted from every time.}
 }
