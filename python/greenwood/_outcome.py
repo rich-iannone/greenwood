@@ -548,7 +548,8 @@ class Outcome:
         type
             As in `Surv()`: `"right"`, `"left"`, `"interval"`, `"counting"`, `"interval2"`, or
             `"mstate"`. The default (`None`) infers the type from the arguments when the data is
-            bound.
+            bound. `"mstate"` is deprecated and warns when the data is bound. Use a `factor()`
+            status instead.
         origin
             A time subtracted from every time when the data is bound, as in `Surv()`.
 
