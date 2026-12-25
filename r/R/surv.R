@@ -1,8 +1,9 @@
 # The survival response. Its contract is spec/surv.md, and the cases in spec/conformance/surv/ are
 # replayed by tests/testthat/test-surv-conformance.R.
 
-SURV_TYPES <- c("right", "left", "interval", "counting", "interval2", "mstate")
+SURV_TYPES <- c("right", "left", "interval", "counting", "interval2")
 WRONG_ARGS <- "Wrong number of args for this type of survival data"
+MSTATE_DEPRECATED <- "type= 'mstate' is deprecated, use a factor variable as status"
 
 #' Create a survival response
 #'
@@ -33,7 +34,8 @@ WRONG_ARGS <- "Wrong number of args for this type of survival data"
 #' @param type One of `"right"`, `"left"`, `"interval"`, `"counting"`, `"interval2"`, or
 #'   `"mstate"`. Inferred from the arguments when not given. With `"interval2"`, `time` and `time2`
 #'   are the bounds, and a missing or infinite bound is open. With `"mstate"`, the status is
-#'   converted to a factor with sorted levels.
+#'   converted to a factor with sorted levels. `"mstate"` is deprecated and warns. A factor status
+#'   gives the same multi-state response.
 #' @param origin A value subtracted from every time.
 #'
 #' @return A `Surv` object: a numeric matrix with columns `time` and `status` (right, left, and
@@ -57,15 +59,18 @@ WRONG_ARGS <- "Wrong number of args for this type of survival data"
 #' Surv(c(5, 6, 7), factor(c("censor", "pcm", "death"), levels = c("censor", "pcm", "death")))
 #' @export
 Surv <- function(time, time2, event, type, origin = 0) {
-  if (!missing(type)) {
-    type <- match.arg(type, SURV_TYPES)
-  }
   if (!is.numeric(time)) {
     stop("Time variable is not numeric", call. = FALSE)
   }
+  # "mstate" is deprecated: it is accepted only in full, and warns.
+  mstate <- !missing(type) && identical(type, "mstate")
+  if (mstate) {
+    warning(MSTATE_DEPRECATED, call. = FALSE)
+  } else if (!missing(type)) {
+    type <- match.arg(type, SURV_TYPES)
+  }
   time <- as.double(time)
   n_args <- 1L + (!missing(time2)) + (!missing(event))
-  mstate <- !missing(type) && identical(type, "mstate")
 
   if (missing(type) || mstate) {
     resolved <- if (n_args == 3L) "counting" else "right"
