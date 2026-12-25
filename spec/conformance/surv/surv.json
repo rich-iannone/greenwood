@@ -592,7 +592,7 @@
         "time": [5, 6, 7],
         "status": [1, 0, 2]
       },
-      "warnings": []
+      "warnings": ["type= 'mstate' is deprecated, use a factor variable as status"]
     }
   },
   {
@@ -620,6 +620,82 @@
         "time": [5, 6, 7],
         "status": [0, 2, 1]
       },
+      "warnings": ["type= 'mstate' is deprecated, use a factor variable as status"]
+    }
+  },
+  {
+    "id": "mcounting_type_mstate",
+    "description": "type = 'mstate' with start and stop times gives a multi-state counting process.",
+    "args": {
+      "time": {
+        "r_type": "double",
+        "values": [0, 0, 2]
+      },
+      "time2": {
+        "r_type": "double",
+        "values": [5, 6, 7]
+      },
+      "event": {
+        "r_type": "double",
+        "values": [0, 2, 1]
+      },
+      "type": "mstate"
+    },
+    "result": {
+      "ok": true,
+      "type": "mcounting",
+      "states": [
+        "1",
+        "2"
+      ],
+      "columns": {
+        "start": [0, 0, 2],
+        "stop": [5, 6, 7],
+        "status": [0, 2, 1]
+      },
+      "warnings": ["type= 'mstate' is deprecated, use a factor variable as status"]
+    }
+  },
+  {
+    "id": "mstate_warns_before_length_error",
+    "description": "type = 'mstate' warns before later checks, so the warning comes with the length error.",
+    "args": {
+      "time": {
+        "r_type": "double",
+        "values": [5, 6, 7]
+      },
+      "event": {
+        "r_type": "double",
+        "values": [0, 1]
+      },
+      "type": "mstate"
+    },
+    "result": {
+      "ok": false,
+      "message": "Time and status are different lengths",
+      "warnings": ["type= 'mstate' is deprecated, use a factor variable as status"]
+    }
+  },
+  {
+    "id": "mstate_time_character",
+    "description": "A non-numeric time is an error before type = 'mstate' warns.",
+    "args": {
+      "time": {
+        "r_type": "character",
+        "values": [
+          "a",
+          "b"
+        ]
+      },
+      "event": {
+        "r_type": "double",
+        "values": [0, 1]
+      },
+      "type": "mstate"
+    },
+    "result": {
+      "ok": false,
+      "message": "Time variable is not numeric",
       "warnings": []
     }
   },
