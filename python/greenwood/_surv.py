@@ -45,6 +45,7 @@ Array = npt.NDArray[Any]
 FloatArray = npt.NDArray[np.float64]
 
 _WRONG_ARGS = "Wrong number of args for this type of survival data"
+_MSTATE_DEPRECATED = "type= 'mstate' is deprecated, use a factor variable as status"
 
 # How to build a multi-state response, for estimators that need one.
 MULTISTATE_HINT = (
@@ -381,7 +382,8 @@ class Surv:
         for a multi-state response.
     type
         One of `"right"`, `"left"`, `"interval"`, `"counting"`, `"interval2"`, or `"mstate"`. The
-        default infers `"right"` or `"counting"` from the number of arguments.
+        default infers `"right"` or `"counting"` from the number of arguments. `"mstate"` is
+        deprecated, as in R, and warns. A categorical `event` gives the same multi-state response.
     origin
         Subtracted from every time, as in R.
 
@@ -396,7 +398,7 @@ class Surv:
     -----
     UserWarning
         When status values are invalid or intervals run backwards. Those rows become missing, as
-        in R.
+        in R. Also when `type="mstate"` is given.
 
     Examples
     --------
@@ -474,6 +476,8 @@ class Surv:
             raise ValueError(f"`type` must be one of {', '.join(map(repr, _TYPES))}, not {type!r}.")
         _check_not_column_names(time, time2, event)
         time_a = _numeric(time, "Time variable is not numeric")
+        if type == "mstate":
+            warnings.warn(_MSTATE_DEPRECATED, UserWarning, stacklevel=2)
         _check_not_scalar_comparison(time_a.shape[0], time2, event)
         n = time_a.shape[0]
         ng = 1 + (time2 is not None) + (event is not None)

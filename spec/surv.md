@@ -41,7 +41,7 @@ A missing R argument is `None` in Python. As in R, two arguments without `type` 
 | `time`, `event` | `"left"` | `left` (status `1` exact, `0` left-censored) |
 | `time`, `time2`, `event` | `"interval"` | `interval` (codes `0` right, `1` exact, `2` left, `3` interval) |
 | `time`, `time2` | `"interval2"` | `interval` (missing or infinite bounds are open) |
-| any | `"mstate"` | `mright` / `mcounting`, with levels sorted from the values |
+| any | `"mstate"` (deprecated, warns) | `mright` / `mcounting`, with levels sorted from the values |
 
 ## Status coding
 
@@ -79,6 +79,7 @@ comparison (`status == 2`). Case weights go to `fit(weights=)`.
 | `NA` | `nan` in `Surv` columns, null in frames | |
 | factor `event` | pandas `Categorical` or categorical `Series`, Polars `Categorical`/`Enum`, Arrow dictionary | Category order plays the role of factor levels. |
 | `as.factor()` of characters under `type = "mstate"` | levels sorted with Python's `sorted()` | R sorts with the locale's collation, which can order case differently. |
+| `match.arg()` on `type`, with partial matching | exact names only, with Greenwood's own error listing them (including `"mstate"`) | Python has no partial matching of arguments. |
 | `difftime` times | not accepted | Python has no single equivalent. `duration()` in an `Outcome` covers date columns. |
 | R's `max()` warning on an all-missing status | not raised | It comes from R itself, not from `Surv()`'s rules. |
 | `Surv` matrix subsetting | `y[i]` with integers, slices, integer arrays, boolean masks | |
@@ -93,10 +94,16 @@ comparison (`status == 2`). Case weights go to `fit(weights=)`.
 
 ## Reference drift
 
-The fixtures record the survival version in `conformance/surv/metadata.json` (3.5.3). survival
-3.8-6 additionally warns "type= 'mstate' is deprecated, use a factor variable as status" for
-`type = "mstate"`. Neither Greenwood package raises it yet. Whether to adopt it is decided when the
-fixtures are regenerated on a current survival.
+The fixtures record the R and survival versions in `conformance/surv/metadata.json`. When they
+were regenerated on survival 3.8-6 (from 3.5-3), the only change was the deprecation of `type =
+"mstate"`, which both packages follow:
+
+- `type = "mstate"` warns "type= 'mstate' is deprecated, use a factor variable as status". The
+  warning comes after the check that `time` is numeric and before every other check, so it
+  accompanies a later error such as different lengths.
+- In R, `"mstate"` is no longer one of `match.arg()`'s choices. It must be written in full (`type =
+  "ms"` is an error), and the error for an unknown type doesn't list it. Python doesn't match
+  partially, and its own error for an unknown type still lists `"mstate"`, which is accepted.
 
 ## Greenwood additions
 

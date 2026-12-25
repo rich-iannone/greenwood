@@ -154,6 +154,28 @@ cases <- list(
     type = "mstate"
   ),
   case(
+    "mcounting_type_mstate",
+    "type = 'mstate' with start and stop times gives a multi-state counting process.",
+    time = c(0, 0, 2),
+    time2 = c(5, 6, 7),
+    event = c(0, 2, 1),
+    type = "mstate"
+  ),
+  case(
+    "mstate_warns_before_length_error",
+    "type = 'mstate' warns before later checks, so the warning comes with the length error.",
+    time = c(5, 6, 7),
+    event = c(0, 1),
+    type = "mstate"
+  ),
+  case(
+    "mstate_time_character",
+    "A non-numeric time is an error before type = 'mstate' warns.",
+    time = c("a", "b"),
+    event = c(0, 1),
+    type = "mstate"
+  ),
+  case(
     "mright_blank_state",
     "A blank state name is an error.",
     time = c(5, 6),

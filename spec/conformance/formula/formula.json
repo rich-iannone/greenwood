@@ -1475,7 +1475,7 @@
         "time": [5, 6, 7],
         "status": [1, 0, 2]
       },
-      "warnings": []
+      "warnings": ["type= 'mstate' is deprecated, use a factor variable as status"]
     }
   },
   {
