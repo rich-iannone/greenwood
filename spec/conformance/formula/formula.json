@@ -1,0 +1,1536 @@
+[
+  {
+    "id": "eq_missing",
+    "description": "A comparison with a missing value is missing.",
+    "formula": "Surv(time, status == 2)",
+    "data": {
+      "time": {
+        "r_type": "double",
+        "values": [5, 6, 7, 8]
+      },
+      "status": {
+        "r_type": "double",
+        "values": [1, 2, "NA", 2]
+      }
+    },
+    "result": {
+      "ok": true,
+      "type": "right",
+      "states": null,
+      "columns": {
+        "time": [5, 6, 7, 8],
+        "status": [0, 1, "NA", 1]
+      },
+      "warnings": []
+    }
+  },
+  {
+    "id": "eq_nan",
+    "description": "NaN compared with anything is missing too.",
+    "formula": "Surv(time, status == 2)",
+    "data": {
+      "time": {
+        "r_type": "double",
+        "values": [5, 6, 7, 8]
+      },
+      "status": {
+        "r_type": "double",
+        "values": [1, 2, "NaN", 2]
+      }
+    },
+    "result": {
+      "ok": true,
+      "type": "right",
+      "states": null,
+      "columns": {
+        "time": [5, 6, 7, 8],
+        "status": [0, 1, "NA", 1]
+      },
+      "warnings": []
+    }
+  },
+  {
+    "id": "ne_missing",
+    "description": "`!=` keeps the missing values.",
+    "formula": "Surv(time, status != 0)",
+    "data": {
+      "time": {
+        "r_type": "double",
+        "values": [5, 6, 7, 8]
+      },
+      "status": {
+        "r_type": "double",
+        "values": [0, 1, "NA", 2]
+      }
+    },
+    "result": {
+      "ok": true,
+      "type": "right",
+      "states": null,
+      "columns": {
+        "time": [5, 6, 7, 8],
+        "status": [0, 1, "NA", 1]
+      },
+      "warnings": []
+    }
+  },
+  {
+    "id": "eq_text_column",
+    "description": "A text column compared with a string.",
+    "formula": "Surv(time, outcome == \"dead\")",
+    "data": {
+      "time": {
+        "r_type": "double",
+        "values": [5, 6, 7, 8]
+      },
+      "outcome": {
+        "r_type": "character",
+        "values": [
+          "dead",
+          "alive",
+          null,
+          "dead"
+        ]
+      }
+    },
+    "result": {
+      "ok": true,
+      "type": "right",
+      "states": null,
+      "columns": {
+        "time": [5, 6, 7, 8],
+        "status": [1, 0, "NA", 1]
+      },
+      "warnings": []
+    }
+  },
+  {
+    "id": "eq_factor_column",
+    "description": "A factor compares by its labels.",
+    "formula": "Surv(time, cause != \"censor\")",
+    "data": {
+      "time": {
+        "r_type": "double",
+        "values": [5, 6, 7, 8]
+      },
+      "cause": {
+        "r_type": "factor",
+        "values": [
+          "pcm",
+          "censor",
+          "death",
+          null
+        ],
+        "levels": [
+          "censor",
+          "pcm",
+          "death"
+        ]
+      }
+    },
+    "result": {
+      "ok": true,
+      "type": "right",
+      "states": null,
+      "columns": {
+        "time": [5, 6, 7, 8],
+        "status": [1, 0, 1, "NA"]
+      },
+      "warnings": []
+    }
+  },
+  {
+    "id": "eq_number_column_string_literal",
+    "description": "A number compared with a string is compared as text.",
+    "formula": "Surv(time, status == \"2\")",
+    "data": {
+      "time": {
+        "r_type": "double",
+        "values": [5, 6, 7, 8]
+      },
+      "status": {
+        "r_type": "double",
+        "values": [1, 2, 2, "NA"]
+      }
+    },
+    "result": {
+      "ok": true,
+      "type": "right",
+      "states": null,
+      "columns": {
+        "time": [5, 6, 7, 8],
+        "status": [0, 1, 1, "NA"]
+      },
+      "warnings": []
+    }
+  },
+  {
+    "id": "eq_text_column_number_literal",
+    "description": "A string compared with a number is compared as text, so \"1.0\" and \"01\" aren't 1.",
+    "formula": "Surv(time, code == 1)",
+    "data": {
+      "time": {
+        "r_type": "double",
+        "values": [5, 6, 7, 8]
+      },
+      "code": {
+        "r_type": "character",
+        "values": [
+          "1",
+          "2",
+          "1.0",
+          "01"
+        ]
+      }
+    },
+    "result": {
+      "ok": true,
+      "type": "right",
+      "states": null,
+      "columns": {
+        "time": [5, 6, 7, 8],
+        "status": [1, 0, 0, 0]
+      },
+      "warnings": []
+    }
+  },
+  {
+    "id": "eq_number_as_text_scientific",
+    "description": "As text, 100000 is \"1e+05\", R's shorter form.",
+    "formula": "Surv(time, size == \"1e+05\")",
+    "data": {
+      "time": {
+        "r_type": "double",
+        "values": [5, 6, 7, 8]
+      },
+      "size": {
+        "r_type": "double",
+        "values": [100000, 123456, 2, "NA"]
+      }
+    },
+    "result": {
+      "ok": true,
+      "type": "right",
+      "states": null,
+      "columns": {
+        "time": [5, 6, 7, 8],
+        "status": [1, 0, 0, "NA"]
+      },
+      "warnings": []
+    }
+  },
+  {
+    "id": "eq_number_as_text_fixed",
+    "description": "So 100000 doesn't equal \"100000\", but 123456 equals \"123456\".",
+    "formula": "Surv(time, size %in% c(\"100000\", \"123456\"))",
+    "data": {
+      "time": {
+        "r_type": "double",
+        "values": [5, 6, 7, 8]
+      },
+      "size": {
+        "r_type": "double",
+        "values": [100000, 123456, 2, "NA"]
+      }
+    },
+    "result": {
+      "ok": true,
+      "type": "right",
+      "states": null,
+      "columns": {
+        "time": [5, 6, 7, 8],
+        "status": [0, 1, 0, 0]
+      },
+      "warnings": []
+    }
+  },
+  {
+    "id": "eq_number_as_text_digits",
+    "description": "As text, a number has 15 significant digits, so 0.1 + 0.2 is \"0.3\".",
+    "formula": "Surv(time, x == \"0.3\")",
+    "data": {
+      "time": {
+        "r_type": "double",
+        "values": [5, 6, 7, 8]
+      },
+      "x": {
+        "r_type": "double",
+        "values": [0.30000000000000004, 0.29999999999999999, 0.33333333333333331, 0.029999999999999999]
+      }
+    },
+    "result": {
+      "ok": true,
+      "type": "right",
+      "states": null,
+      "columns": {
+        "time": [5, 6, 7, 8],
+        "status": [1, 1, 0, 0]
+      },
+      "warnings": []
+    }
+  },
+  {
+    "id": "eq_number_as_text_small",
+    "description": "As text, 0.0001 is \"1e-04\" and 0.001 is \"0.001\".",
+    "formula": "Surv(time, x %in% c(\"1e-04\", \"0.001\"))",
+    "data": {
+      "time": {
+        "r_type": "double",
+        "values": [5, 6, 7, 8]
+      },
+      "x": {
+        "r_type": "double",
+        "values": [0.0001, 0.001, 0.01, 1e-10]
+      }
+    },
+    "result": {
+      "ok": true,
+      "type": "right",
+      "states": null,
+      "columns": {
+        "time": [5, 6, 7, 8],
+        "status": [1, 1, 0, 0]
+      },
+      "warnings": []
+    }
+  },
+  {
+    "id": "eq_integer_as_text",
+    "description": "An integer as text is never in scientific form.",
+    "formula": "Surv(time, size == \"100000\")",
+    "data": {
+      "time": {
+        "r_type": "double",
+        "values": [5, 6, 7, 8]
+      },
+      "size": {
+        "r_type": "integer",
+        "values": [100000, 2, "NA", 100000]
+      }
+    },
+    "result": {
+      "ok": true,
+      "type": "right",
+      "states": null,
+      "columns": {
+        "time": [5, 6, 7, 8],
+        "status": [1, 0, "NA", 1]
+      },
+      "warnings": []
+    }
+  },
+  {
+    "id": "in_missing",
+    "description": "A missing value is not %in% a set without NA, so it's FALSE, not NA.",
+    "formula": "Surv(time, status %in% c(1, 2))",
+    "data": {
+      "time": {
+        "r_type": "double",
+        "values": [5, 6, 7, 8]
+      },
+      "status": {
+        "r_type": "double",
+        "values": [0, 1, 2, "NA"]
+      }
+    },
+    "result": {
+      "ok": true,
+      "type": "right",
+      "states": null,
+      "columns": {
+        "time": [5, 6, 7, 8],
+        "status": [0, 1, 1, 0]
+      },
+      "warnings": []
+    }
+  },
+  {
+    "id": "in_range",
+    "description": "An integer range is a set.",
+    "formula": "Surv(time, status %in% 1:2)",
+    "data": {
+      "time": {
+        "r_type": "double",
+        "values": [5, 6, 7, 8]
+      },
+      "status": {
+        "r_type": "double",
+        "values": [0, 1, 2, 3]
+      }
+    },
+    "result": {
+      "ok": true,
+      "type": "right",
+      "states": null,
+      "columns": {
+        "time": [5, 6, 7, 8],
+        "status": [0, 1, 1, 0]
+      },
+      "warnings": []
+    }
+  },
+  {
+    "id": "in_negative_range",
+    "description": "A range can start below zero.",
+    "formula": "Surv(time, status %in% -1:0)",
+    "data": {
+      "time": {
+        "r_type": "double",
+        "values": [5, 6, 7, 8]
+      },
+      "status": {
+        "r_type": "double",
+        "values": [-1, 0, 1, 2]
+      }
+    },
+    "result": {
+      "ok": true,
+      "type": "right",
+      "states": null,
+      "columns": {
+        "time": [5, 6, 7, 8],
+        "status": [1, 1, 0, 0]
+      },
+      "warnings": []
+    }
+  },
+  {
+    "id": "in_text",
+    "description": "A text column in a set of strings.",
+    "formula": "Surv(time, cause %in% c(\"pcm\", \"death\"))",
+    "data": {
+      "time": {
+        "r_type": "double",
+        "values": [5, 6, 7, 8]
+      },
+      "cause": {
+        "r_type": "character",
+        "values": [
+          "pcm",
+          "censor",
+          null,
+          "death"
+        ]
+      }
+    },
+    "result": {
+      "ok": true,
+      "type": "right",
+      "states": null,
+      "columns": {
+        "time": [5, 6, 7, 8],
+        "status": [1, 0, 0, 1]
+      },
+      "warnings": []
+    }
+  },
+  {
+    "id": "in_text_column_numbers",
+    "description": "A text column in a set of numbers is matched as text.",
+    "formula": "Surv(time, code %in% c(1, 2))",
+    "data": {
+      "time": {
+        "r_type": "double",
+        "values": [5, 6, 7, 8]
+      },
+      "code": {
+        "r_type": "character",
+        "values": [
+          "1",
+          "2",
+          "3",
+          null
+        ]
+      }
+    },
+    "result": {
+      "ok": true,
+      "type": "right",
+      "states": null,
+      "columns": {
+        "time": [5, 6, 7, 8],
+        "status": [1, 1, 0, 0]
+      },
+      "warnings": []
+    }
+  },
+  {
+    "id": "factor_levels_labels",
+    "description": "Codes with labels give a multi-state status. The first label means censored.",
+    "formula": "Surv(time, factor(code, 0:2, c(\"censor\", \"pcm\", \"death\")))",
+    "data": {
+      "time": {
+        "r_type": "double",
+        "values": [5, 6, 7, 8, 9]
+      },
+      "code": {
+        "r_type": "double",
+        "values": [0, 1, 2, 1, "NA"]
+      }
+    },
+    "result": {
+      "ok": true,
+      "type": "mright",
+      "states": [
+        "pcm",
+        "death"
+      ],
+      "columns": {
+        "time": [5, 6, 7, 8, 9],
+        "status": [0, 1, 2, 1, "NA"]
+      },
+      "warnings": []
+    }
+  },
+  {
+    "id": "factor_named_arguments",
+    "description": "The levels and labels can be named.",
+    "formula": "Surv(time, factor(code, labels = c(\"censor\", \"pcm\", \"death\"), levels = c(0, 1, 2)))",
+    "data": {
+      "time": {
+        "r_type": "double",
+        "values": [5, 6, 7, 8]
+      },
+      "code": {
+        "r_type": "double",
+        "values": [0, 1, 2, 1]
+      }
+    },
+    "result": {
+      "ok": true,
+      "type": "mright",
+      "states": [
+        "pcm",
+        "death"
+      ],
+      "columns": {
+        "time": [5, 6, 7, 8],
+        "status": [0, 1, 2, 1]
+      },
+      "warnings": []
+    }
+  },
+  {
+    "id": "factor_merged_labels",
+    "description": "Repeated labels merge their levels.",
+    "formula": "Surv(time, factor(code, 0:3, c(\"censor\", \"pcm\", \"death\", \"censor\")))",
+    "data": {
+      "time": {
+        "r_type": "double",
+        "values": [5, 6, 7, 8]
+      },
+      "code": {
+        "r_type": "double",
+        "values": [0, 1, 2, 3]
+      }
+    },
+    "result": {
+      "ok": true,
+      "type": "mright",
+      "states": [
+        "pcm",
+        "death"
+      ],
+      "columns": {
+        "time": [5, 6, 7, 8],
+        "status": [0, 1, 2, 0]
+      },
+      "warnings": []
+    }
+  },
+  {
+    "id": "factor_outside_levels",
+    "description": "A value that isn't one of the levels is missing.",
+    "formula": "Surv(time, factor(code, 0:1, c(\"censor\", \"pcm\")))",
+    "data": {
+      "time": {
+        "r_type": "double",
+        "values": [5, 6, 7, 8]
+      },
+      "code": {
+        "r_type": "double",
+        "values": [0, 1, 2, 1]
+      }
+    },
+    "result": {
+      "ok": true,
+      "type": "mright",
+      "states": [
+        "pcm"
+      ],
+      "columns": {
+        "time": [5, 6, 7, 8],
+        "status": [0, 1, "NA", 1]
+      },
+      "warnings": []
+    }
+  },
+  {
+    "id": "factor_duplicated_levels",
+    "description": "Duplicated levels without labels are an error.",
+    "formula": "Surv(time, factor(code, c(0, 1, 1)))",
+    "data": {
+      "time": {
+        "r_type": "double",
+        "values": [5, 6, 7, 8]
+      },
+      "code": {
+        "r_type": "double",
+        "values": [0, 1, 1, 0]
+      }
+    },
+    "result": {
+      "ok": false,
+      "message": "factor level [3] is duplicated",
+      "warnings": []
+    }
+  },
+  {
+    "id": "factor_duplicated_levels_labels",
+    "description": "With labels, a value takes the label of the first level it matches.",
+    "formula": "Surv(time, factor(code, c(0, 1, 1), c(\"a\", \"b\", \"c\")))",
+    "data": {
+      "time": {
+        "r_type": "double",
+        "values": [5, 6, 7, 8]
+      },
+      "code": {
+        "r_type": "double",
+        "values": [0, 1, 1, 0]
+      }
+    },
+    "result": {
+      "ok": true,
+      "type": "mright",
+      "states": [
+        "b",
+        "c"
+      ],
+      "columns": {
+        "time": [5, 6, 7, 8],
+        "status": [0, 1, 1, 0]
+      },
+      "warnings": []
+    }
+  },
+  {
+    "id": "factor_duplicated_levels_single_label",
+    "description": "With a single label, the numbered labels are distinct.",
+    "formula": "Surv(time, factor(code, c(0, 1, 1), \"s\"))",
+    "data": {
+      "time": {
+        "r_type": "double",
+        "values": [5, 6, 7, 8]
+      },
+      "code": {
+        "r_type": "double",
+        "values": [0, 1, 1, 0]
+      }
+    },
+    "result": {
+      "ok": true,
+      "type": "mright",
+      "states": [
+        "s2",
+        "s3"
+      ],
+      "columns": {
+        "time": [5, 6, 7, 8],
+        "status": [0, 1, 1, 0]
+      },
+      "warnings": []
+    }
+  },
+  {
+    "id": "factor_levels_as_text",
+    "description": "Values and levels are matched as text, so 0.1 + 0.2 matches the level 0.3.",
+    "formula": "Surv(time, factor(x, c(0, 0.3), c(\"censor\", \"event\")))",
+    "data": {
+      "time": {
+        "r_type": "double",
+        "values": [5, 6, 7, 8]
+      },
+      "x": {
+        "r_type": "double",
+        "values": [0, 0.30000000000000004, 0.29999999999999999, 0.33333333333333331]
+      }
+    },
+    "result": {
+      "ok": true,
+      "type": "mright",
+      "states": [
+        "event"
+      ],
+      "columns": {
+        "time": [5, 6, 7, 8],
+        "status": [0, 1, 1, "NA"]
+      },
+      "warnings": []
+    }
+  },
+  {
+    "id": "factor_label_count",
+    "description": "Too few labels is an error.",
+    "formula": "Surv(time, factor(code, 0:2, c(\"censor\", \"pcm\")))",
+    "data": {
+      "time": {
+        "r_type": "double",
+        "values": [5, 6, 7, 8]
+      },
+      "code": {
+        "r_type": "double",
+        "values": [0, 1, 2, 1]
+      }
+    },
+    "result": {
+      "ok": false,
+      "message": "invalid 'labels'; length 2 should be 1 or 3",
+      "warnings": []
+    }
+  },
+  {
+    "id": "factor_single_label",
+    "description": "A single label is numbered for each level.",
+    "formula": "Surv(time, factor(code, 0:2, \"s\"))",
+    "data": {
+      "time": {
+        "r_type": "double",
+        "values": [5, 6, 7, 8]
+      },
+      "code": {
+        "r_type": "double",
+        "values": [0, 1, 2, 1]
+      }
+    },
+    "result": {
+      "ok": true,
+      "type": "mright",
+      "states": [
+        "s2",
+        "s3"
+      ],
+      "columns": {
+        "time": [5, 6, 7, 8],
+        "status": [0, 1, 2, 1]
+      },
+      "warnings": []
+    }
+  },
+  {
+    "id": "factor_numeric_labels",
+    "description": "Numeric labels are used as text.",
+    "formula": "Surv(time, factor(code, 0:2, c(10, 20, 1e5)))",
+    "data": {
+      "time": {
+        "r_type": "double",
+        "values": [5, 6, 7, 8]
+      },
+      "code": {
+        "r_type": "double",
+        "values": [0, 1, 2, 1]
+      }
+    },
+    "result": {
+      "ok": true,
+      "type": "mright",
+      "states": [
+        "20",
+        "1e+05"
+      ],
+      "columns": {
+        "time": [5, 6, 7, 8],
+        "status": [0, 1, 2, 1]
+      },
+      "warnings": []
+    }
+  },
+  {
+    "id": "factor_levels_only",
+    "description": "Levels without labels are labelled by their values, in the order given.",
+    "formula": "Surv(time, factor(code, c(0, 2, 1)))",
+    "data": {
+      "time": {
+        "r_type": "double",
+        "values": [5, 6, 7, 8]
+      },
+      "code": {
+        "r_type": "double",
+        "values": [0, 1, 2, 1]
+      }
+    },
+    "result": {
+      "ok": true,
+      "type": "mright",
+      "states": [
+        "2",
+        "1"
+      ],
+      "columns": {
+        "time": [5, 6, 7, 8],
+        "status": [0, 2, 1, 2]
+      },
+      "warnings": []
+    }
+  },
+  {
+    "id": "factor_default_numbers",
+    "description": "Without levels, the levels are the sorted distinct values.",
+    "formula": "Surv(time, factor(code))",
+    "data": {
+      "time": {
+        "r_type": "double",
+        "values": [5, 6, 7, 8, 9]
+      },
+      "code": {
+        "r_type": "double",
+        "values": [2, 0, 10, 0, "NA"]
+      }
+    },
+    "result": {
+      "ok": true,
+      "type": "mright",
+      "states": [
+        "2",
+        "10"
+      ],
+      "columns": {
+        "time": [5, 6, 7, 8, 9],
+        "status": [1, 0, 2, 0, "NA"]
+      },
+      "warnings": []
+    }
+  },
+  {
+    "id": "factor_default_numbers_as_text",
+    "description": "A number's label is its text form.",
+    "formula": "Surv(time, factor(size))",
+    "data": {
+      "time": {
+        "r_type": "double",
+        "values": [5, 6, 7, 8]
+      },
+      "size": {
+        "r_type": "double",
+        "values": [0, 100000, 0.5, 100000]
+      }
+    },
+    "result": {
+      "ok": true,
+      "type": "mright",
+      "states": [
+        "0.5",
+        "1e+05"
+      ],
+      "columns": {
+        "time": [5, 6, 7, 8],
+        "status": [0, 2, 1, 2]
+      },
+      "warnings": []
+    }
+  },
+  {
+    "id": "factor_default_text",
+    "description": "Text levels sort by code point (in the C locale).",
+    "formula": "Surv(time, factor(outcome))",
+    "data": {
+      "time": {
+        "r_type": "double",
+        "values": [5, 6, 7, 8]
+      },
+      "outcome": {
+        "r_type": "character",
+        "values": [
+          "b",
+          "A",
+          "a",
+          "A"
+        ]
+      }
+    },
+    "result": {
+      "ok": true,
+      "type": "mright",
+      "states": [
+        "a",
+        "b"
+      ],
+      "columns": {
+        "time": [5, 6, 7, 8],
+        "status": [2, 0, 1, 0]
+      },
+      "warnings": []
+    }
+  },
+  {
+    "id": "factor_default_logical",
+    "description": "A logical column's levels are FALSE and TRUE.",
+    "formula": "Surv(time, factor(dead))",
+    "data": {
+      "time": {
+        "r_type": "double",
+        "values": [5, 6, 7, 8]
+      },
+      "dead": {
+        "r_type": "logical",
+        "values": [
+          true,
+          false,
+          null,
+          true
+        ]
+      }
+    },
+    "result": {
+      "ok": true,
+      "type": "mright",
+      "states": [
+        "TRUE"
+      ],
+      "columns": {
+        "time": [5, 6, 7, 8],
+        "status": [1, 0, "NA", 1]
+      },
+      "warnings": []
+    }
+  },
+  {
+    "id": "factor_default_factor_column",
+    "description": "A factor keeps its own level order.",
+    "formula": "Surv(time, factor(cause))",
+    "data": {
+      "time": {
+        "r_type": "double",
+        "values": [5, 6, 7, 8]
+      },
+      "cause": {
+        "r_type": "factor",
+        "values": [
+          "pcm",
+          "censor",
+          "death",
+          "pcm"
+        ],
+        "levels": [
+          "censor",
+          "pcm",
+          "death"
+        ]
+      }
+    },
+    "result": {
+      "ok": true,
+      "type": "mright",
+      "states": [
+        "pcm",
+        "death"
+      ],
+      "columns": {
+        "time": [5, 6, 7, 8],
+        "status": [1, 0, 2, 1]
+      },
+      "warnings": []
+    }
+  },
+  {
+    "id": "factor_default_drops_unused",
+    "description": "A factor's unused levels are dropped.",
+    "formula": "Surv(time, factor(cause))",
+    "data": {
+      "time": {
+        "r_type": "double",
+        "values": [5, 6, 7, 8]
+      },
+      "cause": {
+        "r_type": "factor",
+        "values": [
+          "pcm",
+          "censor",
+          "pcm",
+          "censor"
+        ],
+        "levels": [
+          "censor",
+          "death",
+          "pcm"
+        ]
+      }
+    },
+    "result": {
+      "ok": true,
+      "type": "mright",
+      "states": [
+        "pcm"
+      ],
+      "columns": {
+        "time": [5, 6, 7, 8],
+        "status": [1, 0, 1, 0]
+      },
+      "warnings": []
+    }
+  },
+  {
+    "id": "factor_text_levels",
+    "description": "Text levels in the order given.",
+    "formula": "Surv(time, factor(outcome, c(\"alive\", \"pcm\", \"dead\")))",
+    "data": {
+      "time": {
+        "r_type": "double",
+        "values": [5, 6, 7, 8]
+      },
+      "outcome": {
+        "r_type": "character",
+        "values": [
+          "dead",
+          "alive",
+          "pcm",
+          null
+        ]
+      }
+    },
+    "result": {
+      "ok": true,
+      "type": "mright",
+      "states": [
+        "pcm",
+        "dead"
+      ],
+      "columns": {
+        "time": [5, 6, 7, 8],
+        "status": [2, 0, 1, "NA"]
+      },
+      "warnings": []
+    }
+  },
+  {
+    "id": "factor_text_column_numeric_levels",
+    "description": "Numeric levels match a text column as text.",
+    "formula": "Surv(time, factor(code, 0:2, c(\"censor\", \"pcm\", \"death\")))",
+    "data": {
+      "time": {
+        "r_type": "double",
+        "values": [5, 6, 7, 8]
+      },
+      "code": {
+        "r_type": "character",
+        "values": [
+          "0",
+          "1",
+          "2",
+          "3"
+        ]
+      }
+    },
+    "result": {
+      "ok": true,
+      "type": "mright",
+      "states": [
+        "pcm",
+        "death"
+      ],
+      "columns": {
+        "time": [5, 6, 7, 8],
+        "status": [0, 1, 2, "NA"]
+      },
+      "warnings": []
+    }
+  },
+  {
+    "id": "factor_descending_range",
+    "description": "A descending range gives the levels in that order.",
+    "formula": "Surv(time, factor(code, 2:0, c(\"none\", \"one\", \"two\")))",
+    "data": {
+      "time": {
+        "r_type": "double",
+        "values": [5, 6, 7, 8]
+      },
+      "code": {
+        "r_type": "double",
+        "values": [0, 1, 2, 2]
+      }
+    },
+    "result": {
+      "ok": true,
+      "type": "mright",
+      "states": [
+        "one",
+        "two"
+      ],
+      "columns": {
+        "time": [5, 6, 7, 8],
+        "status": [2, 1, 0, 0]
+      },
+      "warnings": []
+    }
+  },
+  {
+    "id": "positional_status",
+    "description": "A second argument without `event` is the status, with 1/2 coding.",
+    "formula": "Surv(time, status)",
+    "data": {
+      "time": {
+        "r_type": "double",
+        "values": [5, 6, 7, 8]
+      },
+      "status": {
+        "r_type": "double",
+        "values": [1, 2, 2, 1]
+      }
+    },
+    "result": {
+      "ok": true,
+      "type": "right",
+      "states": null,
+      "columns": {
+        "time": [5, 6, 7, 8],
+        "status": [0, 1, 1, 0]
+      },
+      "warnings": []
+    }
+  },
+  {
+    "id": "named_event",
+    "description": "Named time and event.",
+    "formula": "Surv(time = t, event = d)",
+    "data": {
+      "t": {
+        "r_type": "double",
+        "values": [5, 6, 7, 8]
+      },
+      "d": {
+        "r_type": "double",
+        "values": [1, 0, 1, 0]
+      }
+    },
+    "result": {
+      "ok": true,
+      "type": "right",
+      "states": null,
+      "columns": {
+        "time": [5, 6, 7, 8],
+        "status": [1, 0, 1, 0]
+      },
+      "warnings": []
+    }
+  },
+  {
+    "id": "named_time2_status",
+    "description": "A named time2 without `event` is the status too.",
+    "formula": "Surv(time, time2 = d)",
+    "data": {
+      "time": {
+        "r_type": "double",
+        "values": [5, 6, 7, 8]
+      },
+      "d": {
+        "r_type": "double",
+        "values": [1, 0, 1, 0]
+      }
+    },
+    "result": {
+      "ok": true,
+      "type": "right",
+      "states": null,
+      "columns": {
+        "time": [5, 6, 7, 8],
+        "status": [1, 0, 1, 0]
+      },
+      "warnings": []
+    }
+  },
+  {
+    "id": "positional_counting",
+    "description": "Three positional arguments are a counting process.",
+    "formula": "Surv(start, stop, event)",
+    "data": {
+      "start": {
+        "r_type": "double",
+        "values": [0, 2, 1, 0]
+      },
+      "stop": {
+        "r_type": "double",
+        "values": [5, 6, 7, 8]
+      },
+      "event": {
+        "r_type": "double",
+        "values": [1, 0, 1, 0]
+      }
+    },
+    "result": {
+      "ok": true,
+      "type": "counting",
+      "states": null,
+      "columns": {
+        "start": [0, 2, 1, 0],
+        "stop": [5, 6, 7, 8],
+        "status": [1, 0, 1, 0]
+      },
+      "warnings": []
+    }
+  },
+  {
+    "id": "counting_named_expression",
+    "description": "A counting process with a named status expression.",
+    "formula": "Surv(start, stop, event = status == 2)",
+    "data": {
+      "start": {
+        "r_type": "double",
+        "values": [0, 2, 1, 0]
+      },
+      "stop": {
+        "r_type": "double",
+        "values": [5, 6, 7, 8]
+      },
+      "status": {
+        "r_type": "double",
+        "values": [1, 2, 2, "NA"]
+      }
+    },
+    "result": {
+      "ok": true,
+      "type": "counting",
+      "states": null,
+      "columns": {
+        "start": [0, 2, 1, 0],
+        "stop": [5, 6, 7, 8],
+        "status": [0, 1, 1, "NA"]
+      },
+      "warnings": []
+    }
+  },
+  {
+    "id": "logical_column",
+    "description": "A logical column is the status as it is.",
+    "formula": "Surv(time, dead)",
+    "data": {
+      "time": {
+        "r_type": "double",
+        "values": [5, 6, 7, 8]
+      },
+      "dead": {
+        "r_type": "logical",
+        "values": [
+          true,
+          false,
+          null,
+          true
+        ]
+      }
+    },
+    "result": {
+      "ok": true,
+      "type": "right",
+      "states": null,
+      "columns": {
+        "time": [5, 6, 7, 8],
+        "status": [1, 0, "NA", 1]
+      },
+      "warnings": []
+    }
+  },
+  {
+    "id": "factor_column",
+    "description": "A factor column gives a multi-state status.",
+    "formula": "Surv(time, cause)",
+    "data": {
+      "time": {
+        "r_type": "double",
+        "values": [5, 6, 7, 8]
+      },
+      "cause": {
+        "r_type": "factor",
+        "values": [
+          "pcm",
+          "censor",
+          "death",
+          null
+        ],
+        "levels": [
+          "censor",
+          "pcm",
+          "death"
+        ]
+      }
+    },
+    "result": {
+      "ok": true,
+      "type": "mright",
+      "states": [
+        "pcm",
+        "death"
+      ],
+      "columns": {
+        "time": [5, 6, 7, 8],
+        "status": [1, 0, 2, "NA"]
+      },
+      "warnings": []
+    }
+  },
+  {
+    "id": "quoted_names",
+    "description": "Backticks quote names with spaces.",
+    "formula": "Surv(`follow up`, `the status` == 2)",
+    "data": {
+      "follow up": {
+        "r_type": "double",
+        "values": [5, 6, 7, 8]
+      },
+      "the status": {
+        "r_type": "double",
+        "values": [1, 2, 2, 1]
+      }
+    },
+    "result": {
+      "ok": true,
+      "type": "right",
+      "states": null,
+      "columns": {
+        "time": [5, 6, 7, 8],
+        "status": [0, 1, 1, 0]
+      },
+      "warnings": []
+    }
+  },
+  {
+    "id": "dotted_names",
+    "description": "Names with dots.",
+    "formula": "Surv(fu.time, ph.status %in% c(1, 2))",
+    "data": {
+      "fu.time": {
+        "r_type": "double",
+        "values": [5, 6, 7, 8]
+      },
+      "ph.status": {
+        "r_type": "double",
+        "values": [0, 1, 2, 0]
+      }
+    },
+    "result": {
+      "ok": true,
+      "type": "right",
+      "states": null,
+      "columns": {
+        "time": [5, 6, 7, 8],
+        "status": [0, 1, 1, 0]
+      },
+      "warnings": []
+    }
+  },
+  {
+    "id": "status_invalid_code",
+    "description": "An invalid status code becomes missing with a warning.",
+    "formula": "Surv(time, code)",
+    "data": {
+      "time": {
+        "r_type": "double",
+        "values": [5, 6, 7, 8]
+      },
+      "code": {
+        "r_type": "double",
+        "values": [1, 3, 0, 1]
+      }
+    },
+    "result": {
+      "ok": true,
+      "type": "right",
+      "states": null,
+      "columns": {
+        "time": [5, 6, 7, 8],
+        "status": [1, "NA", 0, 1]
+      },
+      "warnings": ["Invalid status value, converted to NA"]
+    }
+  },
+  {
+    "id": "status_text",
+    "description": "A text status without a comparison is an error.",
+    "formula": "Surv(time, outcome)",
+    "data": {
+      "time": {
+        "r_type": "double",
+        "values": [5, 6, 7, 8]
+      },
+      "outcome": {
+        "r_type": "character",
+        "values": [
+          "dead",
+          "alive",
+          "dead",
+          "alive"
+        ]
+      }
+    },
+    "result": {
+      "ok": false,
+      "message": "Invalid status value, must be logical or numeric",
+      "warnings": []
+    }
+  },
+  {
+    "id": "type_left",
+    "description": "type = \"left\".",
+    "formula": "Surv(time, status, type = \"left\")",
+    "data": {
+      "time": {
+        "r_type": "double",
+        "values": [5, 6, 7, 8]
+      },
+      "status": {
+        "r_type": "double",
+        "values": [1, 0, 1, 0]
+      }
+    },
+    "result": {
+      "ok": true,
+      "type": "left",
+      "states": null,
+      "columns": {
+        "time": [5, 6, 7, 8],
+        "status": [1, 0, 1, 0]
+      },
+      "warnings": []
+    }
+  },
+  {
+    "id": "type_interval",
+    "description": "type = \"interval\" with codes.",
+    "formula": "Surv(lo, hi, code, type = \"interval\")",
+    "data": {
+      "lo": {
+        "r_type": "double",
+        "values": [5, 6, 4, 2]
+      },
+      "hi": {
+        "r_type": "double",
+        "values": ["NA", "NA", "NA", 4]
+      },
+      "code": {
+        "r_type": "double",
+        "values": [0, 1, 2, 3]
+      }
+    },
+    "result": {
+      "ok": true,
+      "type": "interval",
+      "states": null,
+      "columns": {
+        "time1": [5, 6, 4, 2],
+        "time2": [1, 1, 1, 4],
+        "status": [0, 1, 2, 3]
+      },
+      "warnings": []
+    }
+  },
+  {
+    "id": "type_interval2",
+    "description": "type = \"interval2\" with open bounds.",
+    "formula": "Surv(lo, hi, type = \"interval2\")",
+    "data": {
+      "lo": {
+        "r_type": "double",
+        "values": [1, 2, "NA", 3]
+      },
+      "hi": {
+        "r_type": "double",
+        "values": [1, "NA", 4, 5]
+      }
+    },
+    "result": {
+      "ok": true,
+      "type": "interval",
+      "states": null,
+      "columns": {
+        "time1": [1, 2, 4, 3],
+        "time2": [1, 1, 1, 5],
+        "status": [1, 0, 2, 3]
+      },
+      "warnings": []
+    }
+  },
+  {
+    "id": "type_mstate_text",
+    "description": "type = \"mstate\" with a text status.",
+    "formula": "Surv(time, outcome, type = \"mstate\")",
+    "data": {
+      "time": {
+        "r_type": "double",
+        "values": [5, 6, 7]
+      },
+      "outcome": {
+        "r_type": "character",
+        "values": [
+          "death",
+          "alive",
+          "pcm"
+        ]
+      }
+    },
+    "result": {
+      "ok": true,
+      "type": "mright",
+      "states": [
+        "death",
+        "pcm"
+      ],
+      "columns": {
+        "time": [5, 6, 7],
+        "status": [1, 0, 2]
+      },
+      "warnings": []
+    }
+  },
+  {
+    "id": "origin",
+    "description": "origin is subtracted from the times.",
+    "formula": "Surv(time, status == 2, origin = 2)",
+    "data": {
+      "time": {
+        "r_type": "double",
+        "values": [5, 6, 7, 8]
+      },
+      "status": {
+        "r_type": "double",
+        "values": [1, 2, 2, 1]
+      }
+    },
+    "result": {
+      "ok": true,
+      "type": "right",
+      "states": null,
+      "columns": {
+        "time": [3, 4, 5, 6],
+        "status": [0, 1, 1, 0]
+      },
+      "warnings": []
+    }
+  },
+  {
+    "id": "origin_counting",
+    "description": "origin applies to start and stop.",
+    "formula": "Surv(start, stop, status, origin = 1)",
+    "data": {
+      "start": {
+        "r_type": "double",
+        "values": [1, 2, 1, 1]
+      },
+      "stop": {
+        "r_type": "double",
+        "values": [5, 6, 7, 8]
+      },
+      "status": {
+        "r_type": "double",
+        "values": [1, 0, 1, 0]
+      }
+    },
+    "result": {
+      "ok": true,
+      "type": "counting",
+      "states": null,
+      "columns": {
+        "start": [0, 1, 0, 0],
+        "stop": [4, 5, 6, 7],
+        "status": [1, 0, 1, 0]
+      },
+      "warnings": []
+    }
+  }
+]

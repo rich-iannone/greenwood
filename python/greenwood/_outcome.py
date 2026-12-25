@@ -31,14 +31,15 @@ from ._event_time import EventTime, as_surv, event_time
 from ._ingest import Duration, as_1d, missing_mask, select_columns
 from ._ingest import _check_names as check_names  # pyright: ignore[reportPrivateUsage]
 from ._strata import OrderedGroups, category_levels, format_value, group_order
-from ._surv import Surv, first_event
+from ._surv import Surv, first_event, r_character
+from ._surv import _values as surv_values  # pyright: ignore[reportPrivateUsage]
 
 __all__ = ["Outcome"]
 
 Array = npt.NDArray[Any]
 
 _BACKTICK = re.compile(r"`([^`]+)`")
-# R's integer ranges such as `0:2`, which Python can't parse, become `c(0, 1, 2)`.
+# R's integer ranges such as `0:2`, which Python can't parse, become lists such as `[0, 1, 2]`.
 _RANGE = re.compile(r"(?<![\w.])(-?\d+)\s*:\s*(-?\d+)(?![\w.])")
 # The per-endpoint arguments of a first_event outcome: time0, event0, time1, event1, ...
 _ENDPOINT_ARGUMENT = re.compile(r"(time|event)\d+")
@@ -77,8 +78,9 @@ class _Compare:
     def source(self) -> str:
         column = _Column(self.name).source()
         if self.op in ("==", "!="):
-            return f"{column} {self.op} {self.values[0]!r}"
-        return f"{column} {self.op} {self.values!r}"
+            return f"{column} {self.op} {_literal_source(self.values[0])}"
+        comma = "," if len(self.values) == 1 else ""
+        return f"{column} {self.op} ({_values_source(self.values)}{comma})"
 
 
 @dataclass(frozen=True)
@@ -96,7 +98,7 @@ class _Factor:
     def source(self) -> str:
         parts = [_Column(self.name).source()]
         if self.levels is not None:
-            parts.append(f"levels={list(self.levels)!r}")
+            parts.append(f"levels=[{_values_source(self.levels)}]")
         if self.labels is not None:
             parts.append(f"labels={list(self.labels)!r}")
         return f"factor({', '.join(parts)})"
@@ -128,19 +130,29 @@ class _Categorical:
         self.codes = codes
 
 
-def _r_label(value: Any) -> str:
-    if isinstance(value, (bool, np.bool_)):
-        return "TRUE" if value else "FALSE"
-    if isinstance(value, float) and value.is_integer():
-        return str(int(value))
-    return str(value)
-
-
 def _r_equal(a: Any, b: Any) -> bool:
     """Equality as R's `==` sees it: a number compared with a string is compared as strings."""
     if isinstance(a, str) != isinstance(b, str):
-        return _r_label(a) == _r_label(b)
+        return r_character(a) == r_character(b)
     return bool(a == b)
+
+
+def _literal_source(value: Any) -> str:
+    """Write a literal value as it would appear in a formula. Whole numbers have no `.0`."""
+    if isinstance(value, float) and value.is_integer() and abs(value) < 1e15:
+        return str(int(value))
+    return repr(value)
+
+
+def _values_source(values: Sequence[Any]) -> str:
+    return ", ".join(_literal_source(v) for v in values)
+
+
+def _r_number(value: Any) -> Any:
+    """A number written in a formula is an R double, so `100000` reads as `"1e+05"` as text."""
+    if isinstance(value, int) and not isinstance(value, bool):
+        return float(value)
+    return value
 
 
 def _is_missing_value(value: Any) -> bool:
@@ -169,29 +181,43 @@ def _evaluate(expr: _Expr, get: Any) -> Any:
                 hit = (not _is_missing_value(v)) and any(_r_equal(v, t) for t in expr.values)
                 out.append(hit if expr.op == "in" else not hit)
         return out
-    present = [v for v in values if not _is_missing_value(v)]
-    levels = list(expr.levels) if expr.levels is not None else sorted(set(present))
-    for i, level in enumerate(levels):
-        if any(_r_equal(level, earlier) for earlier in levels[:i]):
-            raise ValueError(f"factor level [{i + 1}] is duplicated")
-    labels = list(expr.labels) if expr.labels is not None else [_r_label(lv) for lv in levels]
-    if len(labels) != len(levels):
+    # As in R, values and levels are matched as text.
+    text = [None if _is_missing_value(v) else r_character(v) for v in values]
+    if expr.levels is not None:
+        levels = [r_character(level) for level in expr.levels]
+    else:
+        # R's default levels are the values present, in sorted order: a categorical column's own
+        # level order, or else the values' order (numbers by value, text by code point).
+        _, kind, declared = surv_values(column)
+        if kind == "categorical":
+            assert declared is not None
+            present = set(text)
+            ordered = [level for level in declared if level in present]
+        else:
+            ordered = [
+                r_character(v) for v in sorted({v for v in values if not _is_missing_value(v)})
+            ]
+        levels = list(dict.fromkeys(ordered))
+    if expr.labels is None:
+        for i, level in enumerate(levels):
+            if level in levels[:i]:
+                raise ValueError(f"factor level [{i + 1}] is duplicated")
+        labels = levels
+    elif len(expr.labels) == len(levels):
+        labels = list(expr.labels)
+    elif len(expr.labels) == 1:
+        labels = [f"{expr.labels[0]}{i + 1}" for i in range(len(levels))]
+    else:
         raise ValueError(
-            f"`factor({expr.name}, ...)` has {len(levels)} levels but {len(labels)} labels."
+            f"invalid 'labels'; length {len(expr.labels)} should be 1 or {len(levels)}"
         )
-    # As in R, repeated labels merge their levels (for example, two codes that both mean censored).
+    # As in R, repeated labels merge their levels (for example, two codes that both mean censored),
+    # and a value takes the label of the first level it matches.
     categories = list(dict.fromkeys(labels))
-    code_of = [categories.index(label) for label in labels]
-
-    def code(v: Any) -> int:
-        if _is_missing_value(v):
-            return -1
-        for level, c in zip(levels, code_of, strict=True):
-            if _r_equal(v, level):
-                return c
-        return -1
-
-    codes = [code(v) for v in values]
+    code_of: dict[str, int] = {}
+    for level, label in zip(levels, labels, strict=True):
+        code_of.setdefault(level, categories.index(label))
+    codes = [-1 if t is None else code_of.get(t, -1) for t in text]
     return _Categorical(categories, codes)
 
 
@@ -225,7 +251,7 @@ class _Parser:
         def expand(match: re.Match[str]) -> str:
             a, b = int(match.group(1)), int(match.group(2))
             step = 1 if b >= a else -1
-            return "c(" + ", ".join(str(i) for i in range(a, b + step, step)) + ")"
+            return "[" + ", ".join(str(i) for i in range(a, b + step, step)) + "]"
 
         source = _BACKTICK.sub(stash, text).replace("%in%", " in ")
         self.source = _RANGE.sub(expand, source)
@@ -263,9 +289,12 @@ class _Parser:
                 f"`{self.restore(ast.unparse(node))}` in {what} must be a literal value (a number, "
                 "a string, or a list of them)."
             ) from error
-        if isinstance(value, (list, set, frozenset)):
+        if isinstance(value, list):
+            # An R integer range such as `0:2`, which stays integer.
             return tuple(value)  # pyright: ignore[reportUnknownArgumentType, reportUnknownVariableType]
-        return value
+        if isinstance(value, (tuple, set, frozenset)):
+            return tuple(_r_number(v) for v in value)  # pyright: ignore[reportUnknownVariableType]
+        return _r_number(value)
 
     def values(self, node: ast.expr, what: str) -> tuple[Any, ...]:
         value = self.literal(node, what)
@@ -331,7 +360,7 @@ class _Parser:
         return _Factor(
             self.name(given["x"], what),
             levels,
-            None if labels is None else tuple(str(label) for label in labels),
+            None if labels is None else tuple(r_character(label) for label in labels),
         )
 
 
