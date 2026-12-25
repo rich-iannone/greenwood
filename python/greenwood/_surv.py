@@ -264,13 +264,39 @@ def _numeric(x: Any, message: str) -> FloatArray:
     return _float_array(values)
 
 
-def _r_label(value: Any) -> str:
-    """Write a value the way R's `as.character()` does, for factor levels."""
+def r_character(value: Any) -> str:
+    """Write a value the way R's `as.character()` does, for factor levels and text comparisons.
+
+    An integer is written in full. A float is an R double: rounded to 15 significant digits, and
+    written in scientific notation when that is shorter than fixed notation, so `100000.0` is
+    `"1e+05"`, `0.1 + 0.2` is `"0.3"`, and `0.0001` is `"1e-04"`.
+    """
     if isinstance(value, (bool, np.bool_)):
         return "TRUE" if value else "FALSE"
-    if isinstance(value, float) and value.is_integer():
+    if isinstance(value, (int, np.integer)):
         return str(int(value))
+    if isinstance(value, (float, np.floating)):
+        return _r_double(float(value))
     return str(value)
+
+
+def _r_double(x: float) -> str:
+    if math.isnan(x):
+        return "NaN"
+    if math.isinf(x):
+        return "Inf" if x > 0 else "-Inf"
+    if x == 0:
+        return "0"
+    mantissa, exponent = f"{abs(x):.14e}".split("e")
+    digits = mantissa.replace(".", "").rstrip("0")
+    e = int(exponent)
+    sign = "-" if x < 0 else ""
+    scientific = digits[0] + (f".{digits[1:]}" if len(digits) > 1 else "")
+    scientific += f"e{'+' if e >= 0 else '-'}{abs(e):02d}"
+    # Fixed notation keeps every significant digit, with all the digits of a large whole number.
+    fixed = f"{abs(x):.{max(0, len(digits) - 1 - e)}f}"
+    # R prefers fixed notation unless it is wider.
+    return sign + (fixed if len(fixed) <= len(scientific) else scientific)
 
 
 def _as_factor(
@@ -282,8 +308,8 @@ def _as_factor(
         labels = [None if v is None else str(v) for v in values]
     else:
         present = sorted({v for v in values if v is not None})
-        levels = [_r_label(v) for v in present]
-        labels = [None if v is None else _r_label(v) for v in values]
+        levels = list(dict.fromkeys(r_character(v) for v in present))
+        labels = [None if v is None else r_character(v) for v in values]
     index = {level: i for i, level in enumerate(levels)}
     codes = np.asarray(
         [math.nan if label is None else float(index[label]) for label in labels],
