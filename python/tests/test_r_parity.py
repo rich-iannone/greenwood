@@ -1135,6 +1135,36 @@ def test_aalen_johansen_cif_ci_matches_r() -> None:
         )
 
 
+def test_aalen_johansen_cif_ci_at_zero_and_one_matches_r() -> None:
+    # One cause takes everyone (its CIF runs from 0 to 1) and the other never occurs. The standard
+    # error is 0 at both ends, so the limits are the estimate on every scale.
+    fixture = load_fixture("cif_edges")
+    y = Surv(
+        time=fixture["time"],
+        event=pd.Categorical(fixture["event"], categories=fixture["levels"]),
+    )
+    for conf_type, key in _CIF_CONF:
+        table = gw.AalenJohansen(conf_type=conf_type).fit(y).to_frame(format="pandas")
+        for cause in ("a", "b"):
+            rows = table[table["cause"] == cause].sort_values("time")
+            assert_allclose_to_r(
+                rows["estimate"].to_numpy(), fixture[f"cif_{cause}"], what=f"CIF {cause}"
+            )
+            assert_allclose_to_r(
+                rows["std_error"].to_numpy(), fixture[f"se_{cause}"], what=f"se {cause}"
+            )
+            assert_allclose_to_r(
+                rows["conf_low"].to_numpy(),
+                fixture[f"lower_{cause}_{key}"],
+                what=f"{cause} lower {conf_type}",
+            )
+            assert_allclose_to_r(
+                rows["conf_high"].to_numpy(),
+                fixture[f"upper_{cause}_{key}"],
+                what=f"{cause} upper {conf_type}",
+            )
+
+
 def test_calibration_incidence_reads_aj_steps() -> None:
     df = gw.load_dataset("mgus2", backend="pandas")
     etime = np.where(df["pstat"] == 1, df["ptime"], df["futime"])
