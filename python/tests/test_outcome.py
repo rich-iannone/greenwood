@@ -6,6 +6,7 @@ the same complete-case rows, on every backend.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import numpy as np
@@ -353,6 +354,21 @@ def test_from_formula_names() -> None:
 )
 def test_from_formula_errors(formula: str, message: str) -> None:
     with pytest.raises(ValueError, match=message):
+        Outcome.from_formula(formula)
+
+
+@pytest.mark.parametrize(
+    ("formula", "message"),
+    [
+        ("Surv(time, status > 1)", "`status > 1` is not supported in the status."),
+        ("Surv(time, `my status` > 1)", "`` `my status` > 1 `` is not supported in the status."),
+        ("Surv(time, 1 < `my status` < 3)", "Chained comparisons are not supported: `` 1 < "),
+        ("Surv(`my time` + 1, status)", "got `` `my time` + 1 ``."),
+        ("Surv(time, status == `a b`)", "`` `a b` `` in the status must be a literal value"),
+    ],
+)
+def test_from_formula_error_quotes_the_expression_once(formula: str, message: str) -> None:
+    with pytest.raises(ValueError, match=re.escape(message)):
         Outcome.from_formula(formula)
 
 
