@@ -59,7 +59,7 @@ write_json_fixture(
   "lung_km_by_sex"
 )
 
-data(veteran, package = "survival")
+# veteran comes with data(cancer) above.
 write_json_fixture(
   tabulate_survfit(survfit(Surv(time, status) ~ 1, data = veteran)),
   "veteran_km_overall"
@@ -525,6 +525,48 @@ cox_diag_fixture <- function(ties) {
 write_json_fixture(cox_diag_fixture("breslow"), "cox_diag_breslow")
 write_json_fixture(cox_diag_fixture("efron"), "cox_diag_efron")
 
+# The proportional-hazards test within windows of follow-up (cox_zph(breaks=)). cox.zph() has no
+# windows, so this applies its score test to coxph.detail()'s contributions at the event times in
+# each window, with time centred over the window's deaths. Over all of follow-up it's cox.zph()'s
+# identity-transform test.
+cox_zph_windowed_fixture <- function(breaks) {
+  cm <- coxph(Surv(time, status) ~ age + sex, data = lung)
+  detail <- coxph.detail(cm)
+  g <- detail$time
+  test <- function(keep) {
+    gc <- g[keep] - stats::weighted.mean(g[keep], detail$nevent[keep])
+    u <- colSums(gc * detail$score[keep, , drop = FALSE])
+    v <- detail$imat[, , keep, drop = FALSE]
+    a <- apply(sweep(v, 3, gc^2, `*`), 1:2, sum)
+    c <- apply(sweep(v, 3, gc, `*`), 1:2, sum)
+    b <- apply(v, 1:2, sum)
+    var <- a - c %*% solve(b, c)
+    chisq <- u^2 / diag(var)
+    global <- drop(u %*% solve(var, u))
+    list(
+      per_term = stats::setNames(lapply(seq_along(u), function(j) {
+        list(chisq = chisq[[j]], df = 1L, p_value = pchisq(chisq[[j]], 1, lower.tail = FALSE))
+      }), names(u)),
+      global_test = list(
+        chisq = global, df = length(u), p_value = pchisq(global, length(u), lower.tail = FALSE)
+      )
+    )
+  }
+  edges <- c(-Inf, sort(unique(breaks)), Inf)
+  windows <- list()
+  for (i in seq_len(length(edges) - 1)) {
+    keep <- g > edges[i] & g <= edges[i + 1]
+    n_events <- sum(detail$nevent[keep])
+    if (n_events < 2) next
+    windows[[length(windows) + 1]] <- c(
+      list(interval = list(max(edges[i], 0), edges[i + 1]), n_events = n_events),
+      test(keep)
+    )
+  }
+  list(transform = "identity", breaks = breaks, windows = windows)
+}
+write_json_fixture(cox_zph_windowed_fixture(c(180, 365)), "cox_zph_windowed")
+
 # Predicted survival curves with confidence bands (survfit.coxph, conf.type="log").
 cox_survci_fixture <- function() {
   cm <- coxph(Surv(time, status) ~ age + sex, data = lung, ties = "breslow")
@@ -764,6 +806,63 @@ robust_default_fixture <- function() {
   out
 }
 write_json_fixture(robust_default_fixture(), "robust_default_weights")
+
+# -- Time-varying covariates on pbcseq (tmerge) --------------------------------------
+
+data(pbc, package = "survival") # pbc and pbcseq
+tvc_first <- pbcseq[!duplicated(pbcseq$id), c("id", "futime", "status")]
+tvc_base <- tmerge(tvc_first, tvc_first, id = id, death = event(futime, status == 2))
+tvc_long <- tmerge(
+  tvc_base, pbcseq,
+  id = id,
+  bili = tdc(day, bili), albumin = tdc(day, albumin), protime = tdc(day, protime)
+)
+tvc_long <- tvc_long[complete.cases(tvc_long[, c("bili", "albumin", "protime")]), ]
+tvc_fit <- coxph(Surv(tstart, tstop, death) ~ bili + albumin + protime, data = tvc_long)
+write_json_fixture(
+  list(
+    description = paste(
+      "TVC Cox model on pbcseq: split_episodes + CoxPH vs R tmerge/coxph.",
+      "Event created with tmerge event() so only the final interval per subject is an event",
+      "(matching split_episodes semantics). Covariates: bili, albumin, protime.",
+      "Complete cases only (no NA rows)."
+    ),
+    coef = unname(coef(tvc_fit)),
+    names = names(coef(tvc_fit)),
+    loglik_null = tvc_fit$loglik[1],
+    loglik = tvc_fit$loglik[2],
+    n = tvc_fit$n,
+    nevent = tvc_fit$nevent
+  ),
+  "tvc_pbcseq"
+)
+
+# Subject 1's survival along its own covariate path: its first visit's values up to its second
+# visit at day 192, then the second visit's. The curve is S1(t) up to 192 and
+# S1(192) * S2(t) / S2(192) after, where S1 and S2 are the fitted curves for the two visits' values.
+tvc_visit_1 <- data.frame(bili = 14.5, albumin = 2.60, protime = 12.2)
+tvc_visit_2 <- data.frame(bili = 21.3, albumin = 2.94, protime = 11.2)
+tvc_switch <- 192
+tvc_query <- c(50, 100, 192, 300, 400, 600)
+tvc_curve_at <- function(x, t) {
+  summary(survfit(tvc_fit, newdata = x), times = t, extend = TRUE)$surv
+}
+tvc_after <- tvc_curve_at(tvc_visit_1, tvc_switch) * tvc_curve_at(tvc_visit_2, tvc_query) /
+  tvc_curve_at(tvc_visit_2, tvc_switch)
+write_json_fixture(
+  list(
+    description = paste(
+      "Trajectory survival for subject 1 of pbcseq. Model: TVC Cox with bili+albumin+protime",
+      "(same fit as tvc_pbcseq). Trajectory: interval (0,192] with",
+      "bili=14.5/albumin=2.60/protime=12.2, then (192,400] with bili=21.3/albumin=2.94/protime=11.2.",
+      "Computed in R as S1(t) for t<=192, S1(192)*S2(t)/S2(192) for t>192 where S1/S2 are survfit",
+      "curves for fixed x1/x2."
+    ),
+    query = tvc_query,
+    surv = ifelse(tvc_query <= tvc_switch, tvc_curve_at(tvc_visit_1, tvc_query), tvc_after)
+  ),
+  "tvc_trajectory_subj1"
+)
 
 # -- Stratified Cox and robust (sandwich) variance ----------------------------------
 
@@ -1077,7 +1176,7 @@ write_json_fixture(rp_loglogistic_anchor(), "rp_loglogistic_anchor")
 
 # -- Competing risks: Aalen-Johansen CIF and Fine-Gray -------------------------------
 
-data(mgus2, package = "survival")
+# mgus2 comes with data(cancer) above.
 mg <- mgus2
 mg$etime <- ifelse(mg$pstat == 1, mg$ptime, mg$futime)
 mg$event <- ifelse(mg$pstat == 1, 1L, 2L * mg$death) # 0 = censor, 1 = pcm, 2 = death
@@ -1108,6 +1207,38 @@ cif_fixture <- c(
   cif_ci_by_type("log-log")
 )
 write_json_fixture(cif_fixture, "cif_mgus2")
+
+# A cause that takes everyone, so its CIF runs from 0 to 1, and one that never occurs. The standard
+# error is 0 at both ends, where the limits are the estimate on every scale (survival 3.8-4 on).
+edge_time <- c(1, 2, 3, 4)
+edge_levels <- c("censor", "a", "b")
+edge_event <- factor(c("censor", "a", "a", "a"), levels = edge_levels)
+edge_fit <- survfit(Surv(edge_time, edge_event) ~ 1)
+cif_edge_ci <- function(ct) {
+  s <- survfit(Surv(edge_time, edge_event) ~ 1, conf.type = ct)
+  key <- gsub("-", "", ct)
+  stats::setNames(
+    list(s$lower[, 2], s$upper[, 2], s$lower[, 3], s$upper[, 3]),
+    paste0(c("lower_a_", "upper_a_", "lower_b_", "upper_b_"), key)
+  )
+}
+write_json_fixture(
+  c(
+    list(
+      time = edge_time,
+      event = as.character(edge_event),
+      levels = edge_levels,
+      cif_a = edge_fit$pstate[, 2],
+      cif_b = edge_fit$pstate[, 3],
+      se_a = edge_fit$std.err[, 2],
+      se_b = edge_fit$std.err[, 3]
+    ),
+    cif_edge_ci("plain"),
+    cif_edge_ci("log"),
+    cif_edge_ci("log-log")
+  ),
+  "cif_edges"
+)
 
 # The pcm curve read at times on and between the event times, as calibration_incidence()'s
 # reference. summary() reads the curve as a right-continuous step function.
@@ -1224,8 +1355,12 @@ if (requireNamespace("cmprsk", quietly = TRUE)) {
 brier_fit <- coxph(Surv(time, status) ~ age + sex, data = lung, x = TRUE)
 brier_times <- c(180, 365, 540)
 brier_out <- survival:::brier(brier_fit, times = brier_times)
+# survival 3.8 returns the model's scores as a vector. Earlier versions return a matrix with the
+# null model's scores beside them, in a "Model" column.
+brier_model <- brier_out$brier
+if (is.matrix(brier_model)) brier_model <- brier_model[, "Model"]
 write_json_fixture(
-  list(times = brier_times, brier = unname(brier_out$brier[, "Model"])),
+  list(times = brier_times, brier = unname(brier_model)),
   "brier_lung"
 )
 
@@ -1562,5 +1697,21 @@ if (requireNamespace("fitdistrplus", quietly = TRUE)) {
 } else {
   cat("fitdistrplus not installed; skipping threshold-Weibull fixture\n")
 }
+
+# The versions the fixtures were generated with, for reviewing drift when they're regenerated. The
+# packages are the ones the generate_*_fixture*.R scripts use too, so run them all together.
+fixture_packages <- c("survival", "cmprsk", "fitdistrplus", "flexsurv", "numDeriv", "smcure")
+fixture_versions <- lapply(fixture_packages, function(pkg) {
+  if (requireNamespace(pkg, quietly = TRUE)) as.character(utils::packageVersion(pkg)) else NULL
+})
+names(fixture_versions) <- fixture_packages
+write_json_fixture(
+  list(
+    r_version = R.version.string,
+    packages = fixture_versions[!vapply(fixture_versions, is.null, logical(1))],
+    generated_by = "scripts/regenerate_r_fixtures.R and scripts/generate_*_fixture*.R"
+  ),
+  "metadata"
+)
 
 cat("done\n")
