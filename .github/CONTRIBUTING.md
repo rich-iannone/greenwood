@@ -59,7 +59,9 @@ copy bundled with Quarto when there's none on your `PATH`.
 - **R-validated numerics.** Correctness to tolerance against R's **survival** (and
 `cmprsk`/`flexsurv`/`riskRegression`/`mstate` for specialized estimators) is the brand.
 Regenerate fixtures from the repository root with `Rscript scripts/regenerate_r_fixtures.R`
-(they are written to `fixtures/r/`) and validate with `make py-test-rparity` and `make r-test`.
+and the `scripts/generate_*_fixture*.R` scripts (they are written to `fixtures/r/`, with the R and
+package versions in `fixtures/r/metadata.json`) and validate with `make py-test-rparity` and
+`make r-test`.
 - **Cross-language parity.** Package-level names stay identical across Python and R. Language
 conventions follow each language, and differences are recorded as adaptations in `spec/`.
 - **Narwhals-native.** Never assume Pandas but write data handling against Narwhals and drop
