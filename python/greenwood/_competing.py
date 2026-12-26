@@ -71,9 +71,9 @@ def _censoring_km(time: Array, cause: Array) -> tuple[Array, Array]:
 def _cif_confidence(cif: Array, se: Array, conf_type: str, z: float) -> tuple[Array, Array]:
     r"""Confidence limits for the CIF on the requested scale.
 
-    `se` is the standard error of $F$ (the CIF estimate). Limits are clipped to $[0, 1]$. At
-    $F = 0$ (no events yet) the interval is $[0, 0]$; at $F = 1$ it is $\mathrm{NaN}$, matching R's
-    `survfit`.
+    `se` is the standard error of $F$ (the CIF estimate). Limits are clipped to $[0, 1]$. Where the
+    standard error is 0 (as at $F = 0$ before any event, or at $F = 1$), the interval is the
+    estimate itself, matching R's `survfit`.
     """
     with np.errstate(divide="ignore", invalid="ignore"):
         if conf_type == "plain":
@@ -93,18 +93,13 @@ def _cif_confidence(cif: Array, se: Array, conf_type: str, z: float) -> tuple[Ar
             lower = np.exp(-np.exp(theta + z * se_theta))
             upper = np.exp(-np.exp(theta - z * se_theta))
 
-    at_zero = cif <= 0.0
-    at_one = cif >= 1.0
-    # For `plain` the natural computation gives 0 ± 0 = 0 at CIF=0, which is correct.
-    # For `log` and `log-log` the computation produces NaN at CIF=0 (undefined transforms),
-    # matching R. Only override for `plain` to guarantee [0, 0] rather than a spurious NaN.
-    if conf_type == "plain":
-        lower = np.where(at_zero, 0.0, lower)
-        upper = np.where(at_zero, 0.0, upper)
     lower = np.clip(lower, 0.0, 1.0)
     upper = np.clip(upper, 0.0, 1.0)
-    lower = np.where(at_one, np.nan, lower)
-    upper = np.where(at_one, np.nan, upper)
+    # The log and log-log transforms are undefined at F = 0 and F = 1, where the standard error is
+    # 0. An interval with no width is the estimate on any scale.
+    no_spread = se == 0.0
+    lower = np.where(no_spread, cif, lower)
+    upper = np.where(no_spread, cif, upper)
     return lower, upper
 
 

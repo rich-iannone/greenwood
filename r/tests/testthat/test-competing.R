@@ -77,10 +77,38 @@ test_that("predict() reads the curves as steps", {
   expect_equal(p$estimate[p$cause == "pcm"], c(0, pcm$estimate[c(1, 6)], pcm$estimate[nrow(pcm)]))
   expect_identical(p$conf_low[1], 0)
 
-  # The log limits are missing where the estimate is 0.
+  # The log-log limits are the estimate where it's 0, as the standard error is 0 there too.
   logged <- aalen_johansen(Surv(time, event) ~ 1, data = small_cr, conf_type = "log-log")
-  expect_true(is.nan(predict(logged, times = 10)$conf_low[1]))
-  expect_true(is.nan(as.data.frame(logged)$conf_low[1 + nrow(pcm)]))
+  before <- predict(logged, times = 10)
+  expect_identical(c(before$conf_low[1], before$conf_high[1]), c(0, 0))
+  first_death <- as.data.frame(logged)[1 + nrow(pcm), ]
+  expect_identical(first_death$estimate, 0)
+  expect_identical(c(first_death$conf_low, first_death$conf_high), c(0, 0))
+})
+
+test_that("the limits are the estimate where its standard error is 0", {
+  skip_if_no_shared_cases()
+  expected <- read_fixture("cif_edges")
+  data <- data.frame(
+    time = r_numbers(expected$time),
+    event = factor(unlist(expected$event), levels = unlist(expected$levels))
+  )
+  for (conf_type in c("plain", "log", "log-log")) {
+    fit <- aalen_johansen(Surv(time, event) ~ 1, data = data, conf_type = conf_type)
+    table <- as.data.frame(fit)
+    key <- gsub("-", "", conf_type)
+    for (cause in c("a", "b")) {
+      rows <- table[table$cause == cause, ]
+      expect_equal(rows$estimate, r_numbers(expected[[paste0("cif_", cause)]]), tolerance = TOL)
+      expect_equal(rows$std_error, r_numbers(expected[[paste0("se_", cause)]]), tolerance = TOL)
+      expect_equal(rows$conf_low, r_numbers(expected[[paste0("lower_", cause, "_", key)]]),
+        tolerance = TOL
+      )
+      expect_equal(rows$conf_high, r_numbers(expected[[paste0("upper_", cause, "_", key)]]),
+        tolerance = TOL
+      )
+    }
+  }
 })
 
 test_that("Gray's test matches the fixtures", {

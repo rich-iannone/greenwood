@@ -71,8 +71,8 @@ cr_no_specials <- function(frame, fn) {
 #' before, the estimate is
 #' \deqn{\hat F_k(t) = \sum_{t_j \le t} \hat S(t_{j-1}) \frac{d_{kj}}{n_j}.}
 #' The standard error is the delta-method one. Confidence limits are built on the plain scale (the
-#' default), the log scale, or the log-log scale, and kept within 0 and 1. The log and log-log
-#' limits are missing where the estimate is 0 or 1.
+#' default), the log scale, or the log-log scale, and kept within 0 and 1. Where the standard error
+#' is 0, as before the first event or where the estimate reaches 1, both limits are the estimate.
 #'
 #' @param formula A formula with a competing-risks [Surv()] response on the left and either `1` or
 #'   the grouping variables on the right. The response is `Surv(time, event)` with `event` a
@@ -177,14 +177,12 @@ aj_curves <- function(time, status, n_causes, z, conf_type) {
   })
 }
 
-# Confidence limits for a cumulative incidence, kept within 0 and 1. The plain limits are 0 where
-# the estimate is 0, the others are missing there, and all are missing where it's 1.
+# Confidence limits for a cumulative incidence, kept within 0 and 1. Where the standard error is 0
+# (at an estimate of 0 before any event, or of 1), the limits are the estimate itself, on any scale.
 cif_limits <- function(cif, se, conf_type, z) {
   if (conf_type == "plain") {
     low <- cif - z * se
     high <- cif + z * se
-    low[cif <= 0] <- 0
-    high[cif <= 0] <- 0
   } else if (conf_type == "log") {
     low <- cif * exp(-z * se / cif)
     high <- cif * exp(z * se / cif)
@@ -197,8 +195,9 @@ cif_limits <- function(cif, se, conf_type, z) {
   }
   low <- pmin(pmax(low, 0), 1)
   high <- pmin(pmax(high, 0), 1)
-  low[cif >= 1] <- NaN
-  high[cif >= 1] <- NaN
+  no_spread <- !is.na(se) & se == 0
+  low[no_spread] <- cif[no_spread]
+  high[no_spread] <- cif[no_spread]
   list(low = low, high = high)
 }
 

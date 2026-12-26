@@ -31,7 +31,7 @@ and the places where the R package differs from the Python one on purpose.
 | `AFT` | `aft()` | `aft_*` (the generalized gamma in `aft_gengamma`), `aft_residuals_*`, `predict_*`, and `aft_censored_*` for left- and interval-censored responses |
 | `AFT.test_distributions()` | `test_distributions(fit)` | the nested fits in `aft_gengamma` and `aft_censored_gengamma` |
 | `Parametric`, `compare_distributions()` | `parametric()`, `compare_distributions()` | `parametric_*`, and `parametric_censored_*` for left- and interval-censored responses |
-| `AalenJohansen`, `grays_test()` | `aalen_johansen()`, `grays_test()` | `cif_mgus2`, `grays_test_*` |
+| `AalenJohansen`, `grays_test()` | `aalen_johansen()`, `grays_test()` | `cif_mgus2`, `cif_edges` (limits where the estimate is 0 or 1), `grays_test_*` |
 | `FineGray` | `fine_gray()` | `finegray_mgus2_pcm` |
 | `CauseSpecificCox` | `cause_specific_cox()` | `cox_ph()` and `coxph()` on the recoded response, and the Python values |
 | `MultiState` | `multi_state()` | `multistate_mgus2` |

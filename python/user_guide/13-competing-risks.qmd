@@ -204,9 +204,10 @@ aj_loglog.to_frame(format="polars").filter(pl.col("cause") == "pcm").head(5)[
 ]
 ```
 
-The point estimates are identical across transforms and only the interval limits differ. At
-`time = 0` (before any events), `conf_low` and `conf_high` are `NaN` for the `"log"` and `"log-log"`
-transforms, since `log(0)` is undefined.
+The point estimates are identical across transforms and only the interval limits differ. Before
+the first pcm event the estimate and its standard error are both 0, and so are `conf_low` and
+`conf_high` for every transform. The same holds where a cumulative incidence reaches 1: an interval
+with no width is the estimate itself, even where `log(0)` is undefined.
 
 ### Comparing confidence interval transforms
 
@@ -239,7 +240,7 @@ pl.concat(rows)
 - **plain** (default): symmetric interval on the probability scale. Can stray outside `[0, 1]` at
 very early or late times, but is clipped.
 - **log**: interval on the log-CIF scale (bounds stay positive).
-- **log-log**: interval on the `log(-log(F))` scale. Produces `NaN` at `F = 0`.
+- **log-log**: interval on the `log(-log(F))` scale, which keeps both bounds within `[0, 1]`.
 
 Choose the transform before fitting and report which one you used. The `"plain"` option is easiest
 to explain to a non-statistical audience. The `"log"` and `"log-log"` options give more reliable

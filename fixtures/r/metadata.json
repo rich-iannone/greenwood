@@ -1,0 +1,12 @@
+{
+  "r_version": "R version 4.6.1 (2026-06-24)",
+  "packages": {
+    "survival": "3.8.6",
+    "cmprsk": "2.2.12",
+    "fitdistrplus": "1.2.6",
+    "flexsurv": "2.4.0",
+    "numDeriv": "2016.8.1.1",
+    "smcure": "2.2"
+  },
+  "generated_by": "scripts/regenerate_r_fixtures.R and scripts/generate_*_fixture*.R"
+}

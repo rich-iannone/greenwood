@@ -77,7 +77,7 @@ write_json_fixture(
 # A second fixture with more covariates for broader validation
 # ---------------------------------------------------------------------------
 
-data(veteran, package = "survival")
+# veteran comes with data(cancer) above.
 
 fit2 <- aareg(Surv(time, status) ~ trt + karno + diagtime + age, data = veteran)
 s2 <- summary(fit2)
