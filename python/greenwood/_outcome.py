@@ -267,6 +267,12 @@ class _Parser:
             text = text.replace(key, f"`{name}`")
         return text
 
+    def code(self, node: ast.expr) -> str:
+        """An expression as inline code for a message, as written (with its quoted names)."""
+        text = self.restore(ast.unparse(node))
+        # As in Markdown, code that holds backticks takes a double-backtick fence.
+        return f"`` {text} ``" if "`" in text else f"`{text}`"
+
     def name(self, node: ast.expr, what: str) -> str:
         if isinstance(node, ast.Name):
             return self.quoted.get(node.id, node.id)
@@ -274,9 +280,7 @@ class _Parser:
             return f"{self.name(node.value, what)}.{node.attr}"
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
             return node.value
-        raise ValueError(
-            f"Expected a column name for {what}, got `{self.restore(ast.unparse(node))}`."
-        )
+        raise ValueError(f"Expected a column name for {what}, got {self.code(node)}.")
 
     def literal(self, node: ast.expr, what: str) -> Any:
         # R's c(1, 2) becomes a tuple.
@@ -286,8 +290,8 @@ class _Parser:
             value = ast.literal_eval(node)
         except ValueError as error:
             raise ValueError(
-                f"`{self.restore(ast.unparse(node))}` in {what} must be a literal value (a number, "
-                "a string, or a list of them)."
+                f"{self.code(node)} in {what} must be a literal value (a number, a string, or a "
+                "list of them)."
             ) from error
         if isinstance(value, list):
             # An R integer range such as `0:2`, which stays integer.
@@ -304,9 +308,7 @@ class _Parser:
         """A column, a comparison, `factor(...)`, or `duration(...)`."""
         if isinstance(node, ast.Compare):
             if len(node.ops) != 1:
-                raise ValueError(
-                    f"Chained comparisons are not supported: `{self.restore(ast.unparse(node))}`."
-                )
+                raise ValueError(f"Chained comparisons are not supported: {self.code(node)}.")
             column = self.name(node.left, what)
             op = node.ops[0]
             if isinstance(op, (ast.Eq, ast.NotEq)):
@@ -316,8 +318,7 @@ class _Parser:
                 values = self.values(node.comparators[0], what)
                 return _Compare(column, "in" if isinstance(op, ast.In) else "not in", values)
             raise ValueError(
-                f"`{self.restore(ast.unparse(node))}` is not supported in {what}. Use `==`, `!=`, "
-                "`in`, or `not in`."
+                f"{self.code(node)} is not supported in {what}. Use `==`, `!=`, `in`, or `not in`."
             )
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
             if node.func.id == "duration":
