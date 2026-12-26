@@ -50,8 +50,8 @@ At each distinct time \eqn{t_j}, with \eqn{n_j} subjects at risk, \eqn{d_{kj}} e
 before, the estimate is
 \deqn{\hat F_k(t) = \sum_{t_j \le t} \hat S(t_{j-1}) \frac{d_{kj}}{n_j}.}
 The standard error is the delta-method one. Confidence limits are built on the plain scale (the
-default), the log scale, or the log-log scale, and kept within 0 and 1. The log and log-log
-limits are missing where the estimate is 0 or 1.
+default), the log scale, or the log-log scale, and kept within 0 and 1. Where the standard error
+is 0, as before the first event or where the estimate reaches 1, both limits are the estimate.
 }
 \examples{
 mgus <- data.frame(
