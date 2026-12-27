@@ -62,6 +62,39 @@ def test_basic_shape(simple_baseline: pd.DataFrame, simple_visits: pd.DataFrame)
     assert len(out) == 6
 
 
+def test_repeated_baseline_preserves_subject_order_and_followup() -> None:
+    baseline = pd.DataFrame(
+        {
+            "id": [7, 3, 7, 5, 3],
+            "time": [12.0, 8.0, 12.0, 5.0, 8.0],
+            "event": [1, 0, 1, 1, 0],
+        }
+    )
+    visits = pd.DataFrame(
+        {
+            "id": [3, 7, 5, 3, 7],
+            "day": [4.0, 0.0, 0.0, 0.0, 6.0],
+            "x": [2.0, 1.0, 3.0, 1.0, 2.0],
+        }
+    )
+
+    out = gw.split_episodes(
+        baseline,
+        visits,
+        id="id",
+        time="time",
+        event="event",
+        visit_time="day",
+        format="pandas",
+    )
+
+    assert out["id"].tolist() == [7, 7, 3, 3, 5]
+    assert out["tstart"].tolist() == [0.0, 6.0, 0.0, 4.0, 0.0]
+    assert out["tstop"].tolist() == [6.0, 12.0, 4.0, 8.0, 5.0]
+    assert out["event"].tolist() == [0, 1, 0, 0, 1]
+    assert out["x"].tolist() == [1.0, 2.0, 1.0, 2.0, 3.0]
+
+
 def test_required_columns_present(
     simple_baseline: pd.DataFrame, simple_visits: pd.DataFrame
 ) -> None:

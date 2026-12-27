@@ -161,7 +161,8 @@ def split_episodes(
     # --- extract arrays (one row per subject) ---
     keep_rows = _first_row_per_subject(base_nw, id, [time, event, *static_cols])
     base_ids: list[Any] = [base_ids_all[i] for i in keep_rows]
-    base_times = np.asarray([base_nw[time].to_list()[i] for i in keep_rows], dtype=float)
+    time_values = base_nw[time].to_list()
+    base_times = np.asarray([time_values[i] for i in keep_rows], dtype=float)
     event_values = base_nw[event].to_list()
     base_events: list[Any] = [event_values[i] for i in keep_rows]
     base_static: dict[str, list[Any]] = {}
