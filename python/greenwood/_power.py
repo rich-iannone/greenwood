@@ -24,8 +24,8 @@ __all__ = ["logrank_n_events", "logrank_power", "logrank_sample_size"]
 
 
 def _check_common(hazard_ratio: float, alpha: float, allocation: float, sides: int) -> None:
-    if hazard_ratio <= 0.0 or hazard_ratio == 1.0:
-        raise ValueError("hazard_ratio must be positive and not equal to 1.")
+    if not math.isfinite(hazard_ratio) or hazard_ratio <= 0.0 or hazard_ratio == 1.0:
+        raise ValueError("hazard_ratio must be finite, positive and not equal to 1.")
     if not 0.0 < alpha < 1.0:
         raise ValueError(f"alpha must be in (0, 1), got {alpha}.")
     if not 0.0 < allocation < 1.0:
@@ -68,9 +68,10 @@ def logrank_n_events(
     Parameters
     ----------
     hazard_ratio
-        The hazard ratio to detect (group 2 versus group 1). Can be < 1 (protective effect,
-        better survival) or > 1 (harmful effect, worse survival). The result is symmetric:
-        HR=0.5 and HR=2.0 require the same number of events. Typical ranges:
+        The hazard ratio to detect (group 2 versus group 1). Must be finite, positive, and
+        not equal to 1. Can be < 1 (protective effect, better survival) or > 1 (harmful
+        effect, worse survival). The result is symmetric: HR=0.5 and HR=2.0 require the
+        same number of events. Typical ranges:
 
         - 0.5: 50% hazard reduction (strong effect)
         - 0.67: 33% hazard reduction (moderate effect)
@@ -214,12 +215,13 @@ def logrank_power(
     Parameters
     ----------
     hazard_ratio
-        The hazard ratio to detect (group 2 versus group 1). Can be < 1 (group 2 has lower
-        hazard/better survival) or > 1 (group 2 has higher hazard/worse survival). The result
-        is symmetric: HR=0.5 and HR=2.0 give the same power.
+        The hazard ratio to detect (group 2 versus group 1). Must be finite, positive, and
+        not equal to 1. Can be < 1 (group 2 has lower hazard/better survival) or > 1
+        (group 2 has higher hazard/worse survival). The result is symmetric: HR=0.5 and
+        HR=2.0 give the same power.
     n_events
-        Total number of observed events. Must be positive. Power increases with more events;
-        even small trials can have high power if many events occur.
+        Total number of observed events. Must be finite and positive. Power increases with
+        more events; even small trials can have high power if many events occur.
     alpha
         Significance level (Type-I error rate, default 0.05). The probability of rejecting the
         null hypothesis when it's true. Use `alpha=0.05` for two-sided tests with p < 0.05
@@ -293,8 +295,8 @@ def logrank_power(
     ```
     """
     _check_common(hazard_ratio, alpha, allocation, sides)
-    if n_events <= 0:
-        raise ValueError(f"n_events must be positive, got {n_events}.")
+    if not math.isfinite(n_events) or n_events <= 0:
+        raise ValueError(f"n_events must be finite and positive, got {n_events}.")
     z_alpha = float(norm.ppf(1.0 - alpha / sides))
     z_power = (
         math.sqrt(n_events * allocation * (1.0 - allocation)) * abs(math.log(hazard_ratio))
@@ -331,9 +333,9 @@ def logrank_sample_size(
     Parameters
     ----------
     hazard_ratio
-        The hazard ratio to detect (group 2 versus group 1). Smaller HR (e.g., 0.5 = 50%
-        hazard reduction) requires fewer subjects for a given power; larger HR (e.g., 0.8 =
-        20% hazard reduction) requires more.
+        The hazard ratio to detect (group 2 versus group 1). Must be finite, positive, and
+        not equal to 1. Smaller HR (e.g., 0.5 = 50% hazard reduction) requires fewer
+        subjects for a given power; larger HR (e.g., 0.8 = 20% hazard reduction) requires more.
     prob_event
         Probability (or fraction) that a subject experiences the event (death, hospitalization,
         etc.) during the study. Range: (0, 1]. Typical values depend on the condition and

@@ -7,6 +7,9 @@ monotonic behavior.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from functools import partial
+
 import pytest
 
 from greenwood import logrank_n_events, logrank_power, logrank_sample_size
@@ -67,3 +70,28 @@ def test_input_validation() -> None:
         logrank_power(0.5, 0)
     with pytest.raises(ValueError, match="prob_event"):
         logrank_sample_size(0.5, 1.5)
+
+
+@pytest.mark.parametrize("hazard_ratio", [float("nan"), float("inf"), float("-inf")])
+@pytest.mark.parametrize(
+    "calculator",
+    [
+        pytest.param(logrank_n_events, id="n_events"),
+        pytest.param(partial(logrank_power, n_events=60), id="power"),
+        pytest.param(partial(logrank_sample_size, prob_event=0.5), id="sample_size"),
+    ],
+)
+def test_nonfinite_hazard_ratio(hazard_ratio: float, calculator: Callable[[float], float]) -> None:
+    with pytest.raises(ValueError, match="hazard_ratio"):
+        calculator(hazard_ratio)
+
+
+@pytest.mark.parametrize("n_events", [float("nan"), float("inf"), float("-inf")])
+def test_nonfinite_n_events(n_events: float) -> None:
+    with pytest.raises(ValueError, match="n_events"):
+        logrank_power(0.5, n_events)
+
+
+def test_fractional_n_events() -> None:
+    # Preserve the finite, fractional event counts accepted by the R API.
+    assert logrank_power(0.8, 123.5, alpha=0.01) == pytest.approx(0.09078673394599995)
