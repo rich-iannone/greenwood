@@ -218,3 +218,73 @@ def test_integrated_auc_few_valid_values_after_nan() -> None:
     marker = np.array([0.5, 0.3, 0.8, 0.2, 0.6])
     with pytest.raises(ValueError, match="fewer than two valid AUC"):
         gw.integrated_auc(y, marker, times=[1000, 2000, 3000])
+
+
+def _pairwise_auc_reference(
+    time: np.ndarray, event: np.ndarray, marker: np.ndarray, times: np.ndarray
+) -> np.ndarray:
+    """Direct IPCW calculation, intentionally quadratic for small reference cases."""
+    g_left = np.ones(time.size)
+    for t in np.unique(time[~event]):
+        censored = (time == t) & ~event
+        d = int(censored.sum())
+        n_risk = int((time > t).sum()) + d
+        g_left[time > t] *= 1.0 - d / n_risk
+
+    auc = np.full(times.size, np.nan)
+    for j, t in enumerate(times):
+        cases = (time <= t) & event
+        controls = time > t
+        if not cases.any() or not controls.any():
+            continue
+        w = 1.0 / g_left[cases] ** 2
+        # The previous kernel's subtraction also leaves non-finite ties uncounted.
+        with np.errstate(invalid="ignore"):
+            diff = marker[cases, None] - marker[None, controls]
+        pairs = (diff > 0) + 0.5 * (diff == 0)
+        auc[j] = np.dot(w, pairs.sum(axis=1)) / (w.sum() * controls.sum())
+    return auc
+
+
+@pytest.mark.parametrize("seed", [0, 7, 42])
+@pytest.mark.parametrize("censoring", [False, True])
+def test_auc_matches_pairwise_reference(seed: int, censoring: bool) -> None:
+    rng = np.random.default_rng(seed)
+    time = rng.integers(1, 21, size=120).astype(float)
+    event = rng.random(time.size) > 0.4 if censoring else np.ones(time.size, dtype=bool)
+    marker = rng.integers(-3, 4, size=time.size).astype(float)
+    # Tied exit times, tied scores, unsorted and repeated evaluation times,
+    # and horizons with no cases or controls.
+    times = np.array([10.0, 0.0, 15.0, 3.0, 10.0, 21.0])
+    y = Surv(time=time, event=event)
+    expected = _pairwise_auc_reference(time, event, marker, times)
+    np.testing.assert_allclose(
+        gw.time_dependent_auc(y, marker, times), expected, rtol=1e-12, atol=1e-12
+    )
+    sorted_times = np.arange(2.0, 20.0)
+    expected_auc = _pairwise_auc_reference(time, event, marker, sorted_times)
+    area = np.sum(np.diff(sorted_times) * (expected_auc[:-1] + expected_auc[1:]) / 2)
+    assert gw.integrated_auc(y, marker, sorted_times) == pytest.approx(
+        area / (sorted_times[-1] - sorted_times[0]), abs=1e-12
+    )
+
+
+def test_auc_nonfinite_markers_match_pairwise_reference() -> None:
+    time = np.arange(1.0, 11.0)
+    event = np.array([True, False, True, True, True, True, True, False, True, True])
+    marker = np.array([np.nan, 0.0, -np.inf, np.inf, 2.0, np.inf, np.nan, -np.inf, 2.0, 0.0])
+    times = np.array([1.0, 4.0, 5.0, 8.0])
+    y = Surv(time=time, event=event)
+    expected = _pairwise_auc_reference(time, event, marker, times)
+    np.testing.assert_allclose(gw.time_dependent_auc(y, marker, times), expected)
+
+
+def test_auc_large_cohort_equal_markers() -> None:
+    # Each horizon has many distinct censoring times and a large case-control
+    # product. Equal scores must still give exactly chance-level discrimination.
+    n = 50_000
+    time = np.arange(1.0, n + 1)
+    event = (time % 3) != 0
+    y = Surv(time=time, event=event)
+    times = [n / 4, n / 2, 3 * n / 4]
+    np.testing.assert_allclose(gw.time_dependent_auc(y, np.ones(n), times), 0.5)

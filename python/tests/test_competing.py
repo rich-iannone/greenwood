@@ -1034,3 +1034,32 @@ class TestCauseSpecificCox:
 
     def test_concordance(self, csc) -> None:  # type: ignore[no-untyped-def]
         assert 0.0 <= csc.concordance() <= 1.0
+
+
+@pytest.mark.parametrize(
+    ("time", "cause"),
+    [
+        ([], []),
+        ([1, 2, 3], [1, 2, 1]),
+        ([3, 1, 2, 2], [0, 0, 0, 0]),
+        ([4, 1, 2, 2, 2, 3, 2, 5], [2, 0, 0, 1, 2, 0, 0, 0]),
+    ],
+)
+def test_censoring_km_matches_direct_risk_sets(time: list[int], cause: list[int]) -> None:
+    from greenwood._competing import _censoring_km
+
+    t = np.asarray(time, dtype=float)
+    status = np.asarray(cause)
+    expected_times = np.unique(t[status == 0])
+    expected_surv = []
+    survival = 1.0
+    for c in expected_times:
+        d = int(((t == c) & (status == 0)).sum())
+        # Events of any cause tied at a censoring time are not in its risk set.
+        at_risk = int((t > c).sum()) + d
+        survival *= 1.0 - d / at_risk
+        expected_surv.append(survival)
+
+    drop_times, drop_surv = _censoring_km(t, status)
+    np.testing.assert_array_equal(drop_times, expected_times)
+    np.testing.assert_allclose(drop_surv, expected_surv, rtol=1e-12, atol=1e-12)

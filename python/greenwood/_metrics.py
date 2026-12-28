@@ -871,6 +871,10 @@ def time_dependent_auc(
     When $G(t) = 1$ (no censoring) the estimator reduces to the empirical AUC of the
     binary problem "case vs. control at $t$".
 
+    Control scores are sorted and searched at each evaluation time. This avoids constructing
+    the case-by-control matrix: the pair counting uses $O(n \log n)$ time and $O(n)$ memory
+    per time point for $n$ observations.
+
     **Relationship to concordance**: The Harrell C-statistic is closely related to the
     time-averaged AUC across all event times. Use `integrated_auc()` to obtain a single
     time-averaged summary that is directly comparable to the C-index.
@@ -945,15 +949,19 @@ def time_dependent_auc(
         with np.errstate(divide="ignore", invalid="ignore"):
             w = np.where(g_case > 0, 1.0 / g_case**2, 0.0)
 
-        eta_case = scores[case_mask]  # (n_cases,)
-        eta_ctrl = scores[ctrl_mask]  # (n_controls,)
+        eta_case = scores[case_mask]
+        eta_ctrl = np.sort(scores[ctrl_mask])
 
-        # For each case i, count controls j where η_j < η_i (concordant) plus
-        # 0.5 * those where η_j == η_i (tied).  Broadcast shape: (n_cases, n_controls).
-        diff = eta_case[:, None] - eta_ctrl[None, :]
-        pairwise = (diff > 0).astype(float) + 0.5 * (diff == 0).astype(float)
+        # Two binary searches count controls below and tied with each case,
+        # without materializing the (n_cases, n_controls) comparison matrix.
+        below = np.searchsorted(eta_ctrl, eta_case, side="left")
+        at_or_below = np.searchsorted(eta_ctrl, eta_case, side="right")
+        # Preserve the subtraction-based behavior for non-finite markers:
+        # NaN comparisons and ties between equal infinities contribute zero.
+        tied = np.where(np.isfinite(eta_case), at_or_below - below, 0)
+        concordant = np.where(np.isnan(eta_case), 0.0, below + 0.5 * tied)
 
-        num = float(np.dot(w, pairwise.sum(axis=1)))
+        num = float(np.dot(w, concordant))
         denom = float(w.sum()) * n_ctrl
         out[j] = num / denom if denom > 0.0 else np.nan
 
