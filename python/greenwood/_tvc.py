@@ -92,8 +92,10 @@ def split_episodes(
     Raises
     ------
     ValueError
-        If required columns are missing, if any visit time exceeds the subject's follow-up
-        end, or if the resulting dataset is empty.
+        If required columns are missing, if `id`, `time`, or `visit_time` has missing values, if
+        any visit time exceeds the subject's follow-up end, or if the resulting dataset is empty.
+    TypeError
+        If `time` or `visit_time` isn't numeric, or `event`{.gd-no-link} isn't numeric or boolean.
 
     Examples
     --------
@@ -135,6 +137,26 @@ def split_episodes(
     for col in (id, visit_time, *(covariates or ())):
         if col not in vis_nw.columns:
             raise ValueError(f"Column {col!r} not found in visits (columns: {vis_nw.columns}).")
+
+    # --- validate column contents (Pandas object columns can hold numbers, so let them through) ---
+    for frame, col in ((base_nw, time), (vis_nw, visit_time)):
+        dtype = frame[col].dtype
+        if not (dtype.is_numeric() or dtype == nw.Object):
+            raise TypeError(f"Column {col!r} must be numeric, got {dtype}.")
+    event_dtype = base_nw[event].dtype
+    if not (event_dtype.is_numeric() or event_dtype in (nw.Boolean, nw.Object)):
+        raise TypeError(f"Column {event!r} must be numeric or boolean, got {event_dtype}.")
+    for name, frame, cols in (
+        ("baseline", base_nw, (id, time)),
+        ("visits", vis_nw, (id, visit_time)),
+    ):
+        for col in cols:
+            n_missing = _n_missing(frame[col])
+            if n_missing:
+                raise ValueError(
+                    f"Column {col!r} in {name} has {n_missing} missing value(s). Drop those rows "
+                    "or fill them in first."
+                )
 
     base_ids_all: list[Any] = base_nw[id].to_list()
     repeated = len(set(base_ids_all)) < len(base_ids_all)
@@ -300,6 +322,14 @@ def _eager(frame: Any) -> Any:
     import narwhals as nw  # pyright: ignore[reportMissingImports]
 
     return frame.collect() if isinstance(frame, nw.LazyFrame) else frame
+
+
+def _n_missing(column: Any) -> int:
+    """Count the nulls and NaNs in a Narwhals series (Polars keeps the two apart)."""
+    missing = column.is_null()
+    if column.dtype.is_float():
+        missing = missing | column.is_nan().fill_null(False)
+    return int(missing.sum())
 
 
 def _first_row_per_subject(frame: Any, id: str, constant: list[str]) -> list[int]:

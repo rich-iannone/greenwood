@@ -464,6 +464,64 @@ def test_missing_visit_time_column_in_visits() -> None:
         gw.split_episodes(baseline, visits, id="id", time="time", event="event", visit_time="day")
 
 
+@pytest.mark.parametrize("backend", ["pandas", "polars", "pyarrow"])
+@pytest.mark.parametrize(
+    ("table", "column"),
+    [("baseline", "id"), ("baseline", "time"), ("visits", "id"), ("visits", "day")],
+)
+def test_missing_ids_and_times_raise(
+    simple_baseline: pd.DataFrame,
+    simple_visits: pd.DataFrame,
+    backend: str,
+    table: str,
+    column: str,
+) -> None:
+    # A missing visit time used to give an interval with a missing bound. The model fit then
+    # dropped that row, and the subject's event with it.
+    frames: dict[str, Any] = {"baseline": simple_baseline, "visits": simple_visits}
+    frames[table] = frames[table].assign(
+        **{column: frames[table][column].astype("float64").where(frames[table].index != 1)}
+    )
+    if backend == "polars":
+        pl = pytest.importorskip("polars")
+        frames = {name: pl.from_pandas(frame) for name, frame in frames.items()}
+    elif backend == "pyarrow":
+        pa = pytest.importorskip("pyarrow")
+        frames = {name: pa.Table.from_pandas(frame) for name, frame in frames.items()}
+    with pytest.raises(ValueError, match=rf"'{column}' in {table} has 1 missing value"):
+        gw.split_episodes(**frames, id="id", time="time", event="event", visit_time="day")
+
+
+def test_polars_nan_visit_time_raises() -> None:
+    pl = pytest.importorskip("polars")
+    baseline = pl.DataFrame({"id": [1], "time": [10.0], "event": [1]})
+    visits = pl.DataFrame({"id": [1, 1, 1], "day": [0.0, float("nan"), None], "x": [1, 2, 3]})
+    with pytest.raises(ValueError, match="'day' in visits has 2 missing values?"):
+        gw.split_episodes(baseline, visits, id="id", time="time", event="event", visit_time="day")
+
+
+def test_non_numeric_columns_raise(
+    simple_baseline: pd.DataFrame, simple_visits: pd.DataFrame
+) -> None:
+    columns = {"id": "id", "time": "time", "event": "event", "visit_time": "day"}
+    labels = simple_baseline.assign(event=["dead", "alive", "dead"])
+    with pytest.raises(TypeError, match="'event' must be numeric or boolean"):
+        gw.split_episodes(labels, simple_visits, **columns)
+    dates = simple_visits.assign(day=pd.Timestamp("2024-01-01"))
+    with pytest.raises(TypeError, match="'day' must be numeric"):
+        gw.split_episodes(simple_baseline, dates, **columns)
+
+
+def test_boolean_event_is_accepted(
+    simple_baseline: pd.DataFrame, simple_visits: pd.DataFrame
+) -> None:
+    columns = {"id": "id", "time": "time", "event": "event", "visit_time": "day"}
+    expected = gw.split_episodes(simple_baseline, simple_visits, **columns, format="pandas")
+    flags = simple_baseline.assign(event=simple_baseline["event"].astype(bool))
+    out = gw.split_episodes(flags, simple_visits, **columns, format="pandas")
+    assert out["event"].astype(int).tolist() == expected["event"].tolist()
+
+
 def test_visit_after_end_time_raises() -> None:
     baseline = pd.DataFrame({"id": [1], "time": [5.0], "event": [1]})
     visits = pd.DataFrame({"id": [1], "day": [6.0], "bili": [1.0]})
