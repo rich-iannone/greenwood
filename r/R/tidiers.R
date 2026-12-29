@@ -22,9 +22,9 @@ generics::augment
 #'
 #' What a row holds depends on the model:
 #'
-#' * Regression models ([cox_ph()], [cause_specific_cox()], [fine_gray()], [aft()],
-#'   [royston_parmar()], [piecewise_exponential()], [aalen_additive()], [buckley_james()],
-#'   [mixture_cure()]): one row per coefficient, with `term`, `estimate`, `std_error`,
+#' * Regression models ([cox_ph()], [cause_specific_cox()], [fine_gray()], [aft()], [tobit()],
+#'   [rmst_regression()], [royston_parmar()], [piecewise_exponential()], [aalen_additive()],
+#'   [buckley_james()], [mixture_cure()]): one row per coefficient, with `term`, `estimate`, `std_error`,
 #'   `statistic`, `p_value`, `conf_low`, and `conf_high`.
 #' * Penalized models ([cox_net()], [penalized_fine_gray()], [ipc_ridge()]): one row per
 #'   coefficient, with `term` and `estimate` (and `hazard_ratio` for the Cox models).
@@ -83,6 +83,9 @@ NULL
 #' * [multi_state()]: `n_states`, `states`, and `n_times`.
 #' * [aft()]: `dist`, `n`, `nevent`, `scale`, `Q` (the generalized gamma's shape, missing for the
 #'   other distributions), `threshold`, `loglik`, and `aic`.
+#' * [tobit()]: `dist`, `left`, `right`, `n`, `n_left`, `n_uncensored`, `n_right`, `scale`,
+#'   `loglik`, `aic`, and `bic`.
+#' * [rmst_regression()]: `method`, `link`, `estimand`, `tau`, `n`, and `n_event`.
 #' * [parametric()]: `dist`, `n`, `nevent`, `loglik`, `aic`, and `bic`.
 #' * [piecewise_exponential()]: `n_intervals`, `n`, `nevent`, `loglik`, `aic`, `bic`, `df`, and
 #'   `lr_statistic`.
@@ -169,6 +172,14 @@ tidy.penalized_fine_gray <- tidy_table
 #' @rdname tidy_greenwood
 #' @export
 tidy.aft <- tidy_table
+
+#' @rdname tidy_greenwood
+#' @export
+tidy.tobit <- tidy_table
+
+#' @rdname tidy_greenwood
+#' @export
+tidy.rmst_regression <- tidy_table
 
 #' @rdname tidy_greenwood
 #' @export
@@ -371,6 +382,38 @@ glance.aft <- function(x, ...) {
     threshold = x$threshold,
     loglik = ll$loglik,
     aic = ll$aic
+  )
+}
+
+#' @rdname glance_greenwood
+#' @export
+glance.tobit <- function(x, ...) {
+  ll <- information_criteria(stats::logLik(x))
+  glance_row(
+    dist = x$dist,
+    left = x$left,
+    right = x$right,
+    n = x$n,
+    n_left = x$n_left,
+    n_uncensored = x$n_uncensored,
+    n_right = x$n_right,
+    scale = x$scale,
+    loglik = ll$loglik,
+    aic = ll$aic,
+    bic = ll$bic
+  )
+}
+
+#' @rdname glance_greenwood
+#' @export
+glance.rmst_regression <- function(x, ...) {
+  glance_row(
+    method = x$method,
+    link = x$link,
+    estimand = x$estimand,
+    tau = x$tau,
+    n = x$n,
+    n_event = as.integer(x$n_event)
   )
 }
 

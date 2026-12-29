@@ -6,7 +6,7 @@
 #
 # Outputs gzipped CSVs into python/greenwood/data/, with levels.json recording the levels of each
 # factor column so load_dataset() can give them back as categoricals. Provenance: survival for
-# lung, veteran, ovarian, pbc, pbcseq, colon, and mgus2, and smcure for e1684.
+# lung, veteran, ovarian, pbc, pbcseq, colon, mgus2, bladder, and bladder2, and smcure for e1684.
 
 suppressPackageStartupMessages(library(survival))
 if (!requireNamespace("smcure", quietly = TRUE)) {
@@ -33,7 +33,8 @@ write_gz <- function(df, name) {
   cat(sprintf("wrote %-28s %d x %d\n", path, nrow(df), ncol(df)))
 }
 
-data(cancer, package = "survival") # provides lung, veteran, ovarian, pbc, pbcseq, colon, mgus2
+# Provides lung, veteran, ovarian, pbc, pbcseq, colon, mgus2, bladder, and bladder2.
+data(cancer, package = "survival")
 write_gz(lung, "lung")
 write_gz(veteran, "veteran")
 write_gz(ovarian, "ovarian")
@@ -41,6 +42,8 @@ write_gz(pbc, "pbc")
 write_gz(pbcseq, "pbcseq")
 write_gz(colon, "colon")
 write_gz(mgus2, "mgus2")
+write_gz(bladder, "bladder")
+write_gz(bladder2, "bladder2")
 
 # Without the one row that is missing AGE and SEX.
 data(e1684, package = "smcure", envir = environment())

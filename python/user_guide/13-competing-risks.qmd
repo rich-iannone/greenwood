@@ -578,10 +578,10 @@ covariate and an aligned numbers-at-risk table.
 move between several states over time.
 - **Evaluate CIF predictions** with `brier_score_incidence()`,
 `concordance_index_incidence()`, `calibration_incidence()`, and `accuracy_in_time()` from
-[Prediction performance](15-prediction-performance.qmd), which provide discrimination,
+[Prediction performance](16-prediction-performance.qmd), which provide discrimination,
 calibration, and accuracy metrics for cause-specific cumulative incidence.
 - **Machine-learning predictions** with `SurvivalBoost` from
-[Machine learning](16-machine-learning.qmd). Where Fine-Gray assumes log-linear effects and models
+[Machine learning](17-machine-learning.qmd). Where Fine-Gray assumes log-linear effects and models
 one cause at a time, `SurvivalBoost` estimates all CIFs jointly using gradient-boosted trees,
 capturing non-linear effects and interactions automatically.
 - **Generate synthetic data** with `simulate_competing_risks()` for testing, benchmarking, or

@@ -77,6 +77,8 @@ save_dataset(pbc, "pbc")
 save_dataset(pbcseq, "pbcseq")
 save_dataset(colon, "colon")
 save_dataset(mgus2, "mgus2")
+save_dataset(bladder, "bladder")
+save_dataset(bladder2, "bladder2")
 
 # As in the Python package, without the one row that is missing AGE and SEX.
 data(e1684, package = "smcure", envir = environment())

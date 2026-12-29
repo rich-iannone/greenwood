@@ -51,6 +51,9 @@ reference:
       - maxcombo_test
       - rmst_test
       - pairwise_rmst_test
+      - rmst_regression
+      - rmst_regression_predict
+      - rmst_regression_table
       - logrank_n_events
 
   - title: Cox models
@@ -80,6 +83,9 @@ reference:
       - aft_residuals
       - aft_table
       - test_distributions
+      - tobit
+      - tobit_predict
+      - tobit_table
       - parametric
       - parametric_predict
       - compare_distributions
@@ -162,6 +168,8 @@ reference:
 
   - title: Datasets
     contents:
+      - bladder
+      - bladder2
       - colon
       - e1684
       - lung

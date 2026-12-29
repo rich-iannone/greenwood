@@ -250,4 +250,5 @@ are identical. The divergence begins exactly where the trajectory changes.
 
 Time-varying covariates require more data preparation than a static model, but the tradeoff
 is hazard ratios that reflect the covariate at the time of each event rather than a single
-snapshot.
+snapshot. The same counting-process response also models events that can recur, as shown in
+[Recurrent events](15-recurrent-events.qmd).

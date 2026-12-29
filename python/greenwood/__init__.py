@@ -60,6 +60,7 @@ from ._penalized import CoxNet, CoxNetCVResult, cv_coxnet
 from ._power import logrank_n_events, logrank_power, logrank_sample_size
 from ._resample import cross_validate
 from ._rmst import RMSTResult, pairwise_rmst_test, rmst_diff, rmst_test
+from ._rmst_regression import RMSTRegression
 from ._simulate import SimulatedCompetingRisks, simulate_competing_risks
 from ._surv import CensoringType, Surv, first_event
 from ._survival_boost import SurvivalBoost
@@ -71,6 +72,7 @@ from ._tests import (
     pairwise_logrank_test,
     trend_test,
 )
+from ._tobit import Tobit
 from ._turnbull import Turnbull
 from ._tvc import split_episodes
 from ._univariate import Parametric, compare_distributions
@@ -133,6 +135,8 @@ __all__ = [
     "ZPHWindowResult",
     "SmoothHRResult",
     "AFT",
+    "Tobit",
+    "RMSTRegression",
     "BuckleyJames",
     "PiecewiseExponential",
     "AalenJohansen",

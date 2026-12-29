@@ -221,6 +221,59 @@
 #' head(mgus2)
 "mgus2"
 
+#' Recurrence of bladder cancer
+#'
+#' A trial of thiotepa against placebo in 85 patients with superficial bladder tumours, followed
+#' for recurrences. Each patient has four rows, one for each of the first four recurrences, which
+#' is the layout of a marginal model in which every recurrence has its own time from the start of
+#' the study. [bladder2] has the same trial in counting-process form.
+#'
+#' @format A data frame with 340 rows and 7 columns:
+#' \describe{
+#'   \item{id}{Patient id.}
+#'   \item{rx}{Treatment: 1 is placebo, 2 is thiotepa.}
+#'   \item{number}{The initial number of tumours (8 means 8 or more).}
+#'   \item{size}{The size in centimetres of the largest initial tumour.}
+#'   \item{stop}{Months from the start of the study to the recurrence or the end of follow-up.}
+#'   \item{event}{Recurrence: 0 is censored, 1 is a recurrence.}
+#'   \item{enum}{Which recurrence the row is for, from 1 to 4.}
+#' }
+#'
+#' Fit the marginal model with `Surv(stop, event) ~ ... + strata(enum)` and `cluster = id`.
+#'
+#' @source Wei LJ, Lin DY, and Weissfeld L (1989). Regression analysis of multivariate incomplete
+#'   failure time data by modeling marginal distributions. *Journal of the American Statistical
+#'   Association*, 84, 1065-1073.
+#'
+#' @examples
+#' cox_ph(Surv(stop, event) ~ rx + number + size + strata(enum), data = bladder, cluster = id)
+"bladder"
+
+#' Recurrence of bladder cancer, in counting-process form
+#'
+#' The trial of [bladder], with one row for each interval between recurrences. A patient's first
+#' row starts at 0, each later one starts at the previous recurrence, and the last ends at a
+#' recurrence or at the end of follow-up. It's the layout of the Andersen-Gill model and of the
+#' Prentice-Williams-Peterson models.
+#'
+#' @format A data frame with 178 rows and 8 columns:
+#' \describe{
+#'   \item{id}{Patient id.}
+#'   \item{rx}{Treatment: 1 is placebo, 2 is thiotepa.}
+#'   \item{number}{The initial number of tumours (8 means 8 or more).}
+#'   \item{size}{The size in centimetres of the largest initial tumour.}
+#'   \item{start, stop}{The interval, in months from the start of the study.}
+#'   \item{event}{Recurrence at `stop`: 0 is no, 1 is yes.}
+#'   \item{enum}{The interval's number for the patient, from 1.}
+#' }
+#'
+#' @source Andersen PK and Gill RD (1982). Cox's regression model for counting processes: a large
+#'   sample study. *Annals of Statistics*, 10, 1100-1120.
+#'
+#' @examples
+#' cox_ph(Surv(start, stop, event) ~ rx + number + size, data = bladder2, cluster = id)
+"bladder2"
+
 #' ECOG melanoma trial E1684
 #'
 #' The Eastern Cooperative Oncology Group trial E1684 of high-dose interferon alfa-2b as adjuvant

@@ -18,6 +18,8 @@ def test_available_datasets() -> None:
         "pbcseq",
         "colon",
         "mgus2",
+        "bladder",
+        "bladder2",
         "e1684",
     }
 
@@ -39,6 +41,19 @@ def test_load_pbcseq() -> None:
     # key columns for TVC usage
     for col in ("id", "day", "bili", "albumin", "futime", "status"):
         assert col in df.columns
+
+
+def test_load_bladder() -> None:
+    # The marginal layout has four rows per patient, and the counting-process one a row per
+    # interval between recurrences.
+    marginal = data.load_dataset("bladder", backend="polars")
+    assert marginal.shape == (340, 7)
+    assert marginal["enum"].unique().sort().to_list() == [1, 2, 3, 4]
+    assert marginal["id"].n_unique() == 85
+    counting = data.load_dataset("bladder2", backend="polars")
+    assert counting.shape == (178, 8)
+    assert counting["id"].n_unique() == 85
+    assert (counting["start"] < counting["stop"]).all()
 
 
 def test_load_polars_backend() -> None:

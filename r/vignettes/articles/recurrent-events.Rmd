@@ -1,0 +1,156 @@
+---
+title: "Recurrent events"
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>"
+)
+```
+
+Some events can happen more than once to the same subject: tumour recurrences, hospital
+admissions, or infections. A subject prone to recurrences tends to have several, so a subject's
+events aren't independent. There are four standard ways to extend the Cox model to recurrent
+events. They differ in who is at risk of each event and in the time scale, so each answers a
+slightly different question. All four use a robust variance clustered on the subject, which
+accounts for the correlation between a subject's events.
+
+This article fits the four models to the bladder cancer trial with `cox_ph()` and its `cluster`
+argument.
+
+```{r}
+library(greenwood)
+```
+
+## The bladder cancer data
+
+In this trial, 85 patients with superficial bladder tumours were randomized to placebo or to
+thiotepa and followed for recurrences. The package has two layouts of the data. `bladder2` is in
+counting-process form, with one row per interval between recurrences. A patient's first interval
+starts at 0, each later one starts at the previous recurrence, and the last ends at a recurrence
+or at the end of follow-up. Patient 12 had recurrences at 3, 16, and 23 months.
+
+```{r}
+bladder2[bladder2$id == 12, ]
+```
+
+`rx` is the treatment (1 is placebo, 2 is thiotepa), `number` the initial number of tumours,
+`size` the size of the largest one in centimetres, and `enum` counts each patient's intervals.
+
+`bladder` has the layout of the marginal model, with four rows per patient, one for each of the
+first four recurrences. A row's `stop` is the time from the start of the study to that
+recurrence, or to the end of follow-up if it never happened. Patient 8 had one recurrence, at 5
+months, and was followed to 18 months.
+
+```{r}
+bladder[bladder$id == 8, ]
+```
+
+## The Andersen-Gill model
+
+The Andersen-Gill (AG) model treats the recurrences as events of one counting process with a
+common baseline hazard. A patient is at risk from the start of follow-up to its end, and the
+hazard of a recurrence doesn't depend on how many came before. The response
+`Surv(start, stop, event)` carries each interval, and `cluster = id` groups the intervals of each
+patient for the robust variance.
+
+```{r}
+ag <- cox_ph(Surv(start, stop, event) ~ rx + number + size, data = bladder2, cluster = id)
+ag
+```
+
+A `cluster(id)` term in the formula does the same as the `cluster` argument.
+
+The model-based standard errors treat every interval as if it came from a different patient, so
+they're too small when some patients are more prone to recurrences than others. The robust
+variance sums each patient's contributions before forming the sandwich. The fit keeps the
+model-based variance as `naive_var`.
+
+```{r}
+data.frame(
+  term = names(coef(ag)),
+  naive_se = sqrt(diag(ag$naive_var)),
+  robust_se = sqrt(diag(vcov(ag))),
+  row.names = NULL
+)
+```
+
+## The Prentice-Williams-Peterson models
+
+The Prentice-Williams-Peterson (PWP) models are conditional. A patient is at risk of the k-th
+recurrence only after the (k - 1)-th, and each recurrence number gets its own baseline hazard
+through `strata(enum)`. In the total-time version, time is measured from the start of the study.
+
+```{r}
+pwp_tt <- cox_ph(
+  Surv(start, stop, event) ~ rx + number + size + strata(enum),
+  data = bladder2, cluster = id
+)
+pwp_tt
+```
+
+In the gap-time version, the clock restarts at each recurrence, so the response is the length of
+each interval.
+
+```{r}
+bladder2$gtime <- bladder2$stop - bladder2$start
+pwp_gt <- cox_ph(
+  Surv(gtime, event) ~ rx + number + size + strata(enum),
+  data = bladder2, cluster = id
+)
+pwp_gt
+```
+
+## The Wei-Lin-Weissfeld marginal model
+
+The Wei-Lin-Weissfeld (WLW) model treats each recurrence number as its own endpoint, with its own
+baseline hazard, and every patient is at risk of every recurrence from the start of the study.
+That's the layout of `bladder`, where a recurrence that never happened is censored at the end of
+follow-up.
+
+```{r}
+wlw <- cox_ph(
+  Surv(stop, event) ~ rx + number + size + strata(enum),
+  data = bladder, cluster = id
+)
+wlw
+```
+
+## Comparing the models
+
+With `exponentiate = TRUE`, `as.data.frame()` gives the hazard ratios and their confidence
+limits.
+
+```{r}
+fits <- list(
+  "Andersen-Gill" = ag,
+  "PWP total time" = pwp_tt,
+  "PWP gap time" = pwp_gt,
+  "WLW marginal" = wlw
+)
+effects <- lapply(names(fits), function(name) {
+  table <- as.data.frame(fits[[name]], exponentiate = TRUE)
+  cbind(model = name, table[table$term == "rx", c("estimate", "conf_low", "conf_high", "p_value")])
+})
+do.call(rbind, effects)
+```
+
+Every model points to fewer recurrences under thiotepa, with a hazard ratio between about 0.56
+and 0.76, but none of the confidence intervals excludes 1. The conditional PWP models give the
+smallest effects. The marginal WLW model gives the largest, since each recurrence is timed from
+the start of the study, so a delay in the first carries over into the time to every later one.
+
+The models differ only in the data layout and the formula, which together set who is at risk of
+each event:
+
+| Model | Response | Strata | Data |
+|---|---|---|---|
+| Andersen-Gill | `Surv(start, stop, event)` | none | `bladder2` |
+| PWP total time | `Surv(start, stop, event)` | `strata(enum)` | `bladder2` |
+| PWP gap time | `Surv(stop - start, event)` | `strata(enum)` | `bladder2` |
+| WLW marginal | `Surv(stop, event)` | `strata(enum)` | `bladder` |
+
+The AG model suits recurrences whose rate, not their order, is of interest. The PWP models suit a
+risk that changes after each event, with gap time when the process renews at each event. The WLW
+model suits recurrence numbers that are endpoints of their own interest.

@@ -433,7 +433,7 @@ multi-state models.
 Elastic-net Cox models with cross-validation, survival trees, random survival forests, extra
 trees, and gradient boosting.
 
-[Machine learning →](user_guide/16-machine-learning.qmd)
+[Machine learning →](user_guide/17-machine-learning.qmd)
 :::
 
 ::: {.gwh-card}
@@ -444,7 +444,7 @@ trees, and gradient boosting.
 Concordance, time-dependent AUC, Brier scores and calibration, to compare any models on patients
 they haven't seen.
 
-[Prediction performance →](user_guide/15-prediction-performance.qmd)
+[Prediction performance →](user_guide/16-prediction-performance.qmd)
 :::
 
 ::: {.gwh-card}

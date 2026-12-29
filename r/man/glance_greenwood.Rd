@@ -9,6 +9,8 @@
 \alias{glance.aalen_johansen}
 \alias{glance.multi_state}
 \alias{glance.aft}
+\alias{glance.tobit}
+\alias{glance.rmst_regression}
 \alias{glance.parametric}
 \alias{glance.piecewise_exponential}
 \alias{glance.royston_parmar}
@@ -39,6 +41,10 @@
 \method{glance}{multi_state}(x, ...)
 
 \method{glance}{aft}(x, ...)
+
+\method{glance}{tobit}(x, ...)
+
+\method{glance}{rmst_regression}(x, ...)
 
 \method{glance}{parametric}(x, ...)
 
@@ -99,6 +105,9 @@ frailty columns are \code{NA} without a frailty term).
 \item \code{\link[=multi_state]{multi_state()}}: \code{n_states}, \code{states}, and \code{n_times}.
 \item \code{\link[=aft]{aft()}}: \code{dist}, \code{n}, \code{nevent}, \code{scale}, \code{Q} (the generalized gamma's shape, missing for the
 other distributions), \code{threshold}, \code{loglik}, and \code{aic}.
+\item \code{\link[=tobit]{tobit()}}: \code{dist}, \code{left}, \code{right}, \code{n}, \code{n_left}, \code{n_uncensored}, \code{n_right}, \code{scale},
+\code{loglik}, \code{aic}, and \code{bic}.
+\item \code{\link[=rmst_regression]{rmst_regression()}}: \code{method}, \code{link}, \code{estimand}, \code{tau}, \code{n}, and \code{n_event}.
 \item \code{\link[=parametric]{parametric()}}: \code{dist}, \code{n}, \code{nevent}, \code{loglik}, \code{aic}, and \code{bic}.
 \item \code{\link[=piecewise_exponential]{piecewise_exponential()}}: \code{n_intervals}, \code{n}, \code{nevent}, \code{loglik}, \code{aic}, \code{bic}, \code{df}, and
 \code{lr_statistic}.

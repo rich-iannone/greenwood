@@ -466,7 +466,9 @@ gw.tidy(cox_cluster, format="polars")
 ```
 
 Clustered sandwich standard errors are wider than model-based ones, reflecting the loss of
-information from within-cluster correlation.
+information from within-cluster correlation. Recurrent events are a common case, with each
+subject's events forming a cluster. [Recurrent events](15-recurrent-events.qmd) fits the
+Andersen-Gill, Prentice-Williams-Peterson, and Wei-Lin-Weissfeld models this way.
 
 ## Shared frailty for clustered hazards
 
@@ -876,7 +878,7 @@ risk[:5]
 These risk scores rank subjects by predicted hazard. You can pass them directly to
 `concordance_index()` to measure how well the penalized model discriminates high-risk from low-risk
 subjects, or feed them into `calibration()` to check whether predicted and observed risks agree. See
-[Prediction performance](15-prediction-performance.qmd) for details on both metrics.
+[Prediction performance](16-prediction-performance.qmd) for details on both metrics.
 
 ### Visualizing predicted survival curves
 
@@ -1187,5 +1189,5 @@ You can now fit a Cox model, read hazard ratios, and assess overall fit.
 computes residuals, predicts survival curves, and adds robust variance and stratification.
 - [Parametric survival models](11-parametric-models.qmd) offers an alternative modeling approach
 when you are willing to specify the shape of the survival distribution.
-- [Prediction performance](15-prediction-performance.qmd) evaluates how well a fitted model
+- [Prediction performance](16-prediction-performance.qmd) evaluates how well a fitted model
 discriminates and calibrates.

@@ -1,0 +1,242 @@
+---
+title: Recurrent events
+guide-section: "Multiple events"
+---
+
+```{python}
+#| echo: false
+#| output: false
+import great_docs as gd
+
+gd.enable_tbl_preview(n_head=8, n_tail=3)
+```
+
+Some events can happen more than once to the same subject: tumour recurrences, hospital
+admissions, infections, or equipment failures. Analyzing only the first event throws away
+information, but the later events of a subject are not independent of the earlier ones. A subject
+prone to recurrences tends to have several. There are four standard ways to extend the Cox model to
+recurrent events. They differ in who is at risk of each event and in what the time scale is, so each
+answers a slightly different question. All four use a robust (sandwich) variance clustered on the
+subject to account for the correlation between a subject's events.
+
+This page fits the four models to the bladder cancer trial with `~~greenwood.CoxPH` and its
+`cluster=` argument.
+
+## The bladder cancer data
+
+In this trial, 85 patients with superficial bladder tumours were randomized to placebo or to
+thiotepa and followed for recurrences, which were removed at each visit. Greenwood bundles two
+layouts of the data. The `bladder2` dataset is in counting-process form: one row per interval
+between recurrences. A patient's first interval starts at 0, each later interval starts at the
+previous recurrence, and the last one ends at a recurrence or at the end of follow-up.
+
+```{python}
+import greenwood as gw
+import polars as pl
+
+# Load the counting-process layout: one row per interval between recurrences
+bladder2 = gw.load_dataset("bladder2", backend="polars")
+
+# Patient 12 had recurrences at 3, 16, and 23 months
+bladder2.filter(pl.col("id") == 12)
+```
+
+The columns are the treatment `rx` (1 is placebo, 2 is thiotepa), the initial number of tumours
+`number`, the size of the largest initial tumour `size` in centimetres, the interval
+`(start, stop]` in months, the recurrence indicator `event`, and `enum`, which counts the
+intervals of each patient. The data hold at most four recurrences per patient.
+
+The `bladder` dataset has the layout of the marginal model, with four rows per patient, one for
+each of the first four recurrences. Each row's `stop` is the time from the start of the study to
+that recurrence, or to the end of follow-up if it never happened.
+
+```{python}
+# Load the marginal layout: one row per patient for each of the first four recurrences
+bladder = gw.load_dataset("bladder", backend="polars")
+
+# Patient 8 had one recurrence at 5 months and was followed to 18 months
+bladder.filter(pl.col("id") == 8)
+```
+
+## The Andersen-Gill model
+
+The Andersen-Gill (AG) model treats the recurrences as events of one counting process with a
+common baseline hazard. A patient stays at risk from the start of follow-up to its end, and the
+model assumes that the hazard of a recurrence does not depend on how many recurrences came before.
+The counting-process response `Surv(start, stop, event)` carries each interval, and
+`cluster="id"` groups the intervals of each patient for the robust variance.
+
+```{python}
+# Andersen-Gill model: one baseline hazard for every recurrence, robust variance by patient
+ag = gw.CoxPH().fit("Surv(start, stop, event) ~ rx + number + size", data=bladder2, cluster="id")
+
+# Display the coefficient table
+ag
+```
+
+The hazard ratio for thiotepa is about 0.63. The model reports `robust (sandwich)` standard
+errors because of the cluster. A `cluster(id)` term in the formula does the same thing as the
+`cluster=` argument.
+
+### Why the robust variance matters
+
+The usual (naive) standard errors from the partial likelihood treat every interval as if it came
+from a different patient. With recurrent events, that is not true, and the naive standard errors
+are too small when some patients are more prone to recurrences than others. The robust variance
+sums each patient's contributions to the score before forming the sandwich, so it accounts for
+the correlation however it arises.
+
+```{python}
+# Compare the naive and robust standard errors of the Andersen-Gill model
+pl.DataFrame(
+    {
+        "term": ag.term_names_,
+        "naive_se": ag.naive_std_error_,
+        "robust_se": ag.std_error_,
+    }
+)
+```
+
+The robust standard error of the treatment effect is about a third larger than the naive one,
+enough to move its p-value from about 0.02 to about 0.08.
+
+## The Prentice-Williams-Peterson models
+
+The Prentice-Williams-Peterson (PWP) models are conditional. A patient is at risk of the k-th
+recurrence only after the (k - 1)-th has happened, and each recurrence number gets its own baseline
+hazard through `strata(enum)`. This lets the risk change as recurrences accumulate, which is often
+more realistic than the single baseline hazard of the AG model.
+
+In the total-time version (PWP-TT), time is still measured from the start of the study, so the
+same counting-process data are used with a stratum for each recurrence number.
+
+```{python}
+# PWP total-time model: a baseline hazard for each recurrence number, time from study entry
+pwp_tt = gw.CoxPH().fit(
+    "Surv(start, stop, event) ~ rx + number + size + strata(enum)", data=bladder2, cluster="id"
+)
+
+# Display the coefficient table
+pwp_tt
+```
+
+In the gap-time version (PWP-GT), the clock restarts at each recurrence, so time is measured from
+the previous event. The response is the length of each interval.
+
+```{python}
+# Gap time: the length of each interval between recurrences
+bladder2_gap = bladder2.with_columns(gtime=pl.col("stop") - pl.col("start"))
+
+# PWP gap-time model: a baseline hazard for each recurrence number, time from the last event
+pwp_gt = gw.CoxPH().fit(
+    "Surv(gtime, event) ~ rx + number + size + strata(enum)", data=bladder2_gap, cluster="id"
+)
+
+# Display the coefficient table
+pwp_gt
+```
+
+Both PWP models estimate a smaller treatment effect than the AG model. Conditioning on the previous
+recurrences removes some of the between-patient differences that the AG model attributes to the
+covariates.
+
+## The Wei-Lin-Weissfeld marginal model
+
+The Wei-Lin-Weissfeld (WLW) model takes a marginal view. Each recurrence number is its own
+endpoint, with its own baseline hazard, and every patient is at risk of every recurrence from the
+start of the study, whether or not the earlier ones have happened. This is the layout of the
+`bladder` dataset, where a recurrence that never happened is censored at the end of follow-up.
+
+```{python}
+# WLW marginal model: every patient at risk of each of the first four recurrences from time 0
+wlw = gw.CoxPH().fit(
+    "Surv(stop, event) ~ rx + number + size + strata(enum)", data=bladder, cluster="id"
+)
+
+# Display the coefficient table
+wlw
+```
+
+The WLW coefficient is an average of the effects on the time to the first, second, third, and
+fourth recurrences. It is often larger than the conditional estimates. Each later recurrence is
+timed from the start of the study, so a delay in the first recurrence carries over into the time
+to every later one. Here the hazard ratio is about 0.56.
+
+## Comparing the four models
+
+Putting the treatment effects side by side shows how much the choice of model matters.
+`~~greenwood.CoxPH.to_frame()` with `exponentiate=True` gives the hazard ratios and their
+confidence limits.
+
+```{python}
+# Collect the treatment hazard ratio from each model
+fits = {
+    "Andersen-Gill": ag,
+    "PWP total time": pwp_tt,
+    "PWP gap time": pwp_gt,
+    "WLW marginal": wlw,
+}
+pl.concat(
+    [
+        fit.to_frame(format="polars", exponentiate=True)
+        .filter(pl.col("term") == "rx")
+        .select(
+            pl.lit(name).alias("model"),
+            pl.col("estimate").alias("hazard_ratio"),
+            "conf_low",
+            "conf_high",
+            "p_value",
+        )
+        for name, fit in fits.items()
+    ]
+)
+```
+
+Every model points to fewer recurrences under thiotepa, but none of the confidence intervals
+excludes 1 at the 5% level. The number of initial tumours is a strong predictor of recurrence in
+all four.
+
+::: {.callout-tip}
+## Choosing a model
+
+- **Andersen-Gill**: use it when the recurrences are similar events and their rate, rather than
+their order, is of interest. It is the most efficient when its assumption of a common baseline
+hazard holds.
+- **PWP total time** and **PWP gap time**: use them when the risk changes after each event, or when
+the effect on the second recurrence given a first is the question. Use gap time when the process
+renews after each event, as after a tumour is removed, and total time when calendar time since
+entry drives the risk.
+- **WLW marginal**: use it when each recurrence number is an endpoint of its own interest, such as
+the time to the first and the time to the second recurrence, and you want one effect averaged
+over them.
+:::
+
+::: {.callout-note}
+## Data layout and the risk set
+
+The models differ only in the data layout and in the formula, which together define who is at
+risk of each event. The AG and PWP models use one row per interval (`bladder2`). The WLW model
+uses one row per patient for each possible recurrence (`bladder`), all starting at time 0. In each
+case, pass `cluster=` with the subject identifier so that the standard errors account for the
+correlation between a subject's events.
+:::
+
+## Summary
+
+| Model | Response | Strata | Data layout |
+|---|---|---|---|
+| Andersen-Gill | `Surv(start, stop, event)` | none | one row per interval |
+| PWP total time | `Surv(start, stop, event)` | `strata(enum)` | one row per interval |
+| PWP gap time | `Surv(stop - start, event)` | `strata(enum)` | one row per interval |
+| WLW marginal | `Surv(stop, event)` | `strata(enum)` | one row per possible event |
+
+Each model is fit with `gw.CoxPH().fit(formula, data=..., cluster="id")`.
+
+## Next steps
+
+- [Time-varying covariates](10-time-varying-covariates.qmd) covers the counting-process response
+in more depth, including how to build interval data from repeated measurements.
+- [Cox model diagnostics](09-cox-diagnostics.qmd) checks proportional hazards, which each of these
+models assumes within its strata.
+- [Multi-state models](14-multi-state.qmd) handle processes where subjects move between distinct
+states rather than repeating the same event.

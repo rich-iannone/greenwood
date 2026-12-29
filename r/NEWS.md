@@ -9,8 +9,8 @@
 
 * `split_episodes()` splits follow-up into intervals of constant time-varying covariates.
 
-* The datasets used in the examples come with the package: `colon`, `e1684`, `lung`, `mgus2`,
-  `ovarian`, `pbc`, `pbcseq`, and `veteran`.
+* The datasets used in the examples come with the package: `bladder`, `bladder2`, `colon`,
+  `e1684`, `lung`, `mgus2`, `ovarian`, `pbc`, `pbcseq`, and `veteran`.
 
 * Every table from `kaplan_meier()` starts with a `strata` column (`"all"` for a single curve,
   `"sex=1"` and so on for groups), so the layout is the same for one curve or several.
@@ -34,6 +34,11 @@
 
 * `logrank_test()` (with Fleming-Harrington weights through `rho` and `gamma`),
   `pairwise_logrank_test()`, `trend_test()`, and `maxcombo_test()`.
+
+* `logrank_test()`, `pairwise_logrank_test()`, and `trend_test()` gain `weighting` for the
+  Gehan-Breslow, Tarone-Ware, Peto-Peto, modified Peto-Peto, and modestly weighted tests, with
+  `s_star` and `t_star` for the last. `logrank_test()` gains `strata_combine = "z"` to combine
+  strata on the Z scale.
 
 * `rmst_test()` and `pairwise_rmst_test()` compare restricted mean survival time as a difference,
   ratio, or percentage difference. `rmst_diff()` gives the difference directly.
@@ -63,6 +68,19 @@
   censored linear regressions, and `mixture_cure()` fits a mixture cure model.
 
 * `cox_net()` fits elastic-net Cox models, with `cv_coxnet()` to choose the penalizer.
+
+* `tobit()` fits Tobit regressions for a response censored at a lower limit, an upper limit, or
+  both, with Gaussian or logistic errors. `predict()` gives the linear predictor or the mean of
+  the observed response.
+
+* `rmst_regression()` models the restricted mean survival time (or the restricted mean time lost)
+  given covariates, with an identity or a log link. It fits by inverse probability of censoring
+  weighting, with the censoring curves estimated within `censoring_strata`, or by pseudo-values
+  with robust standard errors.
+
+* A new article, "Recurrent events", fits the Andersen-Gill, Prentice-Williams-Peterson, and
+  Wei-Lin-Weissfeld models with `cox_ph()` and `cluster`, using the new `bladder` and `bladder2`
+  datasets.
 
 ## Trees, forests, and boosting
 

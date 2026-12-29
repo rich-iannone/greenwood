@@ -21,6 +21,12 @@ Available datasets (from R's `survival` package, except `e1684`, which is from `
   plasma-cell malignancy vs death). Build the endpoint from `ptime`/`pstat` (progression)
   and `futime`/`death` with `gw.Outcome.first_event(endpoints={"pcm": ("ptime", "pstat"),
   "death": ("futime", "death")})`.
+- `bladder`: recurrence of bladder cancer (340 x 7), four rows per patient, one for each of the
+  first four recurrences, as needed for a marginal (WLW) model. Use
+  `"Surv(stop, event) ~ ... + strata(enum)"` with `cluster="id"`.
+- `bladder2`: the same trial in counting-process form (178 x 8), one row per interval between
+  recurrences, for Andersen-Gill and PWP models. Use `"Surv(start, stop, event)"` with
+  `cluster="id"`.
 - `e1684`: ECOG E1684 melanoma trial of interferon alpha-2b (284 x 5), a dataset with a cured
   fraction. Use `"Surv(FAILTIME, FAILCENS)"`.
 
@@ -47,6 +53,8 @@ _DATASETS = {
     "pbcseq": "pbcseq.csv.gz",
     "colon": "colon.csv.gz",
     "mgus2": "mgus2.csv.gz",
+    "bladder": "bladder.csv.gz",
+    "bladder2": "bladder2.csv.gz",
     "e1684": "e1684.csv.gz",
 }
 
@@ -104,7 +112,7 @@ def load_dataset(name: str, *, backend: str | None = None) -> Any:
     ----------
     name
         One of `available_datasets()` (e.g., `"lung"`, `"veteran"`, `"ovarian"`, `"pbc"`,
-        `"pbcseq"`, `"colon"`, `"mgus2"`, `"e1684"`).
+        `"pbcseq"`, `"colon"`, `"mgus2"`, `"bladder"`, `"bladder2"`, `"e1684"`).
     backend
         `"pandas"`, `"polars"`, or `"pyarrow"`. When left as `None` (the default), Greenwood
         picks a backend for you: it prefers Polars if it is installed, otherwise uses Pandas,

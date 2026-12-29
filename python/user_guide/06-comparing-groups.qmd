@@ -91,8 +91,9 @@ differences. The Fleming-Harrington, or G-rho, family generalizes the log-rank t
 each event time by a power of the pooled survival probability.
 
 The `rho` parameter controls this. With `rho=0` you get the ordinary log-rank test. With `rho=1` you
-get the Peto-Peto test, a Wilcoxon-type test that gives more weight to early event times and is
-therefore more sensitive to early separation of the curves.
+get a Wilcoxon-type test, close to the Peto-Peto test, that gives more weight to early event times
+and is therefore more sensitive to early separation of the curves. The `gamma` parameter weights by a
+power of one minus the pooled survival instead, which emphasizes late differences.
 
 This returns the same kind of `TestResult` as before, so you can read it the same way. Only the
 weighting has changed, so compare its statistic and p-value against the unweighted test above to see
@@ -102,8 +103,77 @@ how much the emphasis on early event times matters here.
 # Load the lung dataset
 lung = gw.load_dataset("lung", backend="polars")
 
-# Peto-Peto test: rho=1 weights early event times more heavily than the standard log-rank
+# rho=1 weights early event times more heavily than the standard log-rank
 gw.logrank_test("Surv(time, status) ~ sex", rho=1, data=lung)
+```
+
+## Other weight functions
+
+The `weighting=` argument selects the other classical weighted tests. At an event time with $n$
+subjects at risk and $d$ events in the pooled sample, they weight the observed-minus-expected count
+by:
+
+| `weighting=` | Weight | Emphasis |
+|---|---|---|
+| `"fleming_harrington"` (default) | $S(t-)^\rho (1 - S(t-))^\gamma$ | set by `rho` and `gamma` |
+| `"gehan_breslow"` | $n$ | early times, depends on censoring |
+| `"tarone_ware"` | $\sqrt{n}$ | between log-rank and Gehan-Breslow |
+| `"peto_peto"` | $\tilde S(t) = \prod_{t_j \le t} (1 - d_j / (n_j + 1))$ | early times |
+| `"modified_peto_peto"` | $\tilde S(t)\, n / (n + 1)$ | early times |
+| `"modestly_weighted"` | $1 / \max(S(t-), s^*)$ | late times, without penalizing early harm |
+
+The Gehan-Breslow weights are the numbers at risk, so they also respond to the censoring pattern. The
+Peto-Peto weights avoid that by using a survival estimate instead. Every test here uses the
+hypergeometric variance, so the statistics match those of SAS PROC LIFETEST.
+
+```{python}
+# The Tarone-Ware test, with weights between the log-rank and Gehan-Breslow ones
+gw.logrank_test("Surv(time, status) ~ sex", weighting="tarone_ware", data=lung)
+```
+
+### The modestly weighted log-rank test
+
+When a treatment effect is expected to be delayed, as often in immuno-oncology, the
+`gamma`-weighted tests gain power but can declare a treatment effective even when it is uniformly
+worse early on. The modestly weighted test of Magirr and Burman avoids this. Its weights grow as the
+pooled survival falls, like the late-emphasis weights, but stop growing once survival reaches a
+threshold $s^*$. Set the threshold directly with `s_star=`, or as the survival just before a time
+with `t_star=`.
+
+```{python}
+# Weights stop growing once pooled survival falls to 0.5
+gw.logrank_test("Surv(time, status) ~ sex", weighting="modestly_weighted", s_star=0.5, data=lung)
+```
+
+```{python}
+# Weights stop growing at the survival just before one year
+gw.logrank_test("Surv(time, status) ~ sex", weighting="modestly_weighted", t_star=365, data=lung)
+```
+
+With `s_star=1` the weights are all 1 and the test is the log-rank test.
+
+### Stratified weighted tests
+
+Every weighting works with strata. The weights come from each stratum's own pooled risk sets. By
+default the strata's observed-minus-expected counts and variances are summed before the statistic is
+formed. With two groups, `strata_combine="z"` instead combines each stratum's standardized statistic
+$Z_s$, weighting it by the square root of the stratum's unweighted log-rank variance $V_s$:
+
+$$
+Z = \frac{\sum_s \sqrt{V_s}\, Z_s}{\sqrt{\sum_s V_s}}.
+$$
+
+This is the stratified modestly weighted test of Magirr and Jiménez, and it works with any weighting.
+
+```{python}
+# Stratified modestly weighted test, combined on the Z scale
+gw.logrank_test(
+    "Surv(time, status) ~ sex + strata(ph.ecog)",
+    weighting="modestly_weighted",
+    s_star=0.5,
+    strata_combine="z",
+    data=lung,
+)
 ```
 
 Choosing between them is a matter of what alternative you want to detect, and the choice should be
@@ -113,7 +183,7 @@ made before looking at the results rather than by picking whichever gives the sm
 ## Choose the weighting in advance
 
 Running several weighted tests and reporting the most significant one inflates the false positive
-rate. Decide on the test, and its `rho`, based on subject-matter reasoning before you see the data.
+rate. Decide on the test and its weights based on subject-matter reasoning before you see the data.
 :::
 
 ::: {.callout-tip}
@@ -362,6 +432,76 @@ Use the log-rank test when you need a significance test under proportional hazar
 RMST when you want an interpretable effect size that does not require that assumption.
 :::
 
+### Adjusting for covariates with RMST regression
+
+Stratification handles one categorical confounder. To adjust for several covariates at once,
+including continuous ones such as age, model the RMST directly with
+`~~greenwood.RMSTRegression`. It fits a regression for the mean of
+$\min(T, \tau)$ given covariates, $g(E[\min(T, \tau) \mid x]) = x^\top \beta$. With the default
+identity link, each coefficient is a difference in RMST in days, holding the other covariates fixed.
+Like the two-group comparison, the model does not assume proportional hazards.
+
+The default method is inverse probability of censoring weighting (IPCW). A patient whose restricted
+time is known (an event before `tau`, or still followed at `tau`) is weighted by the inverse of the
+probability of remaining uncensored that long, and a patient censored before `tau` gets no weight.
+When censoring may differ between groups, estimate the censoring distribution within each group
+with `censoring_strata=`.
+
+```{python}
+# Adjusted 1-year RMST model, with the censoring curves estimated separately by sex
+# (the one row with a missing ECOG score is dropped automatically)
+fit_rmst = gw.RMSTRegression(tau=365).fit(
+    "Surv(time, status) ~ sex + age + ph.ecog", data=lung, censoring_strata="sex"
+)
+
+# Display the coefficient table
+fit_rmst
+```
+
+Holding age and ECOG grade fixed, women (`sex` of 2) live about 56 more days on average during the
+first year than men, and each step up the ECOG scale costs about 41 days. The standard errors are
+sandwich estimates that include the uncertainty from estimating the censoring weights.
+
+`~~greenwood.RMSTRegression.predict()` returns the fitted 1-year RMST for new covariate profiles.
+
+```{python}
+import polars as pl
+
+# Predicted 1-year RMST for a 65-year-old man and woman, both with an ECOG grade of 1
+profiles = pl.DataFrame({"sex": [1, 2], "age": [65, 65], "ph.ecog": [1, 1]})
+fit_rmst.predict(profiles)
+```
+
+With `link="log"`, an exponentiated coefficient is a ratio of RMSTs. Pass `exponentiate=True` to
+`~~greenwood.RMSTRegression.to_frame()` to put the estimates and the confidence limits on the ratio
+scale.
+
+```{python}
+# Log-link model: exponentiated coefficients are ratios of 1-year RMST
+fit_ratio = gw.RMSTRegression(tau=365, link="log").fit(
+    "Surv(time, status) ~ sex + age + ph.ecog", data=lung, censoring_strata="sex"
+)
+
+# Display the RMST ratios with their confidence limits
+fit_ratio.to_frame(exponentiate=True)
+```
+
+Here women have about 1.23 times the 1-year RMST of men with the same age and ECOG grade.
+
+An alternative to weighting is `method="pseudo"`. Each patient's restricted time is replaced by a
+pseudo-value computed from the Kaplan-Meier RMST, and the pseudo-values are regressed with a
+generalized estimating equation that gives robust standard errors. The two methods usually agree
+closely, as they do here.
+
+```{python}
+# Pseudo-value RMST regression with robust standard errors
+gw.RMSTRegression(tau=365, method="pseudo").fit(
+    "Surv(time, status) ~ sex + age + ph.ecog", data=lung
+)
+```
+
+To model the restricted mean time lost (`tau` minus the RMST) instead, pass `estimand="rmtl"`.
+
 ::: {.callout-note}
 ## RMST vs. log-rank: complementary tools
 
@@ -454,8 +594,8 @@ groups are spaced, not just ordered.
 
 ### Weighted trend tests
 
-Like the log-rank test, the trend test can use Fleming-Harrington weights to emphasize early or late
-differences. With `rho=1`, the Peto-Peto variant emphasizes early event times, which is useful if
+Like the log-rank test, the trend test takes `rho`, `gamma`, and `weighting=` to emphasize early or
+late differences. With `rho=1`, the Peto-Peto variant emphasizes early event times, which is useful if
 you suspect early separation of the curves.
 
 ```{python}
