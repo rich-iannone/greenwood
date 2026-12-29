@@ -12,7 +12,11 @@ trend_test(
   na.action = stats::na.omit,
   scores = NULL,
   rho = 0,
-  gamma = 0
+  gamma = 0,
+  weighting = c("fleming_harrington", "gehan_breslow", "tarone_ware", "peto_peto",
+    "modified_peto_peto", "modestly_weighted"),
+  s_star = NULL,
+  t_star = NULL
 )
 }
 \arguments{
@@ -32,7 +36,14 @@ values, as for \code{\link[=kaplan_meier]{kaplan_meier()}}), or named by the gro
 on.}
 
 \item{rho, gamma}{The Fleming-Harrington weight exponents, each at least 0. The default of 0 for
-both is the log-rank test.}
+both is the log-rank test. They apply only to \code{weighting = "fleming_harrington"}.}
+
+\item{weighting}{The weight function: \code{"fleming_harrington"} (the default), \code{"gehan_breslow"},
+\code{"tarone_ware"}, \code{"peto_peto"}, \code{"modified_peto_peto"}, or \code{"modestly_weighted"}.}
+
+\item{s_star, t_star}{The survival level or the time at which the modestly weighted weights stop
+growing. Give exactly one of them with \code{weighting = "modestly_weighted"}. With \code{t_star}, the
+weights are 1 if there is no event before it.}
 }
 \value{
 A \code{greenwood_test} object, as from \code{\link[=logrank_test]{logrank_test()}}, with 1 degree of freedom. Its
@@ -46,7 +57,7 @@ are ordered, it has more power than \code{\link[=logrank_test]{logrank_test()}},
 }
 \details{
 With scores \eqn{c}, observed minus expected counts \eqn{U}, and their variance \eqn{V} (as in
-\code{\link[=logrank_test]{logrank_test()}}, with the same \code{rho}, \code{gamma}, and strata), the statistic is
+\code{\link[=logrank_test]{logrank_test()}}, with the same weights and strata), the statistic is
 \eqn{(c^\top U)^2 / c^\top V c}, which has a chi-square distribution with 1 degree of freedom.
 Without ties it equals the score test for the scores as a covariate in a Cox model. Adding a
 constant to every score, or multiplying them all by one, doesn't change the test.
