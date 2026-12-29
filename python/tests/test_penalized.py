@@ -432,7 +432,7 @@ def test_cv_coxnet_brier_requires_two_times(data) -> None:  # type: ignore[no-un
 
 def test_cv_coxnet_rejects_interval_censored() -> None:
     y_int = Surv(time=[1, 2, 3, 4], time2=[2, 3, 4, 5], type="interval2")
-    with pytest.raises(NotImplementedError, match="right-censored"):
+    with pytest.raises(ValueError, match="needs right-censored data, not 'interval'"):
         cv_coxnet(y_int, np.zeros((4, 1)))
 
 
