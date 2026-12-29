@@ -901,7 +901,8 @@ def cv_coxnet(
     Parameters
     ----------
     surv
-        A right-censored or counting-process `Surv` response.
+        A right-censored `Surv` response. The fold scores are not defined for counting-process
+        data, though `CoxNet` itself fits it.
         An `Outcome` or a formula string such as `'Surv(time, status == 2) ~ age + sex'` is also
         accepted, with its columns read from `data`. The right-hand side sets `covariates`.
     covariates
@@ -1030,9 +1031,8 @@ def cv_coxnet(
     covariates = bound.designs["covariates"]
     data = bound.data
 
-    from ._metrics import concordance_index, integrated_brier_score
+    from ._metrics import _check_metric_response, concordance_index, integrated_brier_score
     from ._resample import _stratified_kfold_indices, _subset_surv
-    from ._surv import CensoringType
 
     if not (0.0 <= l1_ratio <= 1.0):
         raise ValueError(f"l1_ratio must be in [0, 1], got {l1_ratio}.")
@@ -1049,11 +1049,8 @@ def cv_coxnet(
         if len(brier_times) < 2:
             raise ValueError("metric='brier' requires at least two time points in `times`.")
 
-    if surv.type not in (CensoringType.RIGHT, CensoringType.COUNTING):
-        raise NotImplementedError(
-            f"cv_coxnet supports right-censored and counting-process responses, "
-            f"not {surv.type.value!r}."
-        )
+    # The concordance and the Brier score need right-censored data.
+    _check_metric_response(surv, "cv_coxnet()")
 
     # --- Preprocess: complete-case filter ----------------------------------------
     x_full, _ = _design_matrix(covariates, data)
