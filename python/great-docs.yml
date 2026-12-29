@@ -50,6 +50,7 @@ nav_icons:
     "Piecewise exponential models": layers
     "Competing risks": split
     "Multi-state models": network
+    "Recurrent events": repeat
     "Machine learning": trees
     "Prediction performance": target
     "Glossary": book-open-text
@@ -109,8 +110,8 @@ reference:
   - title: Regression
     desc:
       Cox proportional hazards, parametric AFT models, rank-based Buckley-James regression,
-      Aalen additive hazards, mixture cure models, IPC-weighted ridge regression, and
-      time-varying covariate utilities.
+      Aalen additive hazards, mixture cure models, IPC-weighted ridge regression, Tobit
+      regression for a censored continuous response, and time-varying covariate utilities.
     contents:
       - split_episodes
       - name: CoxPH
@@ -137,6 +138,8 @@ reference:
       - name: MixtureCure
         members: true
       - name: IPCRidge
+        members: true
+      - name: Tobit
         members: true
       - name: RoystonParmar
         members: true
@@ -183,8 +186,8 @@ reference:
   - title: Group comparisons
     desc:
       The log-rank test, MaxCombo test for non-proportional hazards, trend tests for ordered groups,
-      the G-rho (Fleming-Harrington) family, Gray's test for cumulative incidence, and restricted
-      mean survival time (RMST) comparisons.
+      the G-rho (Fleming-Harrington) family, Gray's test for cumulative incidence, restricted mean
+      survival time (RMST) comparisons, and RMST regression.
     contents:
       - logrank_test
       - maxcombo_test
@@ -199,6 +202,8 @@ reference:
       - rmst_diff
       - pairwise_rmst_test
       - name: RMSTResult
+        members: true
+      - name: RMSTRegression
         members: true
       - logrank_n_events
       - logrank_power
