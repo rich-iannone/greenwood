@@ -12,6 +12,10 @@ pairwise_logrank_test(
   na.action = stats::na.omit,
   rho = 0,
   gamma = 0,
+  weighting = c("fleming_harrington", "gehan_breslow", "tarone_ware", "peto_peto",
+    "modified_peto_peto", "modestly_weighted"),
+  s_star = NULL,
+  t_star = NULL,
   correction = c("holm", "bh", "bonferroni", "none")
 )
 }
@@ -29,7 +33,14 @@ A \code{strata()} term, such as \code{Surv(time, status) ~ sex + strata(inst)}, 
 \item{na.action}{What to do with rows that have missing values. The default drops them.}
 
 \item{rho, gamma}{The Fleming-Harrington weight exponents, each at least 0. The default of 0 for
-both is the log-rank test.}
+both is the log-rank test. They apply only to \code{weighting = "fleming_harrington"}.}
+
+\item{weighting}{The weight function: \code{"fleming_harrington"} (the default), \code{"gehan_breslow"},
+\code{"tarone_ware"}, \code{"peto_peto"}, \code{"modified_peto_peto"}, or \code{"modestly_weighted"}.}
+
+\item{s_star, t_star}{The survival level or the time at which the modestly weighted weights stop
+growing. Give exactly one of them with \code{weighting = "modestly_weighted"}. With \code{t_star}, the
+weights are 1 if there is no event before it.}
 
 \item{correction}{The adjustment for multiple comparisons: \code{"holm"} (the default), \code{"bh"},
 \code{"bonferroni"}, or \code{"none"}.}
