@@ -54,18 +54,13 @@ def _censoring_km(time: Array, cause: Array) -> tuple[Array, Array]:
     `finegray`. Returns the censoring times where the curve drops and the survival value
     just after each drop.
     """
-    censor_times = np.unique(time[cause == 0])
-    surv = 1.0
-    drop_times: list[float] = []
-    drop_surv: list[float] = []
-    for c in censor_times:
-        # At-risk for censoring excludes events tied at c (they are nudged just before).
-        n_risk = float((time > c).sum() + ((cause == 0) & (time == c)).sum())
-        d = float(((cause == 0) & (time == c)).sum())
-        surv *= 1.0 - d / n_risk
-        drop_times.append(float(c))
-        drop_surv.append(surv)
-    return np.array(drop_times), np.array(drop_surv)
+    censor_times, d = np.unique(time[cause == 0], return_counts=True)
+    if censor_times.size == 0:
+        return censor_times.astype(float), np.empty(0)
+    # At-risk for censoring excludes events tied at c (they are nudged just before):
+    # count all rows strictly after c, plus the censorings at c.
+    n_risk = time.size - np.searchsorted(np.sort(time), censor_times, side="right") + d
+    return censor_times.astype(float), np.cumprod(1.0 - d / n_risk)
 
 
 def _cif_confidence(cif: Array, se: Array, conf_type: str, z: float) -> tuple[Array, Array]:
