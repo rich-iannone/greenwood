@@ -1,10 +1,12 @@
-r"""Group comparison tests: the log-rank statistic and the G-rho (Fleming-Harrington) family.
+r"""Group comparison tests: the log-rank statistic and its weighted versions.
 
 `logrank_test` compares survival across two or more groups using the weighted log-rank
-statistic. The weight is the Fleming-Harrington $S(t-)^\rho \, (1 - S(t-))^\gamma$ evaluated
-on the pooled Kaplan-Meier estimate, so `rho=0, gamma=0` is the standard log-rank test and
-`rho=1, gamma=0` is the Peto-Peto (Wilcoxon-type) test. This matches R's
-`survival::survdiff` (which exposes the `rho` parameter).
+statistic. By default the weight is the Fleming-Harrington $S(t-)^\rho \, (1 - S(t-))^\gamma$
+evaluated on the pooled Kaplan-Meier estimate, so `rho=0, gamma=0` is the standard log-rank
+test and `rho=1, gamma=0` is the G-rho Peto-Peto test. This matches R's `survival::survdiff`
+(which exposes the `rho` parameter). The `weighting=` argument selects the Gehan-Breslow,
+Tarone-Ware, Peto-Peto, modified Peto-Peto, and modestly weighted (Magirr-Burman) weights
+instead.
 """
 
 from __future__ import annotations
@@ -35,6 +37,110 @@ __all__ = [
 ]
 
 Array = npt.NDArray[Any]
+
+_WEIGHTINGS = {
+    "fleming_harrington": "Fleming-Harrington",
+    "gehan_breslow": "Gehan-Breslow",
+    "tarone_ware": "Tarone-Ware",
+    "peto_peto": "Peto-Peto",
+    "modified_peto_peto": "Modified Peto-Peto",
+    "modestly_weighted": "Modestly weighted log-rank",
+}
+
+
+@dataclass(frozen=True)
+class _Weighting:
+    """The weight function of a weighted log-rank test, checked by `_weighting()`."""
+
+    kind: str = "fleming_harrington"
+    rho: float = 0.0
+    gamma: float = 0.0
+    s_star: float | None = None
+    t_star: float | None = None
+
+    def label(self, noun: str = "test") -> str:
+        """The test's name, such as "Log-rank test" or "G-rho test (rho=1, gamma=0)"."""
+        if self.kind == "fleming_harrington":
+            if self.rho == 0.0 and self.gamma == 0.0:
+                return f"Log-rank {noun}"
+            return f"G-rho {noun} (rho={self.rho:g}, gamma={self.gamma:g})"
+        if self.kind == "modestly_weighted":
+            if self.s_star is not None:
+                return f"Modestly weighted log-rank {noun} (s_star={self.s_star:g})"
+            return f"Modestly weighted log-rank {noun} (t_star={self.t_star:g})"
+        return f"{_WEIGHTINGS[self.kind]} {noun}"
+
+
+def _weighting(
+    weighting: str,
+    rho: float,
+    gamma: float,
+    s_star: float | None,
+    t_star: float | None,
+) -> _Weighting:
+    """Check the weight arguments of the log-rank tests and bundle them."""
+    if weighting not in _WEIGHTINGS:
+        choices = ", ".join(repr(k) for k in _WEIGHTINGS)
+        raise ValueError(f"Unknown weighting {weighting!r}; use one of {choices}.")
+    for name, value in (("rho", rho), ("gamma", gamma)):
+        if not np.isfinite(value) or value < 0:
+            raise ValueError(f"`{name}` must be a finite number of at least 0, not {value!r}.")
+    if weighting != "fleming_harrington" and (rho != 0.0 or gamma != 0.0):
+        raise ValueError("`rho` and `gamma` apply only to weighting='fleming_harrington'.")
+    if weighting != "modestly_weighted":
+        if s_star is not None or t_star is not None:
+            raise ValueError("`s_star` and `t_star` apply only to weighting='modestly_weighted'.")
+        return _Weighting(kind=weighting, rho=float(rho), gamma=float(gamma))
+    if (s_star is None) == (t_star is None):
+        raise ValueError("weighting='modestly_weighted' needs exactly one of `s_star` or `t_star`.")
+    if s_star is not None and not 0.0 < s_star <= 1.0:
+        raise ValueError(f"`s_star` must be a survival probability in (0, 1], not {s_star!r}.")
+    if t_star is not None and not np.isfinite(t_star):
+        raise ValueError(f"`t_star` must be a finite time, not {t_star!r}.")
+    return _Weighting(
+        kind=weighting,
+        s_star=None if s_star is None else float(s_star),
+        t_star=None if t_star is None else float(t_star),
+    )
+
+
+def _event_weights(spec: _Weighting, times: Array, n_risk: Array, n_event: Array) -> Array:
+    r"""The weight at each event time, from the pooled numbers at risk and events.
+
+    The Fleming-Harrington and modestly weighted tests use the left-continuous Kaplan-Meier
+    estimate $S(t-)$. The Peto-Peto weights use $\tilde S(t) = \prod_{t_j \le t} (1 - d_j /
+    (n_j + 1))$, which includes the events at $t$.
+    """
+    with np.errstate(divide="ignore", invalid="ignore"):
+        surv_pool = np.cumprod(np.where(n_risk > 0, 1.0 - n_event / n_risk, 1.0))
+    surv_left = np.concatenate(([1.0], surv_pool[:-1]))
+    kind = spec.kind
+    if kind == "fleming_harrington":
+        return surv_left**spec.rho * (1.0 - surv_left) ** spec.gamma
+    if kind == "gehan_breslow":
+        return n_risk.astype(float)
+    if kind == "tarone_ware":
+        return np.sqrt(n_risk)
+    if kind in ("peto_peto", "modified_peto_peto"):
+        surv_tilde = np.cumprod(1.0 - n_event / (n_risk + 1.0))
+        if kind == "peto_peto":
+            return surv_tilde
+        return surv_tilde * n_risk / (n_risk + 1.0)
+    # Modestly weighted: 1 / max(S(t-), s*), with s* = S(t*-) when given a time.
+    if spec.s_star is not None:
+        floor = spec.s_star
+    else:
+        before = np.flatnonzero(times < spec.t_star)
+        floor = float(surv_pool[before[-1]]) if before.size else 1.0
+    return 1.0 / np.maximum(surv_left, floor)
+
+
+def _stratified(method: str) -> str:
+    """Prefix a test's name with "Stratified", lowercasing its first word unless it's a name."""
+    first = method.split(" ", 1)[0]
+    if first in ("Log-rank", "Linear", "Modified", "Modestly"):
+        method = f"{method[0].lower()}{method[1:]}"
+    return f"Stratified {method}"
 
 
 @dataclass(frozen=True)
@@ -213,14 +319,13 @@ def _logrank_uv(
     weight: Array,
     labels: Array,
     groups: list[Any],
-    rho: float,
-    gamma: float,
+    spec: _Weighting,
 ) -> tuple[Array, Array, Array]:
     """Observed, expected, and the group variance-covariance for one (sub)sample.
 
-    Uses the pooled, left-continuous Kaplan-Meier for the Fleming-Harrington weight and the
-    hypergeometric variance. Returns `(observed, expected, var)` over `groups`; a group with
-    no members contributes zeros.
+    Uses the weights of `spec` from the pooled risk sets and the hypergeometric variance.
+    Returns `(observed, expected, var)` over `groups`. A group with no members contributes
+    zeros.
     """
     n_groups = len(groups)
     times = np.unique(exit_[event])
@@ -239,11 +344,7 @@ def _logrank_uv(
 
     n_risk = n_risk_g.sum(axis=0)
     n_event = n_event_g.sum(axis=0)
-
-    with np.errstate(divide="ignore", invalid="ignore"):
-        surv_pool = np.cumprod(np.where(n_risk > 0, 1.0 - n_event / n_risk, 1.0))
-    surv_left = np.concatenate(([1.0], surv_pool[:-1]))
-    w = surv_left**rho * (1.0 - surv_left) ** gamma
+    w = _event_weights(spec, times, n_risk, n_event)
 
     with np.errstate(divide="ignore", invalid="ignore"):
         expected_rate = np.where(n_risk > 0, n_event / n_risk, 0.0)
@@ -274,33 +375,46 @@ def _logrank_statistic(
     labels: Array,
     groups: list[Any],
     strata: Array | None,
-    rho: float,
-    gamma: float,
+    spec: _Weighting,
+    strata_combine: str = "sum",
 ) -> tuple[float, int, Array, Array]:
     r"""Compute the (optionally stratified) log-rank statistic over `groups`.
 
     A stratified test sums the observed, expected, and variance contributions across strata
     before forming $\chi^2 = U' V^{-1} U$ on a dropped-one basis (matching R `survdiff` with a
-    `strata()` term).
+    `strata()` term). With `strata_combine="z"` (two groups only), each stratum's
+    standardized statistic $Z_s$ is combined as $\sum_s \sqrt{V_s} Z_s / \sqrt{\sum_s V_s}$,
+    where $V_s$ is the stratum's unweighted log-rank variance, and the statistic is its square.
     """
     n_groups = len(groups)
     observed = np.zeros(n_groups)
     expected = np.zeros(n_groups)
     var = np.zeros((n_groups, n_groups))
     if strata is None:
-        observed, expected, var = _logrank_uv(
-            entry, exit_, event, weight, labels, groups, rho, gamma
-        )
-    else:
-        for s in np.unique(strata):
-            m = strata == s
-            o, e, v = _logrank_uv(
-                entry[m], exit_[m], event[m], weight[m], labels[m], groups, rho, gamma
-            )
-            observed += o
-            expected += e
-            var += v
+        observed, expected, var = _logrank_uv(entry, exit_, event, weight, labels, groups, spec)
+        u = observed - expected
+        statistic = float(u[:-1] @ np.linalg.solve(var[:-1, :-1], u[:-1]))
+        return statistic, n_groups - 1, observed, expected
 
+    z_num = 0.0
+    z_den = 0.0
+    for s in np.unique(strata):
+        m = strata == s
+        o, e, v = _logrank_uv(entry[m], exit_[m], event[m], weight[m], labels[m], groups, spec)
+        observed += o
+        expected += e
+        var += v
+        if strata_combine == "z" and v[0, 0] > 0:
+            _, _, v_lr = _logrank_uv(
+                entry[m], exit_[m], event[m], weight[m], labels[m], groups, _Weighting()
+            )
+            z_num += float(np.sqrt(v_lr[0, 0]) * (o[0] - e[0]) / np.sqrt(v[0, 0]))
+            z_den += float(v_lr[0, 0])
+
+    if strata_combine == "z":
+        if z_den <= 0:
+            raise ValueError("No stratum has information about the difference between the groups.")
+        return z_num**2 / z_den, 1, observed, expected
     u = observed - expected
     statistic = float(u[:-1] @ np.linalg.solve(var[:-1, :-1], u[:-1]))
     return statistic, n_groups - 1, observed, expected
@@ -314,16 +428,22 @@ def logrank_test(
     weights: Any = None,
     rho: float = 0.0,
     gamma: float = 0.0,
+    weighting: str = "fleming_harrington",
+    s_star: float | None = None,
+    t_star: float | None = None,
     strata: Any = None,
+    strata_combine: str = "sum",
 ) -> TestResult:
-    r"""Compare survival across groups using the weighted log-rank (G-rho) test.
+    r"""Compare survival across groups using the weighted log-rank test.
 
     Tests whether survival curves differ significantly across two or more groups using a
     chi-square test based on weighted event counts. The test is flexible: with default weights
     (Fleming-Harrington rho=0, gamma=0), it gives equal weight to all event times (standard
-    log-rank). With rho=1, gamma=0 (Peto-Peto), it emphasizes early events where more subjects
-    are at risk. Other rho/gamma combinations allow custom emphasis on different phases of
-    follow-up.
+    log-rank). With rho=1, gamma=0 (the G-rho Peto-Peto test), it emphasizes early events where
+    more subjects are at risk. Other rho/gamma combinations allow custom emphasis on different
+    phases of follow-up. The `weighting` argument selects other classical weights: Gehan-Breslow,
+    Tarone-Ware, Peto-Peto, modified Peto-Peto, and the modestly weighted test for delayed
+    effects.
 
     The test compares observed vs. expected event counts under the null hypothesis of equal
     survival. A large chi-square statistic indicates the groups differ; p-values are
@@ -353,16 +473,46 @@ def logrank_test(
         $S(t-)$ at each event time. The weight is $S(t-)^\rho \, (1-S(t-))^\gamma$.
 
         - `rho=0, gamma=0` (default): Standard log-rank test. Equal weight across all times.
-        - `rho=1, gamma=0`: Peto-Peto (Wilcoxon) test. Emphasizes early events.
-        - `rho=0, gamma=1`: Tarone-Ware. Alternative early-event emphasis.
+        - `rho=1, gamma=0`: G-rho Peto-Peto (Wilcoxon) test. Emphasizes early events.
+        - `rho=0, gamma=1`: Emphasizes late differences, where survival has fallen.
         - Other (rho, gamma): Flexible emphasis. Higher values emphasize the chosen phase.
 
+        They apply only to `weighting="fleming_harrington"`.
+    weighting
+        The weight function. With $n$ the number at risk and $d$ the number of events at an
+        event time $t$, pooled over the groups:
+
+        - `"fleming_harrington"` (default): $S(t-)^\rho \, (1-S(t-))^\gamma$, set by `rho`
+          and `gamma`.
+        - `"gehan_breslow"`: $n$, the Gehan-Breslow generalized Wilcoxon test. Emphasizes
+          early events, and depends on the censoring pattern.
+        - `"tarone_ware"`: $\sqrt{n}$. Between the log-rank and Gehan-Breslow weights.
+        - `"peto_peto"`: $\tilde S(t) = \prod_{t_j \le t} (1 - d_j / (n_j + 1))$, the
+          Peto-Peto-Prentice test. Close to `rho=1`, but $\tilde S$ includes the events at
+          $t$ and adds one to each risk set.
+        - `"modified_peto_peto"`: $\tilde S(t) \, n / (n + 1)$, the Andersen modification.
+        - `"modestly_weighted"`: $1 / \max(S(t-), s^*)$, the modestly weighted log-rank test
+          of Magirr and Burman (2019). The weights grow as survival falls until it reaches
+          $s^*$, then stay constant, which gives power against a delayed effect without
+          rewarding an early harm. Set $s^*$ with `s_star`, or with `t_star` as $S(t^*-)$.
+    s_star, t_star
+        The survival level `s_star` or the time `t_star` at which the modestly weighted
+        weights stop growing. Give exactly one of them with `weighting="modestly_weighted"`.
+        With `t_star`, the weights are 1 if there is no event before `t_star`.
     strata
         Optional stratifying factor, one per observation. Same length as `surv`{.gd-no-link}. When
         provided, the test is computed separately within each stratum, then combined
         (stratified test). Use to control for confounding or variable that affects baseline
         hazard but not group differences. Example: stratify by site to account for
-        site-specific differences in survival while testing an overall group effect.
+        site-specific differences in survival while testing an overall group effect. The
+        weights come from each stratum's own pooled risk sets.
+    strata_combine
+        How a stratified test combines the strata. `"sum"` (default) adds the observed,
+        expected, and variance contributions of the strata, as `survival::survdiff` does.
+        `"z"` combines the strata's standardized statistics $Z_s$ as
+        $\sum_s \sqrt{V_s} Z_s / \sqrt{\sum_s V_s}$, where $V_s$ is the stratum's unweighted
+        log-rank variance (Magirr and Jiménez, 2022), and needs exactly two groups. Without
+        strata the two are the same.
     data
         A data frame (pandas, Polars, PyArrow, DuckDB, a lazy frame, ...) holding the columns named
         by the response, `group`, and `strata`. When `surv`{.gd-no-link} is an `Outcome` or a
@@ -381,19 +531,39 @@ def logrank_test(
         - `df`: Degrees of freedom (number of groups minus one).
         - `p_value`: Upper-tail chi-square p-value. Small values indicate survival curves differ.
         - `method`: Description of the test (e.g., "Log-rank test", "Stratified log-rank test",
-          "G-rho test (rho=1, gamma=0)").
+          "G-rho test (rho=1, gamma=0)", "Tarone-Ware test").
         - `observed`: Dictionary mapping group labels to observed weighted event counts.
         - `expected`: Dictionary mapping group labels to expected event counts under null.
 
     Details
     -------
     The log-rank test uses the hypergeometric variance for the chi-square statistic, matching
-    R's `survival::survdiff`. The pooled Kaplan-Meier survivor curve from all groups combined
-    is used to compute the Fleming-Harrington weights, ensuring the test is consistently
-    weighted regardless of group sample sizes.
+    R's `survival::survdiff`. The pooled risk sets from all groups combined give the weights,
+    ensuring the test is consistently weighted regardless of group sample sizes.
 
     Counting-process data (with entry times) are fully supported, allowing stratification and
     left-truncation (delayed entry).
+
+    References
+    ----------
+    Gehan E.A. (1965). A generalized Wilcoxon test for comparing arbitrarily singly-censored
+    samples. *Biometrika*, 52(1/2), 203-223.
+
+    Tarone R.E. and Ware J. (1977). On distribution-free tests for equality of survival
+    distributions. *Biometrika*, 64(1), 156-160.
+
+    Peto R. and Peto J. (1972). Asymptotically efficient rank invariant test procedures.
+    *Journal of the Royal Statistical Society, Series A*, 135(2), 185-207.
+
+    Andersen P.K., Borgan Ø., Gill R. and Keiding N. (1982). Linear nonparametric tests for
+    comparison of counting processes, with applications to censored survival data.
+    *International Statistical Review*, 50(3), 219-258.
+
+    Magirr D. and Burman C.-F. (2019). Modestly weighted logrank tests. *Statistics in
+    Medicine*, 38(20), 3782-3790.
+
+    Magirr D. and Jiménez J.L. (2022). Stratified modestly-weighted log-rank tests in settings
+    with an anticipated delayed separation of survival curves. *Biometrical Journal*, 65(3).
 
     Examples
     --------
@@ -431,6 +601,21 @@ def logrank_test(
     gw.logrank_test("Surv(time, status) ~ sex", rho=1, gamma=0, data=lung)
     ```
 
+    The Gehan-Breslow and Tarone-Ware weights depend on the number at risk:
+
+    ```{python}
+    gw.logrank_test("Surv(time, status) ~ sex", weighting="tarone_ware", data=lung)
+    ```
+
+    The modestly weighted test guards against a delayed effect. Its weights stop growing once
+    the pooled survival falls to `s_star`:
+
+    ```{python}
+    gw.logrank_test(
+        "Surv(time, status) ~ sex", weighting="modestly_weighted", s_star=0.5, data=lung
+    )
+    ```
+
     Run a stratified test to control for institution. A `strata()` term on the right-hand side
     sets `strata`:
 
@@ -438,7 +623,22 @@ def logrank_test(
     # Compare the sexes within each institution
     gw.logrank_test("Surv(time, status) ~ sex + strata(inst)", data=lung)
     ```
+
+    Combine the strata on the Z scale instead, as the stratified modestly weighted test does:
+
+    ```{python}
+    gw.logrank_test(
+        "Surv(time, status) ~ sex + strata(ph.ecog)",
+        weighting="modestly_weighted",
+        s_star=0.5,
+        strata_combine="z",
+        data=lung,
+    )
+    ```
     """
+    spec = _weighting(weighting, rho, gamma, s_star, t_star)
+    if strata_combine not in ("sum", "z"):
+        raise ValueError(f"Unknown strata_combine {strata_combine!r}; use 'sum' or 'z'.")
     bound = bind_fit_inputs(
         surv,
         data=data,
@@ -479,18 +679,28 @@ def logrank_test(
         raise ValueError("logrank_test needs at least two groups.")
     if np.count_nonzero(event) == 0:
         raise ValueError("No events in the data; the test is undefined.")
+    combine_z = strata_combine == "z" and strata_arr is not None
+    if combine_z and len(groups) != 2:
+        raise ValueError("strata_combine='z' needs exactly two groups.")
 
     statistic, df, observed, expected = _logrank_statistic(
-        entry, exit_, event, weight, labels_all, groups, strata_arr, rho, gamma
+        entry,
+        exit_,
+        event,
+        weight,
+        labels_all,
+        groups,
+        strata_arr,
+        spec,
+        strata_combine="z" if combine_z else "sum",
     )
     p_value = float(chi2.sf(statistic, df))
 
-    if rho == 0.0 and gamma == 0.0:
-        method = "Log-rank test"
-    else:
-        method = f"G-rho test (rho={rho}, gamma={gamma})"
+    method = spec.label()
     if strata is not None:
-        method = f"Stratified {method[0].lower()}{method[1:]}"
+        method = _stratified(method)
+    if combine_z:
+        method = f"{method}, strata combined on the Z scale"
 
     return TestResult(
         statistic=statistic,
@@ -818,6 +1028,9 @@ def pairwise_logrank_test(
     weights: Any = None,
     rho: float = 0.0,
     gamma: float = 0.0,
+    weighting: str = "fleming_harrington",
+    s_star: float | None = None,
+    t_star: float | None = None,
     strata: Any = None,
     correction: str = "holm",
     format: str | None = None,
@@ -854,6 +1067,11 @@ def pairwise_logrank_test(
         Fleming-Harrington weight exponents for the log-rank test (same as `logrank_test`).
         Default `(0, 0)` gives standard log-rank; `(1, 0)` gives Peto-Peto (emphasizes early
         events).
+    weighting, s_star, t_star
+        The weight function, as in `logrank_test`: `"fleming_harrington"` (default),
+        `"gehan_breslow"`, `"tarone_ware"`, `"peto_peto"`, `"modified_peto_peto"`, or
+        `"modestly_weighted"` with `s_star` or `t_star`. Each pair's weights come from the
+        risk sets of its two groups.
     strata
         Optional stratifying factor. When provided, each pairwise test is stratified by this
         factor (computed within each stratum, then combined). Use to control for confounding.
@@ -954,6 +1172,7 @@ def pairwise_logrank_test(
     )
     ```
     """
+    spec = _weighting(weighting, rho, gamma, s_star, t_star)
     bound = bind_fit_inputs(
         surv,
         data=data,
@@ -1001,8 +1220,7 @@ def pairwise_logrank_test(
             labels_all[m],
             [a, b],
             None if strata_arr is None else strata_arr[m],
-            rho,
-            gamma,
+            spec,
         )
         p = float(chi2.sf(stat, dfree))
         raw_p.append(p)
@@ -1023,6 +1241,9 @@ def trend_test(
     scores: Array | None = None,
     rho: float = 0.0,
     gamma: float = 0.0,
+    weighting: str = "fleming_harrington",
+    s_star: float | None = None,
+    t_star: float | None = None,
     strata: Any = None,
 ) -> TestResult:
     r"""Test for linear trend across ordered groups using the log-rank test family.
@@ -1068,6 +1289,10 @@ def trend_test(
         The default of `0`; combined with `rho=1` gives Peto-Peto (Wilcoxon) trend test
         emphasizing early events. See `logrank_test` for more details on Fleming-Harrington
         weighting.
+    weighting, s_star, t_star
+        The weight function, as in `logrank_test`: `"fleming_harrington"` (default),
+        `"gehan_breslow"`, `"tarone_ware"`, `"peto_peto"`, `"modified_peto_peto"`, or
+        `"modestly_weighted"` with `s_star` or `t_star`.
     strata
         Optional stratifying factor. When provided, the trend test is computed separately
         within each stratum, then combined (stratified trend test). Use to control for
@@ -1139,11 +1364,17 @@ def trend_test(
     gw.trend_test("Surv(time, status) ~ ph.ecog", rho=1, gamma=0, data=lung)
     ```
 
-    Use Tarone-Ware weighting to emphasize late differences (gamma=1):
+    Use `gamma=1` to emphasize late differences, where survival has fallen:
 
     ```{python}
-    # Tarone-Ware: gamma=1 gives more weight to late event times
+    # gamma=1 gives more weight to late event times
     gw.trend_test("Surv(time, status) ~ ph.ecog", rho=0, gamma=1, data=lung)
+    ```
+
+    Use the Tarone-Ware weights, the square root of the number at risk:
+
+    ```{python}
+    gw.trend_test("Surv(time, status) ~ ph.ecog", weighting="tarone_ware", data=lung)
     ```
 
     Stratified by sex to control for a confounder:
@@ -1153,6 +1384,7 @@ def trend_test(
     gw.trend_test("Surv(time, status) ~ ph.ecog + strata(sex)", data=lung)
     ```
     """
+    spec = _weighting(weighting, rho, gamma, s_star, t_star)
     bound = bind_fit_inputs(
         surv,
         data=data,
@@ -1215,7 +1447,7 @@ def trend_test(
     # Compute observed, expected, and variance for each group (like logrank_test)
     # Get full statistics across all groups
     observed_all, expected_all, var_all = _logrank_uv(
-        entry, exit_, event, weight, labels_all, groups, rho, gamma
+        entry, exit_, event, weight, labels_all, groups, spec
     )
 
     if strata_arr is None:
@@ -1232,7 +1464,7 @@ def trend_test(
         for s in np.unique(strata_arr):
             m = strata_arr == s
             o, e, v = _logrank_uv(
-                entry[m], exit_[m], event[m], weight[m], labels_all[m], groups, rho, gamma
+                entry[m], exit_[m], event[m], weight[m], labels_all[m], groups, spec
             )
             observed_all_strat += o
             expected_all_strat += e
@@ -1260,11 +1492,9 @@ def trend_test(
 
     p_value = float(chi2.sf(statistic, df))
 
-    method = "Linear trend test"
-    if rho != 0.0 or gamma != 0.0:
-        method = f"G-rho trend test (rho={rho}, gamma={gamma})"
+    method = "Linear trend test" if spec == _Weighting() else spec.label("trend test")
     if strata is not None:
-        method = f"Stratified {method[0].lower()}{method[1:]}"
+        method = _stratified(method)
 
     return TestResult(
         statistic=statistic,
