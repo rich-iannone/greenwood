@@ -7,11 +7,9 @@
 - `brier_score` / `integrated_brier_score`: the inverse-probability-of-censoring-weighted (Graf)
   Brier score at fixed times and its time integral, validated against R's `survival:::brier`.
 
-Concordance, AUC, Brier and competing-risk classification scores here require right-censored
-responses (single-event or multi-state, as appropriate). Harrell concordance also accepts
-counting-process data when every entry precedes the first event, as no comparison is affected.
-Other delayed-entry and left/interval censoring are not accounted for. Calibration based on a
-fitted survival curve has its own requirements.
+The concordance, AUC, and Brier scores need right-censored responses, and their competing-risks
+versions need multi-state right-censored ones. They don't account for delayed entry or for left or
+interval censoring, so other response types are rejected.
 """
 
 from __future__ import annotations
@@ -83,8 +81,7 @@ def concordance_index(surv: Surv | Outcome | str, risk: Any, *, data: Any = None
     Parameters
     ----------
     surv
-        A right-censored `Surv` response (time-to-event data). Counting-process data are also
-        accepted if all entries precede the first event, so the comparable pairs are unchanged.
+        A right-censored `Surv` response (time-to-event data).
         An `Outcome` or a formula response such as `'Surv(time, status == 2)'` is also accepted,
         with its columns read from `data`.
     risk
@@ -107,8 +104,8 @@ def concordance_index(surv: Surv | Outcome | str, risk: Any, *, data: Any = None
     Raises
     ------
     ValueError
-        If the response has an unsupported censoring type or later entry, the risk length is
-        incorrect, or no comparable pairs exist.
+        If the response isn't right-censored, `risk` has the wrong length, or there are no
+        comparable pairs.
 
     Details
     -------
@@ -176,19 +173,7 @@ def concordance_index(surv: Surv | Outcome | str, risk: Any, *, data: Any = None
         estimator="concordance_index()",
     )
     surv = bound.surv
-    from ._surv import CensoringType
-
-    if surv.type == CensoringType.COUNTING:
-        # Keep counting-process cross-validation working when every row is already
-        # under observation at the first event. Later entries need a different kernel.
-        event = surv.event
-        if event.any() and np.any(surv.entry >= surv.stop[event].min()):
-            raise ValueError(
-                "concordance_index() needs right-censored data or counting-process data "
-                "whose entries precede the first event; got 'counting' with later entry."
-            )
-    else:
-        _check_metric_response(surv, "concordance_index()")
+    _check_metric_response(surv, "concordance_index()")
     risk = bound.labels["risk"]
 
     from ._ingest import to_1d_array as _to_1d_array
