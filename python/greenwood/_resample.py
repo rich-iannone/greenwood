@@ -193,8 +193,10 @@ def cross_validate(
         `RoystonParmar(df=3)`). A fresh copy is fit on each training fold, leaving the passed object
         unchanged.
     surv
-        A `Surv` response (time-to-event data). Can be right-censored or counting-process. Weights
-        in the response are carried through the cross-validation.
+        A `Surv` response (time-to-event data). With the concordance metric, counting-process
+        data are supported when all entries in each evaluation fold precede its first event.
+        Brier score and AUC require right-censored data. Weights in the response are carried
+        through the cross-validation.
         An `Outcome` or a formula string such as `'Surv(time, status == 2) ~ age + sex'` is also
         accepted, with its columns read from `data`. The right-hand side sets `covariates`.
     covariates
