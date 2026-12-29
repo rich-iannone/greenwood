@@ -102,7 +102,8 @@ frailty_term <- function(expr) {
 # Build the model frame for a call to one of the estimators, the way lm() does, so `weights`,
 # `subset`, `cluster`, and the formula's variables are evaluated in `data` and rows missing any of
 # them are dropped together. An `istate` argument (the state each row starts in, for multi-state
-# data) and a `frailty_cluster` argument are carried along the same way. `call` is the estimator's
+# data), a `frailty_cluster` argument, and a `censoring_strata` argument are carried along the same
+# way. `call` is the estimator's
 # match.call() and `frame` its parent frame. Only estimators passing `frailty = TRUE` take a
 # `frailty()` term.
 gw_model_frame <- function(call, frame, formula, data = NULL, frailty = FALSE) {
@@ -121,7 +122,10 @@ gw_model_frame <- function(call, frame, formula, data = NULL, frailty = FALSE) {
     env = parts$env
   )
   mf <- call[c(1L, match(
-    c("data", "weights", "subset", "na.action", "cluster", "istate", "frailty_cluster"),
+    c(
+      "data", "weights", "subset", "na.action", "cluster", "istate", "frailty_cluster",
+      "censoring_strata"
+    ),
     names(call),
     0L
   ))]
@@ -178,6 +182,7 @@ gw_model_frame <- function(call, frame, formula, data = NULL, frailty = FALSE) {
     cluster = cluster,
     istate = mf[["(istate)"]],
     frailty_cluster = frailty_cluster,
+    censoring_strata = mf[["(censoring_strata)"]],
     frailty_distribution = parts$frailty$distribution,
     frailty_name = if (is.null(parts$frailty)) NULL else parts$frailty$variable,
     terms = parts$terms,
