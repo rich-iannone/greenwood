@@ -9,6 +9,8 @@ DATASETS <- list(
   pbcseq = c(1945L, 19L),
   colon = c(1858L, 16L),
   mgus2 = c(1384L, 11L),
+  bladder = c(340L, 7L),
+  bladder2 = c(178L, 8L),
   e1684 = c(284L, 5L)
 )
 
@@ -39,6 +41,10 @@ test_that("the codings are the documented ones", {
   expect_identical(levels(mgus2$sex), c("F", "M"))
   expect_false(anyNA(e1684))
   expect_true(all(pbcseq$id %in% pbc$id))
+  expect_identical(sort(unique(bladder$enum)), 1:4)
+  expect_setequal(unique(bladder2$event), c(0, 1))
+  expect_true(all(bladder2$start < bladder2$stop))
+  expect_setequal(bladder2$id, bladder$id)
   # No column carries a leftover label.
   for (name in names(DATASETS)) {
     for (column in get_dataset(name)) {
