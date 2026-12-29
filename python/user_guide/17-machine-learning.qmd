@@ -242,7 +242,7 @@ scores = {
 scores
 ```
 
-See [Prediction performance](15-prediction-performance.qmd) for concordance on held-out data, the
+See [Prediction performance](16-prediction-performance.qmd) for concordance on held-out data, the
 Brier score, and time-dependent AUC (the right way to compare these models).
 
 ## SurvivalBoost: competing-risks gradient boosting
@@ -363,7 +363,7 @@ sb.predict_survival_function(
 ### Evaluating predictions
 
 Because `SurvivalBoost` produces CIF estimates, you can evaluate them with the competing-risks
-metrics from [Prediction performance](15-prediction-performance.qmd). The cause-specific Brier score
+metrics from [Prediction performance](16-prediction-performance.qmd). The cause-specific Brier score
 measures calibration at each time horizon. Lower values mean the predicted probabilities are closer
 to the observed outcomes.
 
@@ -390,7 +390,7 @@ c_index
 
 You can also check calibration (how close the predicted CIFs are to the Aalen-Johansen reference)
 and accuracy in time (classification accuracy at each horizon). See
-[Prediction performance](15-prediction-performance.qmd) for details on all four metrics.
+[Prediction performance](16-prediction-performance.qmd) for details on all four metrics.
 
 ### Model summaries
 
@@ -457,4 +457,4 @@ survival function and CIFs remain mutually consistent regardless of how many cau
 For background on how competing risks are represented and why the cumulative incidence function is
 the right estimand, see [Competing risks](13-competing-risks.qmd). For evaluating CIF predictions
 with discrimination, calibration, and classification metrics, see
-[Prediction performance](15-prediction-performance.qmd).
+[Prediction performance](16-prediction-performance.qmd).
