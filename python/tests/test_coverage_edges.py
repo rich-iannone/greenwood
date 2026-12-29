@@ -192,11 +192,11 @@ def test_coxnet_paths(y, lung) -> None:
 
 
 def test_cross_validate_counting_and_errors(lung) -> None:
-    # Counting-process response exercises the counting branch of the fold subsetter.
+    # The fold scores need right-censored data, so a counting-process response is rejected.
     yc = Surv(time=[0, 0, 0, 0, 0, 0], time2=[2, 4, 6, 3, 5, 7], event=[1, 1, 1, 1, 0, 1])
     x = np.arange(6.0).reshape(-1, 1)
-    out = cross_validate(CoxPH(), yc, x, k=2, seed=23)
-    assert len(out["scores"]) == 2
+    with pytest.raises(ValueError, match="needs right-censored data, not 'counting'"):
+        cross_validate(CoxPH(), yc, x, k=2, seed=23)
     y = Surv(time=lung["time"], event=lung["status"] == 2)
     with pytest.raises(ValueError, match="same number of rows"):
         cross_validate(CoxPH(), y, lung[["age", "sex"]].iloc[:-1])
