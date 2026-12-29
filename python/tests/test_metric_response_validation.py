@@ -125,7 +125,6 @@ def test_response_type_checked_after_formula_binding() -> None:
         gw.concordance_index("Surv(start, stop, event)", risk="risk", data=data)
 
 
-
 @pytest.mark.parametrize("entry", [[0.0, 0.0, 0.0], [0.0, 1.0, 1.5]])
 def test_harrell_counting_before_first_event_matches_right(entry: list[float]) -> None:
     time = [2.0, 9.0, 10.0]
