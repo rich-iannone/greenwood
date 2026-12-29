@@ -552,6 +552,68 @@ survival curve that makes no assumption about its shape, `gw.Turnbull()` fits th
 estimate to the same response.
 :::
 
+## Tobit regression for values at a limit
+
+Censoring isn't only about time. A lab assay can't measure below its limit of detection, so a
+sample under the limit is recorded at the limit itself. Treating those values as exact pulls the
+group means and their differences toward the limit. The Tobit model handles them the way the
+models above handle a censored time. It assumes a latent response
+$y^* = x^\top \beta + \sigma \varepsilon$ with normal (or logistic) errors, of which only
+$y = \min(\max(y^*, a), b)$ is seen, for a lower limit $a$ and an upper limit $b$. A value at the
+lower limit contributes the probability $F((a - x^\top \beta) / \sigma)$ of falling below it, and
+any other value contributes its density.
+
+The example below has 20 lab values in two arms, with a limit of detection of 8. Five of them sit
+at the limit:
+
+```{python}
+# Lab values in two arms, where 8 is the assay's limit of detection
+lab = pl.DataFrame(
+    {
+        "arm": ["A"] * 10 + ["B"] * 10,
+        "value": [
+            8.0, 8.0, 8.0, 8.0, 8.9, 9.5, 9.9, 10.3, 11.0, 11.2,
+            8.0, 9.2, 9.9, 10.0, 10.6, 10.6, 11.3, 11.8, 12.9, 13.0,
+        ],
+    }
+)
+
+# Values at or below 8 are only known to lie at or below it
+tobit = gw.Tobit(left=8.0).fit("value ~ arm", data=lab)
+tobit
+```
+
+The response is the column itself, with no `Surv()`. `left=` sets the lower limit (its default is
+0), and `right=` sets an upper limit for a response that saturates, as an assay with a ceiling
+does. Use `left=-np.inf` for an upper limit alone. A value beyond a limit is censored at that
+limit.
+
+A coefficient is the shift in the latent response, the value the assay would have reported without
+its limit. Arm B's latent mean is about 1.8 units higher than arm A's. The observed values are held
+at 8 or above, so their means differ by less. `predict()` gives both:
+
+```{python}
+arms = pl.DataFrame({"arm": ["A", "B"]})
+
+# The latent means (the linear predictor) and the means of the values the assay would record
+pl.DataFrame(
+    {
+        "arm": ["A", "B"],
+        "latent_mean": tobit.predict(arms),
+        "observed_mean": tobit.predict(arms, type="mean"),
+    }
+)
+```
+
+`~~greenwood.Tobit.to_frame()` gives the coefficient table, and `gw.tidy()` and `gw.glance()` work as
+for the other models. `dist="logistic"` swaps the normal errors for logistic ones, which have
+heavier tails.
+
+```{python}
+# Model-level summary: the limits, the censoring counts, the scale, and the likelihood
+gw.glance(tobit)
+```
+
 ## Flexible parametric (Royston-Parmar) models
 
 The AFT distributions impose a fixed hazard shape. When none of them fits well but you still want
@@ -1298,6 +1360,6 @@ You can now fit, compare, predict from, and diagnose parametric survival models.
 the semiparametric alternative, with the same conceptual framework.
 - [Cox regression](08-cox-regression.qmd) is the semiparametric alternative, useful when you
 prefer not to assume a distribution.
-- [Prediction performance](15-prediction-performance.qmd) evaluates any fitted model,
+- [Prediction performance](16-prediction-performance.qmd) evaluates any fitted model,
 parametric or not.
 - [Competing risks](13-competing-risks.qmd) handles the case of more than one type of event.
