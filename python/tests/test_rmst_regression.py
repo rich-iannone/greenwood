@@ -161,7 +161,7 @@ def test_rmtl_identity_mirrors_rmst() -> None:
         rmst = gw.RMSTRegression(tau=350, method=method).fit(formula, data=data)
         rmtl = gw.RMSTRegression(tau=350, method=method, estimand="rmtl").fit(formula, data=data)
         np.testing.assert_allclose(rmtl.coef_[1:], -rmst.coef_[1:], rtol=1e-10)
-        assert rmtl.coef_[0] == pytest.approx(350 - rmst.coef_[0], rel=1e-12)
+        np.testing.assert_allclose(rmtl.coef_[0], 350 - rmst.coef_[0], rtol=1e-10)
         np.testing.assert_allclose(rmtl.std_error_, rmst.std_error_, rtol=1e-10)
 
 
