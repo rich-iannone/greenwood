@@ -7,19 +7,37 @@
 #' `logrank_test()` tests whether survival differs between two or more groups. It compares the
 #' number of events observed in each group with the number expected if every group had the same
 #' hazard. With the default weights this is the log-rank test. Other weights give the
-#' Fleming-Harrington \eqn{G^{\rho,\gamma}} family.
+#' Fleming-Harrington \eqn{G^{\rho,\gamma}} family and the other classical weighted tests.
 #'
-#' At each event time \eqn{t}, the weight is \eqn{S(t-)^\rho (1 - S(t-))^\gamma}, where \eqn{S} is
-#' the Kaplan-Meier estimate of the pooled sample just before \eqn{t}. `rho = 0, gamma = 0` (the
-#' default) weights every event time equally. `rho = 1, gamma = 0` (the Peto-Peto test) gives more
-#' weight to early times, and `rho = 0, gamma = 1` to late ones. The variance is the
-#' hypergeometric one, and the statistic is the quadratic form of the observed minus expected
-#' counts, which has a chi-square distribution with one fewer degrees of freedom than there are
-#' groups.
+#' At each event time \eqn{t}, with \eqn{n} subjects at risk and \eqn{d} events in the pooled
+#' sample, `weighting` sets the weight:
+#'
+#' * `"fleming_harrington"` (the default): \eqn{S(t-)^\rho (1 - S(t-))^\gamma}, where \eqn{S} is
+#'   the Kaplan-Meier estimate of the pooled sample just before \eqn{t}. `rho = 0, gamma = 0`
+#'   weights every event time equally. `rho = 1, gamma = 0` (the G-rho Peto-Peto test) gives
+#'   more weight to early times, and `rho = 0, gamma = 1` to late ones.
+#' * `"gehan_breslow"`: \eqn{n}, the Gehan-Breslow generalized Wilcoxon test. It weights early
+#'   times heavily, and depends on the censoring pattern.
+#' * `"tarone_ware"`: \eqn{\sqrt{n}}, between the log-rank and Gehan-Breslow weights.
+#' * `"peto_peto"`: \eqn{\tilde S(t) = \prod_{t_j \le t} (1 - d_j / (n_j + 1))}, the
+#'   Peto-Peto-Prentice test. It is close to `rho = 1`, but \eqn{\tilde S} includes the events
+#'   at \eqn{t} and adds one to each risk set.
+#' * `"modified_peto_peto"`: \eqn{\tilde S(t) n / (n + 1)}, Andersen's modification.
+#' * `"modestly_weighted"`: \eqn{1 / \max(S(t-), s^*)}, the modestly weighted log-rank test of
+#'   Magirr and Burman. The weights grow as survival falls until it reaches \eqn{s^*}, then stay
+#'   constant, which gives power against a delayed effect without rewarding an early harm.
+#'   `s_star` sets \eqn{s^*}, or `t_star` sets it to \eqn{S(t^*-)}.
+#'
+#' The variance is the hypergeometric one, and the statistic is the quadratic form of the observed
+#' minus expected counts, which has a chi-square distribution with one fewer degrees of freedom
+#' than there are groups.
 #'
 #' A `strata()` term on the right-hand side gives a stratified test: the observed and expected
 #' counts and their variances are computed within each stratum (with the weights from that
-#' stratum's own pooled curve) and summed before the statistic is formed.
+#' stratum's own pooled risk sets) and summed before the statistic is formed. With
+#' `strata_combine = "z"` and two groups, the strata's standardized statistics \eqn{Z_s} are
+#' combined instead as \eqn{\sum_s \sqrt{V_s} Z_s / \sqrt{\sum_s V_s}}, where \eqn{V_s} is the
+#' stratum's unweighted log-rank variance, and the statistic is the square of the result.
 #'
 #' @param formula A formula with a [Surv()] response on the left and the grouping variables on the
 #'   right, such as `Surv(time, status) ~ sex`. Several variables give one group per combination.
@@ -29,13 +47,41 @@
 #' @param subset An optional expression selecting the rows of `data` to use.
 #' @param na.action What to do with rows that have missing values. The default drops them.
 #' @param rho,gamma The Fleming-Harrington weight exponents, each at least 0. The default of 0 for
-#'   both is the log-rank test.
+#'   both is the log-rank test. They apply only to `weighting = "fleming_harrington"`.
+#' @param weighting The weight function: `"fleming_harrington"` (the default), `"gehan_breslow"`,
+#'   `"tarone_ware"`, `"peto_peto"`, `"modified_peto_peto"`, or `"modestly_weighted"`.
+#' @param s_star,t_star The survival level or the time at which the modestly weighted weights stop
+#'   growing. Give exactly one of them with `weighting = "modestly_weighted"`. With `t_star`, the
+#'   weights are 1 if there is no event before it.
+#' @param strata_combine How a stratified test combines the strata: `"sum"` (the default) adds
+#'   their counts and variances, and `"z"` combines their standardized statistics. `"z"` needs
+#'   two groups. Without strata the two are the same.
 #'
 #' @return A `greenwood_test` object with the `statistic`, the degrees of freedom `df`, the
 #'   `p_value`, a description of the test (`method`), and `groups`, a data frame with one row per
 #'   group: `group` (the group's label), the grouping variables, `n` (the number of rows),
 #'   `observed` and `expected` (the weighted event counts). [as.data.frame()] gives the test as a
 #'   one-row data frame.
+#'
+#' @references
+#' Gehan, E. A. (1965). A generalized Wilcoxon test for comparing arbitrarily singly-censored
+#' samples. *Biometrika*, 52(1/2), 203-223.
+#'
+#' Tarone, R. E. and Ware, J. (1977). On distribution-free tests for equality of survival
+#' distributions. *Biometrika*, 64(1), 156-160.
+#'
+#' Peto, R. and Peto, J. (1972). Asymptotically efficient rank invariant test procedures.
+#' *Journal of the Royal Statistical Society, Series A*, 135(2), 185-207.
+#'
+#' Andersen, P. K., Borgan, O., Gill, R. and Keiding, N. (1982). Linear nonparametric tests for
+#' comparison of counting processes, with applications to censored survival data.
+#' *International Statistical Review*, 50(3), 219-258.
+#'
+#' Magirr, D. and Burman, C.-F. (2019). Modestly weighted logrank tests. *Statistics in
+#' Medicine*, 38(20), 3782-3790.
+#'
+#' Magirr, D. and Jimenez, J. L. (2022). Stratified modestly-weighted log-rank tests in settings
+#' with an anticipated delayed separation of survival curves. *Biometrical Journal*, 65(3).
 #'
 #' @seealso [pairwise_logrank_test()] to compare every pair of groups, [trend_test()] for ordered
 #'   groups, and [maxcombo_test()] when the hazards may not be proportional.
@@ -50,8 +96,14 @@
 #'
 #' logrank_test(Surv(time, status) ~ sex, data = lung)
 #'
-#' # The Peto-Peto test, which weights early differences more
+#' # The G-rho Peto-Peto test, which weights early differences more
 #' logrank_test(Surv(time, status) ~ sex, data = lung, rho = 1)
+#'
+#' # Weights that depend on the number at risk
+#' logrank_test(Surv(time, status) ~ sex, data = lung, weighting = "tarone_ware")
+#'
+#' # The modestly weighted test, for a delayed effect
+#' logrank_test(Surv(time, status) ~ sex, data = lung, weighting = "modestly_weighted", s_star = 0.5)
 #'
 #' # Compare the sexes within each ECOG grade
 #' logrank_test(Surv(time, status) ~ sex + strata(ecog), data = lung)
@@ -62,24 +114,141 @@ logrank_test <- function(formula,
                          subset,
                          na.action = stats::na.omit,
                          rho = 0,
-                         gamma = 0) {
-  check_number(rho, "rho", min = 0)
-  check_number(gamma, "gamma", min = 0)
+                         gamma = 0,
+                         weighting = c(
+                           "fleming_harrington", "gehan_breslow", "tarone_ware", "peto_peto",
+                           "modified_peto_peto", "modestly_weighted"
+                         ),
+                         s_star = NULL,
+                         t_star = NULL,
+                         strata_combine = c("sum", "z")) {
+  spec <- lr_weighting(match.arg(weighting), rho, gamma, s_star, t_star)
+  strata_combine <- match.arg(strata_combine)
   frame <- gw_model_frame(
     match.call(expand.dots = FALSE), parent.frame(), formula, if (missing(data)) NULL else data
   )
   input <- lr_input(frame, "logrank_test()")
-  sums <- lr_sums(input, list(c(rho, gamma)))
+  combine_z <- strata_combine == "z" && input$stratified
+  if (combine_z && nrow(input$keys) != 2L) {
+    stop("`strata_combine = \"z\"` needs exactly two groups.", call. = FALSE)
+  }
+  sums <- lr_sums(input, list(spec))
   observed <- sums$observed[, 1L]
   expected <- sums$expected[, 1L]
-  test <- lr_chisq(observed, expected, sums$var[[1L]])
+  test <- if (combine_z) lr_z_combined(input, spec) else lr_chisq(observed, expected, sums$var[[1L]])
 
-  method <- if (rho == 0 && gamma == 0) {
-    "Log-rank test"
-  } else {
-    sprintf("G-rho test (rho = %s, gamma = %s)", format(rho), format(gamma))
+  method <- lr_label(spec)
+  out <- lr_result(input, frame, test$statistic, test$df, method, observed, expected)
+  if (combine_z) {
+    out$method <- paste0(out$method, ", strata combined on the Z scale")
   }
-  lr_result(input, frame, test$statistic, test$df, method, observed, expected)
+  out
+}
+
+# The weight function of a weighted log-rank test, checked.
+lr_weighting <- function(weighting, rho = 0, gamma = 0, s_star = NULL, t_star = NULL) {
+  check_number(rho, "rho", min = 0)
+  check_number(gamma, "gamma", min = 0)
+  if (weighting != "fleming_harrington" && (rho != 0 || gamma != 0)) {
+    stop("`rho` and `gamma` apply only to `weighting = \"fleming_harrington\"`.", call. = FALSE)
+  }
+  if (weighting != "modestly_weighted") {
+    if (!is.null(s_star) || !is.null(t_star)) {
+      stop("`s_star` and `t_star` apply only to `weighting = \"modestly_weighted\"`.", call. = FALSE)
+    }
+  } else {
+    if (is.null(s_star) == is.null(t_star)) {
+      stop(
+        "`weighting = \"modestly_weighted\"` needs exactly one of `s_star` or `t_star`.",
+        call. = FALSE
+      )
+    }
+    if (!is.null(s_star)) {
+      check_number(s_star, "s_star")
+      if (s_star <= 0 || s_star > 1) {
+        stop("`s_star` must be a survival probability above 0 and at most 1.", call. = FALSE)
+      }
+    }
+    if (!is.null(t_star)) {
+      check_number(t_star, "t_star")
+    }
+  }
+  list(kind = weighting, rho = rho, gamma = gamma, s_star = s_star, t_star = t_star)
+}
+
+# The weight at each event time `time` from the pooled numbers at risk and events. The
+# Fleming-Harrington and modestly weighted tests use the left-continuous Kaplan-Meier estimate,
+# and the Peto-Peto weights the estimate with one added to each risk set, including the events at
+# each time.
+lr_event_weights <- function(spec, time, n_risk, n_event, pooled, left) {
+  switch(spec$kind,
+    fleming_harrington = left^spec$rho * (1 - left)^spec$gamma,
+    gehan_breslow = n_risk,
+    tarone_ware = sqrt(n_risk),
+    peto_peto = cumprod(1 - n_event / (n_risk + 1)),
+    modified_peto_peto = cumprod(1 - n_event / (n_risk + 1)) * n_risk / (n_risk + 1),
+    modestly_weighted = {
+      floor <- if (!is.null(spec$s_star)) {
+        spec$s_star
+      } else if (any(time < spec$t_star)) {
+        pooled[max(which(time < spec$t_star))]
+      } else {
+        1
+      }
+      1 / pmax(left, floor)
+    }
+  )
+}
+
+lr_label <- function(spec, noun = "test") {
+  if (spec$kind == "fleming_harrington") {
+    if (spec$rho == 0 && spec$gamma == 0) {
+      return(paste("Log-rank", noun))
+    }
+    return(sprintf("G-rho %s (rho = %s, gamma = %s)", noun, format(spec$rho), format(spec$gamma)))
+  }
+  if (spec$kind == "modestly_weighted") {
+    star <- if (is.null(spec$s_star)) {
+      paste("t_star =", format(spec$t_star))
+    } else {
+      paste("s_star =", format(spec$s_star))
+    }
+    return(sprintf("Modestly weighted log-rank %s (%s)", noun, star))
+  }
+  name <- c(
+    gehan_breslow = "Gehan-Breslow", tarone_ware = "Tarone-Ware", peto_peto = "Peto-Peto",
+    modified_peto_peto = "Modified Peto-Peto"
+  )[[spec$kind]]
+  paste(name, noun)
+}
+
+# The square of the strata's standardized statistics combined on the Z scale, each stratum
+# weighted by the square root of its unweighted log-rank variance. Strata without information
+# about the two groups are left out.
+lr_z_combined <- function(input, spec) {
+  lr_spec <- lr_weighting("fleming_harrington")
+  num <- 0
+  den <- 0
+  for (s in unique(input$stratum)) {
+    one <- input
+    rows <- input$stratum == s
+    for (name in c("start", "stop", "event", "w", "group", "stratum")) {
+      one[[name]] <- input[[name]][rows]
+    }
+    sums <- lr_sums(one, list(spec, lr_spec))
+    v_w <- sums$var[[1L]][1L, 1L]
+    if (!(v_w > 0)) {
+      next
+    }
+    u_w <- sums$observed[1L, 1L] - sums$expected[1L, 1L]
+    v_lr <- sums$var[[2L]][1L, 1L]
+    num <- num + sqrt(v_lr) * u_w / sqrt(v_w)
+    den <- den + v_lr
+  }
+  if (!(den > 0)) {
+    stop("No stratum has information about the difference between the groups.", call. = FALSE)
+  }
+  list(statistic = num^2 / den, df = 1L)
 }
 
 # Everything the tests need from a model frame: the response, the group of each row (an integer
@@ -129,7 +298,7 @@ lr_subset <- function(input, which) {
 }
 
 # Observed and expected counts and the variance of their differences for each weight function in
-# `weights` (a list of c(rho, gamma)), summed over strata. `observed` and `expected` are
+# `weights` (a list of lr_weighting() specs), summed over strata. `observed` and `expected` are
 # groups-by-weights matrices, `var` is a list of groups-by-groups matrices (one per weight), and
 # `cov1` is the weights-by-weights covariance of the first group's observed minus expected.
 lr_sums <- function(input, weights) {
@@ -173,7 +342,10 @@ lr_sums <- function(input, weights) {
     pooled <- cumprod(ifelse(n_risk > 0, 1 - n_event / n_risk, 1))
     left <- c(1, pooled[-length(pooled)])
 
-    fh <- vapply(weights, function(rg) left^rg[[1L]] * (1 - left)^rg[[2L]], numeric(length(time)))
+    fh <- vapply(
+      weights, lr_event_weights, numeric(length(time)),
+      time = time, n_risk = n_risk, n_event = n_event, pooled = pooled, left = left
+    )
     fh <- matrix(fh, nrow = length(time))
     for (k in seq_len(n_weights)) {
       observed[, k] <- observed[, k] + colSums(fh[, k] * n_event_g)
@@ -204,7 +376,9 @@ lr_chisq <- function(observed, expected, var) {
 
 lr_result <- function(input, frame, statistic, df, method, observed, expected) {
   if (input$stratified) {
-    method <- paste("Stratified", sub("^L", "l", method))
+    method <- paste(
+      "Stratified", sub("^(Log-rank|Modified|Modestly)", "\\L\\1", method, perl = TRUE)
+    )
   }
   groups <- cbind(
     data.frame(group = input$keys$strata, stringsAsFactors = FALSE),
@@ -291,10 +465,15 @@ pairwise_logrank_test <- function(formula,
                                   na.action = stats::na.omit,
                                   rho = 0,
                                   gamma = 0,
+                                  weighting = c(
+                                    "fleming_harrington", "gehan_breslow", "tarone_ware",
+                                    "peto_peto", "modified_peto_peto", "modestly_weighted"
+                                  ),
+                                  s_star = NULL,
+                                  t_star = NULL,
                                   correction = c("holm", "bh", "bonferroni", "none")) {
   correction <- match.arg(correction)
-  check_number(rho, "rho", min = 0)
-  check_number(gamma, "gamma", min = 0)
+  spec <- lr_weighting(match.arg(weighting), rho, gamma, s_star, t_star)
   frame <- gw_model_frame(
     match.call(expand.dots = FALSE), parent.frame(), formula, if (missing(data)) NULL else data
   )
@@ -310,7 +489,7 @@ pairwise_logrank_test <- function(formula,
     if (!any(pair_input$event == 1)) {
       return(NA_real_)
     }
-    sums <- lr_sums(pair_input, list(c(rho, gamma)))
+    sums <- lr_sums(pair_input, list(spec))
     lr_chisq(sums$observed[, 1L], sums$expected[, 1L], sums$var[[1L]])$statistic
   })
   p_value <- stats::pchisq(statistic, 1, lower.tail = FALSE)
@@ -339,7 +518,7 @@ lr_group_labels <- function(keys) {
 #' are ordered, it has more power than [logrank_test()], which looks for any difference.
 #'
 #' With scores \eqn{c}, observed minus expected counts \eqn{U}, and their variance \eqn{V} (as in
-#' [logrank_test()], with the same `rho`, `gamma`, and strata), the statistic is
+#' [logrank_test()], with the same weights and strata), the statistic is
 #' \eqn{(c^\top U)^2 / c^\top V c}, which has a chi-square distribution with 1 degree of freedom.
 #' Without ties it equals the score test for the scores as a covariate in a Cox model. Adding a
 #' constant to every score, or multiplying them all by one, doesn't change the test.
@@ -372,9 +551,14 @@ trend_test <- function(formula,
                        na.action = stats::na.omit,
                        scores = NULL,
                        rho = 0,
-                       gamma = 0) {
-  check_number(rho, "rho", min = 0)
-  check_number(gamma, "gamma", min = 0)
+                       gamma = 0,
+                       weighting = c(
+                         "fleming_harrington", "gehan_breslow", "tarone_ware", "peto_peto",
+                         "modified_peto_peto", "modestly_weighted"
+                       ),
+                       s_star = NULL,
+                       t_star = NULL) {
+  spec <- lr_weighting(match.arg(weighting), rho, gamma, s_star, t_star)
   frame <- gw_model_frame(
     match.call(expand.dots = FALSE), parent.frame(), formula, if (missing(data)) NULL else data
   )
@@ -384,7 +568,7 @@ trend_test <- function(formula,
   input <- lr_input(frame, "trend_test()")
   scores <- trend_scores(scores, lr_group_labels(input$keys))
 
-  sums <- lr_sums(input, list(c(rho, gamma)))
+  sums <- lr_sums(input, list(spec))
   observed <- sums$observed[, 1L]
   expected <- sums$expected[, 1L]
   u <- sum(scores * (observed - expected))
@@ -393,11 +577,7 @@ trend_test <- function(formula,
     stop("The variance of the trend statistic is 0, so the test is undefined.", call. = FALSE)
   }
 
-  method <- if (rho == 0 && gamma == 0) {
-    "Log-rank test for trend"
-  } else {
-    sprintf("G-rho test for trend (rho = %s, gamma = %s)", format(rho), format(gamma))
-  }
+  method <- lr_label(spec, "test for trend")
   out <- lr_result(input, frame, u^2 / v, 1L, method, observed, expected)
   out$groups$score <- scores
   out
@@ -490,7 +670,7 @@ maxcombo_test <- function(formula,
     stop("`maxcombo_test()` needs exactly two groups.", call. = FALSE)
   }
 
-  sums <- lr_sums(input, Map(c, rho, gamma))
+  sums <- lr_sums(input, Map(lr_weighting, "fleming_harrington", rho, gamma))
   u <- sums$observed[1L, ] - sums$expected[1L, ]
   sd <- sqrt(diag(sums$cov1))
   z <- ifelse(sd > 0, u / sd, 0)
