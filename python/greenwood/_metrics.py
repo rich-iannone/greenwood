@@ -6,6 +6,10 @@
   censoring than Harrell's C.
 - `brier_score` / `integrated_brier_score`: the inverse-probability-of-censoring-weighted (Graf)
   Brier score at fixed times and its time integral, validated against R's `survival:::brier`.
+
+Concordance, AUC, Brier and competing-risk classification scores here require right-censored
+responses (single-event or multi-state, as appropriate). They do not account for delayed entry
+or left/interval censoring. Calibration based on a fitted survival curve has its own requirements.
 """
 
 from __future__ import annotations
@@ -41,6 +45,16 @@ __all__ = [
 ]
 
 Array = npt.NDArray[Any]
+
+
+def _check_metric_response(surv: Surv, estimator: str, *, competing: bool = False) -> None:
+    """Reject censoring types for which the prediction metric is not defined here."""
+    from ._surv import CensoringType
+
+    expected = CensoringType.MRIGHT if competing else CensoringType.RIGHT
+    if surv.type != expected:
+        kind = "multi-state right-censored" if competing else "right-censored"
+        raise ValueError(f"{estimator} needs {kind} data, not {surv.type.value!r}.")
 
 
 def concordance_index(surv: Surv | Outcome | str, risk: Any, *, data: Any = None) -> float:
@@ -85,6 +99,12 @@ def concordance_index(surv: Surv | Outcome | str, risk: Any, *, data: Any = None
         Concordance index between 0 and 1. Values above 0.5 indicate the model discriminates better
         than random. Below 0.5 indicates worse-than-random discrimination (possibly an inverted risk
         scale).
+
+    Raises
+    ------
+    ValueError
+        If the response is not right-censored, the risk length is incorrect, or no comparable
+        pairs exist.
 
     Details
     -------
@@ -152,6 +172,7 @@ def concordance_index(surv: Surv | Outcome | str, risk: Any, *, data: Any = None
         estimator="concordance_index()",
     )
     surv = bound.surv
+    _check_metric_response(surv, "concordance_index()")
     risk = bound.labels["risk"]
 
     from ._ingest import to_1d_array as _to_1d_array
@@ -161,6 +182,8 @@ def concordance_index(surv: Surv | Outcome | str, risk: Any, *, data: Any = None
         raise ValueError("`risk` must have the same length as the response.")
 
     concordant, comparable = harrell_counts(surv.stop, surv.event.astype(bool), scores)
+    if comparable == 0.0:
+        raise ValueError("No comparable pairs found.")
     return concordant / comparable
 
 
@@ -264,6 +287,7 @@ def concordance_index_ipcw(
         estimator="concordance_index_ipcw()",
     )
     surv = bound.surv
+    _check_metric_response(surv, "concordance_index_ipcw()")
     risk = bound.labels["risk"]
 
     from ._ingest import to_1d_array as _to_1d_array
@@ -505,6 +529,7 @@ def brier_score(
         estimator="brier_score()",
     )
     surv = bound.surv
+    _check_metric_response(surv, "brier_score()")
     survival_prob = bound.labels["survival_prob"]
 
     query = np.atleast_1d(np.asarray(times, dtype=float))
@@ -649,6 +674,7 @@ def integrated_brier_score(
         estimator="integrated_brier_score()",
     )
     surv = bound.surv
+    _check_metric_response(surv, "integrated_brier_score()")
     survival_prob = bound.labels["survival_prob"]
 
     query = np.atleast_1d(np.asarray(times, dtype=float))
@@ -913,6 +939,7 @@ def time_dependent_auc(
         estimator="time_dependent_auc()",
     )
     surv = bound.surv
+    _check_metric_response(surv, "time_dependent_auc()")
     marker = bound.labels["marker"]
 
     from ._ingest import to_1d_array as _to_1d_array
@@ -1035,6 +1062,7 @@ def integrated_auc(
         estimator="integrated_auc()",
     )
     surv = bound.surv
+    _check_metric_response(surv, "integrated_auc()")
     marker = bound.labels["marker"]
 
     query = np.atleast_1d(np.asarray(times, dtype=float))
@@ -1087,9 +1115,9 @@ def brier_score_incidence(
     Parameters
     ----------
     surv
-        A multi-state `Surv` response (from `gw.Surv()` with a categorical event). The
-        `status`{.gd-no-link} column encodes 0 = censored, 1 = first cause, 2 = second cause, etc.
-        An `Outcome` or a formula response such as `'Surv(time, status == 2)'` is also accepted,
+        A multi-state right-censored `Surv` response (from `gw.Surv()` with a categorical event).
+        The `status`{.gd-no-link} column encodes 0 = censored, 1 = first cause, 2 = second cause, etc.
+        An `Outcome` or a formula response such as `'Surv(time, factor(status))'` is also accepted,
         with its columns read from `data`.
     incidence_prob
         Predicted cumulative incidence probabilities for the cause of interest, shape
@@ -1176,6 +1204,7 @@ def brier_score_incidence(
         estimator="brier_score_incidence()",
     )
     surv = bound.surv
+    _check_metric_response(surv, "brier_score_incidence()", competing=True)
     incidence_prob = bound.labels["incidence_prob"]
 
     query = np.atleast_1d(np.asarray(times, dtype=float))
@@ -1255,9 +1284,9 @@ def integrated_brier_score_incidence(
     Parameters
     ----------
     surv
-        A multi-state `Surv` response (from `gw.Surv()` with a categorical event). An `Outcome` or
-        a formula response such as `'Surv(time, status == 2)'` is also accepted, with its columns
-        read from `data`.
+        A multi-state right-censored `Surv` response (from `gw.Surv()` with a categorical event).
+        An `Outcome` or a formula response such as `'Surv(time, factor(status))'` is also accepted,
+        with its columns read from `data`.
     incidence_prob
         Predicted cumulative incidence probabilities for the cause of interest, shape
         `(n_subjects, n_times)`.
@@ -1318,6 +1347,7 @@ def integrated_brier_score_incidence(
         estimator="integrated_brier_score_incidence()",
     )
     surv = bound.surv
+    _check_metric_response(surv, "integrated_brier_score_incidence()", competing=True)
     incidence_prob = bound.labels["incidence_prob"]
 
     query = np.atleast_1d(np.asarray(times, dtype=float))
@@ -1354,9 +1384,9 @@ def concordance_index_incidence(
     Parameters
     ----------
     surv
-        A multi-state `Surv` response (from `gw.Surv()` with a categorical event). An `Outcome` or
-        a formula response such as `'Surv(time, status == 2)'` is also accepted, with its columns
-        read from `data`.
+        A multi-state right-censored `Surv` response (from `gw.Surv()` with a categorical event).
+        An `Outcome` or a formula response such as `'Surv(time, factor(status))'` is also accepted,
+        with its columns read from `data`.
     incidence_prob
         Predicted cumulative incidence probability for the cause of interest at the evaluation time
         `tau`, one value per subject. Higher values should indicate a higher predicted probability
@@ -1431,6 +1461,7 @@ def concordance_index_incidence(
         estimator="concordance_index_incidence()",
     )
     surv = bound.surv
+    _check_metric_response(surv, "concordance_index_incidence()", competing=True)
     incidence_prob = bound.labels["incidence_prob"]
 
     from ._ingest import to_1d_array as _to_1d_array
@@ -1636,8 +1667,8 @@ def accuracy_in_time(
     Parameters
     ----------
     surv
-        A multi-state `Surv` response (from `Surv()` with a categorical event).
-        An `Outcome` or a formula response such as `'Surv(time, status == 2)'` is also accepted,
+        A multi-state right-censored `Surv` response (from `Surv()` with a categorical event).
+        An `Outcome` or a formula response such as `'Surv(time, factor(status))'` is also accepted,
         with its columns read from `data`.
     incidence_probs
         Predicted cumulative incidence probabilities, shape
@@ -1719,6 +1750,7 @@ def accuracy_in_time(
         estimator="accuracy_in_time()",
     )
     surv = bound.surv
+    _check_metric_response(surv, "accuracy_in_time()", competing=True)
     incidence_probs = bound.labels["incidence_probs"]
 
     query = np.atleast_1d(np.asarray(times, dtype=float))
@@ -1998,8 +2030,8 @@ def concordance_index_ci(
     Parameters
     ----------
     surv
-        A `Surv` response. If `cause` is given, must be multi-state (`Surv()` with a categorical
-        event). Otherwise it must be right-censored (`Surv(time=..., event=...)`).
+        A `Surv` response. If `cause` is given, must be multi-state right-censored (`Surv()` with
+        a categorical event). Otherwise it must be right-censored (`Surv(time=..., event=...)`).
         An `Outcome` or a formula response such as `'Surv(time, status == 2)'` is also accepted,
         with its columns read from `data`.
     risk
@@ -2044,6 +2076,7 @@ def concordance_index_ci(
         estimator="concordance_index_ci()",
     )
     surv = bound.surv
+    _check_metric_response(surv, "concordance_index_ci()", competing=cause is not None)
     risk = bound.labels["risk"]
 
     from scipy.stats import norm as sp_norm
@@ -2115,8 +2148,9 @@ def concordance_index_compare(
     Parameters
     ----------
     surv
-        A `Surv` response (right-censored or multistate). An `Outcome` or a formula response such as
-        `'Surv(time, status == 2)'` is also accepted, with its columns read from `data`.
+        A right-censored `Surv` response (single-event or multi-state if `cause` is given).
+        An `Outcome` or a formula response such as `'Surv(time, status == 2)'` is also accepted,
+        with its columns read from `data`.
     risk_a
         Risk scores from the first model.
     risk_b
@@ -2160,6 +2194,7 @@ def concordance_index_compare(
         estimator="concordance_index_compare()",
     )
     surv = bound.surv
+    _check_metric_response(surv, "concordance_index_compare()", competing=cause is not None)
     risk_a = bound.labels["risk_a"]
     risk_b = bound.labels["risk_b"]
 
@@ -2229,8 +2264,8 @@ def score_cr(
     Parameters
     ----------
     surv
-        A multistate `Surv` response.
-        An `Outcome` or a formula response such as `'Surv(time, status == 2)'` is also accepted,
+        A multi-state right-censored `Surv` response.
+        An `Outcome` or a formula response such as `'Surv(time, factor(status))'` is also accepted,
         with its columns read from `data`.
     incidence_prob
         Predicted CIF for the cause of interest, shape `(n_subjects, n_times)`.
@@ -2285,6 +2320,7 @@ def score_cr(
         estimator="score_cr()",
     )
     surv = bound.surv
+    _check_metric_response(surv, "score_cr()", competing=True)
     incidence_prob = bound.labels["incidence_prob"]
 
     from ._backends import to_dataframe as _to_df
