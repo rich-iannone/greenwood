@@ -140,7 +140,6 @@ The `Outcome` layer, which R's formulas cover (see the adaptations below).
 | `CoxNet.to_frame()`, `effective_df()`, `aic()`, `bic()` | `as.data.frame()` (`term`, `estimate`, `hazard_ratio`), `fit$effective_df`, and `logLik()`, `AIC()`, `BIC()` with the effective degrees of freedom and `nobs()` the number of events | R's generics. |
 | `CoxNet` has no strata, clusters, or offsets | `strata()`, `cluster()`, and `offset()` terms are errors | They aren't taken as covariates by mistake. |
 | `cv_coxnet(seed=)`, with the fold fits ignoring the weights | `set.seed()` for the folds, and the weights passed to every fold fit | R's convention for random numbers, and the weights mean the same in every fit. |
-| `cv_coxnet()` takes counting-process data | right-censored data only | The concordance and the Brier score need right-censored data. |
 | `CoxNetCVResult.penalizers_`, `mean_scores_`, `std_scores_`, `n_nonzero_`, `to_frame()` | `cv$path` (`penalizer`, `mean_score`, `std_score`, `n_nonzero`), `as.data.frame()`, and the per-fold `cv$scores` (`penalizer`, `fold`, `score`, `n_nonzero`) with the `folds` | As `cross_validate()`. |
 | `PenalizedFineGray(cause=...)`, with `cause` required | `penalized_fine_gray(formula, data, cause = 1, ...)` | As `fine_gray()`. |
 | `PenalizedFineGray.predict()` and `predict_cumulative_incidence()` (wide) | `predict(fit, newdata, type = c("lp", "risk", "cif"), times)`, the cumulative incidence long (`subject`, `time`, `estimate`) | As `fine_gray()`. |

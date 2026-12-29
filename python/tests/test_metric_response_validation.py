@@ -125,24 +125,14 @@ def test_response_type_checked_after_formula_binding() -> None:
         gw.concordance_index("Surv(start, stop, event)", risk="risk", data=data)
 
 
-@pytest.mark.parametrize("entry", [[0.0, 0.0, 0.0], [0.0, 1.0, 1.5]])
-def test_harrell_counting_before_first_event_matches_right(entry: list[float]) -> None:
-    time = [2.0, 9.0, 10.0]
-    event = [1, 1, 0]
-    risk = [0.9, 0.3, 0.1]
-    y = Surv(time=entry, time2=time, event=event)
-    right = Surv(time=time, event=event)
-    assert gw.concordance_index(y, risk) == gw.concordance_index(right, risk)
-
-
-def test_harrell_entry_at_event_is_not_at_risk() -> None:
-    y = Surv(time=[0.0, 2.0], time2=[2.0, 9.0], event=[1, 1])
-    with pytest.raises(ValueError, match="entries precede the first event"):
-        gw.concordance_index(y, [2.0, 1.0])
-
-
-def test_counting_cross_validate_shared_entry_still_works() -> None:
-    y = Surv(time=[0] * 6, time2=[2, 4, 6, 3, 5, 7], event=[1, 1, 1, 1, 0, 1])
-    x = np.arange(6.0).reshape(-1, 1)
-    result = gw.cross_validate(gw.CoxPH(), y, x, k=2, seed=23)
-    assert len(result["scores"]) == 2
+@pytest.mark.parametrize("kind", ["counting", "left", "interval", "mright"])
+def test_cross_validation_rejects_non_right_response(kind: str) -> None:
+    # Checked before any fold is fit, with the error naming the function that was called.
+    y = _response(kind)
+    x = np.arange(3.0).reshape(-1, 1)
+    with pytest.raises(
+        ValueError, match=rf"cross_validate\(\) needs right-censored data.*'{kind}'"
+    ):
+        gw.cross_validate(gw.CoxPH(), y, x, k=2, seed=23)
+    with pytest.raises(ValueError, match=rf"cv_coxnet\(\) needs right-censored data.*'{kind}'"):
+        gw.cv_coxnet(y, x, k=2, seed=23)

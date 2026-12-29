@@ -193,10 +193,9 @@ def cross_validate(
         `RoystonParmar(df=3)`). A fresh copy is fit on each training fold, leaving the passed object
         unchanged.
     surv
-        A `Surv` response (time-to-event data). With the concordance metric, counting-process
-        data are supported when all entries in each evaluation fold precede its first event.
-        Brier score and AUC require right-censored data. Weights in the response are carried
-        through the cross-validation.
+        A right-censored `Surv` response (time-to-event data). The fold scores are not defined for
+        counting-process, left-censored, or interval-censored data. Weights in the response are
+        carried through the cross-validation.
         An `Outcome` or a formula string such as `'Surv(time, status == 2) ~ age + sex'` is also
         accepted, with its columns read from `data`. The right-hand side sets `covariates`.
     covariates
@@ -359,8 +358,12 @@ def cross_validate(
 
     from ._cox import CoxPH, _design_matrix
     from ._flexible import RoystonParmar
+    from ._metrics import _check_metric_response
     from ._parametric import AFT
     from ._penalized import CoxNet
+
+    # Every fold score needs right-censored data, so reject anything else before fitting.
+    _check_metric_response(surv, "cross_validate()")
 
     if not isinstance(model, (CoxPH, CoxNet, AFT, RoystonParmar)):
         raise TypeError(
