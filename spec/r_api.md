@@ -14,7 +14,7 @@ and the places where the R package differs from the Python one on purpose.
 | `NelsonAalen` | `nelson_aalen()` | the cumulative hazards in `km_*` |
 | `Turnbull` | `turnbull()` | `turnbull_veteran_km_equivalence` |
 | `event_table()` | `event_table()` | |
-| `logrank_test()`, `pairwise_logrank_test()`, `trend_test()`, `maxcombo_test()` | same names | `logrank_*`, `grho_lung_sex_rho1`, `maxcombo_lung_sex`, `pairwise_logrank_veteran`, `trend_lung_ecog` |
+| `logrank_test()`, `pairwise_logrank_test()`, `trend_test()`, `maxcombo_test()` | same names | `logrank_*`, `grho_lung_sex_rho1`, `maxcombo_lung_sex`, `pairwise_logrank_veteran`, `trend_lung_ecog`, `weighted_logrank` |
 | `rmst_test()`, `rmst_diff()`, `pairwise_rmst_test()` | same names | `rmst_twogroup_lung` |
 | `km.rmst(tau)`, `km.rmrl(s, tau)` | `rmst(fit, tau)`, `rmrl(fit, s, tau)` | `rmst` |
 | `CoxPH` | `cox_ph()` | `cox_*` (including `cox_weighted_residuals`), `predict_*`, `robust_default_weights` |
@@ -30,6 +30,8 @@ and the places where the R package differs from the Python one on purpose.
 | `IPCRidge` | `ipc_ridge()` | `ipcridge_lung`, and `lm()` for the unpenalized and unstandardized fits |
 | `AFT` | `aft()` | `aft_*` (the generalized gamma in `aft_gengamma`), `aft_residuals_*`, `predict_*`, and `aft_censored_*` for left- and interval-censored responses |
 | `AFT.test_distributions()` | `test_distributions(fit)` | the nested fits in `aft_gengamma` and `aft_censored_gengamma` |
+| `Tobit` | `tobit()` | `tobit` (survreg on the interval-censored response, and censReg for the Gaussian fits), with the observed means checked by numerical integration |
+| `RMSTRegression` | `rmst_regression()` | `rmst_regression` (survRM2's `rmst2()` for the IPCW fits with the censoring curves by arm, its steps with one curve for the pooled fits, and survival's `pseudo()` with geepack's `geeglm()` for the pseudo-value fits), and the published CAMIS values |
 | `Parametric`, `compare_distributions()` | `parametric()`, `compare_distributions()` | `parametric_*`, and `parametric_censored_*` for left- and interval-censored responses |
 | `AalenJohansen`, `grays_test()` | `aalen_johansen()`, `grays_test()` | `cif_mgus2`, `cif_edges` (limits where the estimate is 0 or 1), `grays_test_*` |
 | `FineGray` | `fine_gray()` | `finegray_mgus2_pcm` |
@@ -58,7 +60,7 @@ and the places where the R package differs from the Python one on purpose.
 | `bootstrap()`, `BootstrapResult` | `bootstrap()`, a `greenwood_bootstrap` object | estimates checked against the Python values, standard errors to within the Monte Carlo error |
 | `event_time()`, `new_event_time()`, `extract_time()`, `extract_status()`, `as_surv()` | same names | [`event_time.md`](event_time.md) and its conformance cases |
 | `duration()` | `duration(start, end, unit)` | the elapsed times checked by hand in each unit |
-| `load_dataset()` | lazy data: `colon`, `e1684`, `lung`, `mgus2`, `ovarian`, `pbc`, `pbcseq`, `veteran` | the same values as the Python copies in `python/greenwood/data/`, and the factor levels in its `levels.json` |
+| `load_dataset()` | lazy data: `bladder`, `bladder2`, `colon`, `e1684`, `lung`, `mgus2`, `ovarian`, `pbc`, `pbcseq`, `veteran` | the same values as the Python copies in `python/greenwood/data/`, and the factor levels in its `levels.json` |
 | `tidy()`, `glance()`, `augment()` | methods for the generics package's `tidy()`, `glance()`, and `augment()`, re-exported | each model's own tables and fields, and the `glance()` values on lung against the Python values |
 | `CoxPH.influence_diagnostics()`, `CoxPH.smooth_hr()` | `influence_diagnostics(fit)`, `smooth_hr(fit, term)` | checked against the Python values (the `smooth_hr()` curves and limits to about `1e-14`, with strata and clusters) |
 | `greenwood.viz`: `plot_survival()`, `plot_cif()`, `plot_predicted_survival()`, `plot_forest()`, `plot_influence()`, `plot_schoenfeld()`, `plot_smooth_hr()`, `plot_weibull()`, `risk_table()`, `get_risk_table_frame()`, `theme_survival()`, `theme_forest()` | same names, drawn with ggplot2 | each plot's layers and the data it draws, and the numbers at risk against the risk sets |
@@ -74,6 +76,7 @@ The `Outcome` layer, which R's formulas cover (see the adaptations below).
 | `fit(surv, data=)` with a formula string or `Outcome` | `fn(formula, data, weights, subset, na.action)` | R's model-frame conventions. Rows dropped by `na.action` are counted in `fit$n_dropped`. |
 | `se`, `lower_ci`, `upper_ci` in the RMST comparisons | `std_error`, `conf_low`, `conf_high` | One set of names across every R table. |
 | `maxcombo_test(weights=[(rho, gamma), ...])` | `maxcombo_test(rho = c(...), gamma = c(...))` | `weights` means case weights in R. |
+| test `method` strings such as `"G-rho test (rho=1, gamma=0)"`, `"Modestly weighted log-rank test (s_star=0.5)"`, and `"Tarone-Ware trend test"` (`"Linear trend test"` by default) | `"G-rho test (rho = 1, gamma = 0)"`, `"Modestly weighted log-rank test (s_star = 0.5)"`, and `"Tarone-Ware test for trend"` (`"Log-rank test for trend"` by default) | R's spacing around `=`. The statistics agree. |
 | MaxCombo p-value from Sobol points | from a deterministic lattice rule | Same value to about `1e-5`, reproducible without a seed or mvtnorm. |
 | Cox and AFT predictions with one `subject_i` column per subject (and `subject_i_lower`, `subject_i_upper`) | long data frames: `subject`, `strata`, then `time` (or `p`, `tau`), `estimate`, and the limits. Expected event counts have no `std_error`, as in Python | Same layout for one subject or many, as in [`results.md`](results.md). |
 | `CoxPH.cox_zph(transform="identity")` by default | `cox_zph(fit, transform = "km")` by default | The Kaplan-Meier transform is the usual default in R and is less sensitive to outlying times. |
@@ -164,6 +167,10 @@ The `Outcome` layer, which R's formulas cover (see the adaptations below).
 | `tidy()`, `glance()`, `augment()` from a registry in `greenwood.summaries` | S3 methods for the generics package's generics, so they work alongside broom | R's dispatch. |
 | AFT `glance()` has a `method` column | no `method` column | The distribution is in `dist`. |
 | AFT `glance()` has a `Q` column only for the generalized gamma, and a `threshold` column only for a three-parameter fit | always `Q` (`NA` for the other distributions) and `threshold` (0 without one) | The same columns for every distribution. |
+| `Tobit(left=, right=, dist=).fit(response, covariates, data=, weights=)` | `tobit(formula, data, weights, left = , right = , dist = )` | R's formula interface, as `aft()`. The coefficients, `vcov()`, and predictions agree. |
+| `Tobit.loglik_`, `aic_`, `bic_` | `fit$loglik` (the intercept-only model and the fit), `fit$lr_test`, and `logLik()`, `AIC()`, `BIC()` | As `aft()`. `glance()` has the same columns. |
+| `RMSTRegression(tau=, method=, link=, estimand=).fit(surv, covariates, data=, censoring_strata=)` | `rmst_regression(formula, data, tau = , method = , link = , estimand = , censoring_strata = )` | R's formula interface. `censoring_strata` is evaluated in `data`, as `weights` is elsewhere. |
+| `RMSTRegression.weights_`, `pseudo_values_` (`None` for the other method) | `fit$weights`, `fit$pseudo_values` (`NULL` for the other method) | R's list elements. |
 | `AalenAdditive` `glance()` counts the events used | `n_times`, the distinct event times used | As `fit$n_times`. |
 | curve `glance()` (Kaplan-Meier, Nelson-Aalen, Aalen-Johansen) has a `strata` column | `strata`, then the grouping variables | As the curves' own tables. |
 | no `tidy()` or `glance()` for a single survival tree, or `tidy()` for the tests | `tidy()` and `glance()` for `survival_tree()`, and `tidy()` for the log-rank, MaxCombo, and RMST tests | Every R result can be tidied. |
