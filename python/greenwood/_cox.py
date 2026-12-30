@@ -31,11 +31,13 @@ from scipy.stats import chi2, norm
 
 from ._backends import to_dataframe
 from ._outcome import bind_fit_inputs
-from ._pairs import harrell_counts
+from ._pairs import harrell_pairs, score_ranks
 from ._repr import dropped_note
 from ._strata import category_levels, group_order, resolve_strata
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from ._outcome import Outcome
     from ._surv import Surv
 
@@ -356,6 +358,26 @@ def _to_labels(values: Any, n: int, name: str) -> Array:
     return labels
 
 
+def _newdata_strata(strata: Any, n: int, known: Iterable[Any]) -> list[Any]:
+    """The stratum of each of `n` new rows, checked against the strata seen at fit time."""
+    if strata is None:
+        raise ValueError(
+            "strata= is required when predicting from a stratified model with newdata."
+        )
+    labels = _to_labels(strata, n, "strata")
+    if _missing_mask(labels).any():
+        raise ValueError(
+            "strata= has missing labels. Give each row of `newdata` a stratum seen at fit time."
+        )
+    unknown = set(labels.tolist()) - set(known)
+    if unknown:
+        # The labels can mix types, so they're sorted by their text.
+        raise ValueError(
+            f"strata= contains labels not seen at fit time: {sorted(unknown, key=str)}"
+        )
+    return list(labels)
+
+
 def _formula_design_spec(formula: str, data: Any) -> tuple[Array, list[str], DesignSpec]:
     """Build a design matrix from a Wilkinson formula (right-hand side) via formulaic.
 
@@ -482,6 +504,33 @@ class DesignSpec:
             return _blank_missing_rows(x, frame, self.columns)
         return self._frame_design(newdata)
 
+    def terms(self) -> list[tuple[str, list[int]]]:
+        """Each term's label and its columns in the design, in the design's order.
+
+        A formula's terms are formulaic's, so a factor or an interaction can span several columns.
+        A data frame's terms are its columns, each non-numeric one spanning its dummy columns. An
+        array's terms are its columns.
+        """
+        if self.kind == "formula":
+            names = list(self.names)
+            columns = [str(c) for c in self.model_spec.column_names]
+            out: list[tuple[str, list[int]]] = []
+            for term, indices in self.model_spec.term_indices.items():
+                cols = [names.index(columns[i]) for i in indices if columns[i] in names]
+                if cols:
+                    out.append((str(term), cols))
+            return out
+        if self.kind == "frame":
+            out = []
+            start = 0
+            for name, levels in zip(self.columns, self.levels, strict=True):
+                width = 1 if levels is None else len(levels) - 1
+                if width > 0:
+                    out.append((name, list(range(start, start + width))))
+                start += width
+            return out
+        return [(name, [j]) for j, name in enumerate(self.names)]
+
     def _check_width(self, x: Array) -> Array:
         if x.shape[1] != len(self.names):
             raise ValueError(
@@ -588,6 +637,46 @@ def _design_matrix_spec(covariates: Any, data: Any = None) -> tuple[Array, list[
         kind="frame", names=tuple(names), columns=tuple(sources), levels=tuple(source_levels)
     )
     return np.column_stack(columns), names, spec
+
+
+def _cox_concordance(
+    lp: Array,
+    entry: Array,
+    exit_: Array,
+    event: Array,
+    weight: Array,
+    strata_groups: list[tuple[Array, Array]],
+    cluster_labels: Array | None,
+) -> tuple[float, float]:
+    """Harrell's concordance of the linear predictor, with its infinitesimal-jackknife SE.
+
+    A pair is comparable when one member has an event at a time the other is still at risk (a
+    member censored at that time counts as at risk). Pairs with events at the same time are not
+    compared. A higher linear predictor for the member with the event is concordant, and ties in
+    the linear predictor count half. Pairs are weighted by the product of their case weights, and
+    only pairs within a stratum are compared.
+    """
+    rank, _ = score_ranks(lp)
+    influence = np.zeros((lp.shape[0], 3))
+    counts = np.zeros(3)
+    for members, _ in strata_groups:
+        group_counts, group_influence = harrell_pairs(
+            rank[members], entry[members], exit_[members], event[members], weight[members]
+        )
+        counts += group_counts
+        influence[members] = group_influence
+    pairs = float(counts.sum())
+    if pairs == 0:
+        return float("nan"), float("nan")
+    somers = (counts[0] - counts[1]) / pairs
+    dfbeta = weight * (
+        (influence[:, 0] - influence[:, 1]) / pairs - somers / pairs * influence.sum(1)
+    )
+    if cluster_labels is not None:
+        labels = cluster_labels.tolist()
+        levels = {level: k for k, level in enumerate(dict.fromkeys(labels))}
+        dfbeta = np.bincount([levels[label] for label in labels], weights=dfbeta)
+    return float((somers + 1.0) / 2.0), float(np.sqrt(np.sum(dfbeta**2) / 4.0))
 
 
 def _zph_test(
@@ -972,8 +1061,8 @@ class CoxPH:
     Fitted estimator
         Call `~~greenwood.CoxPH.fit()` to produce a fitted estimator with cached results (`coef_`,
         `hazard_ratio_`, `std_error_`{.gd-no-link}, `z_`, `p_value_`, `conf_low_`{.gd-no-link},
-        `conf_high_`{.gd-no-link}, `concordance_`, `lr_stat_`, `df_`), accessible as arrays or
-        exported to DataFrames.
+        `conf_high_`{.gd-no-link}, `concordance_`, `concordance_se_`, `lr_stat_`, `df_`),
+        accessible as arrays or exported to DataFrames.
 
     Details
     -------
@@ -1521,6 +1610,9 @@ class CoxPH:
         self.lr_stat_ = 2.0 * (loglik - loglik_null)
         self.wald_stat_ = float(beta @ np.linalg.solve(self.vcov_, beta))
         self.score_stat_ = float(grad0 @ np.linalg.solve(info0, grad0))
+        self.concordance_, self.concordance_se_ = _cox_concordance(
+            x @ beta, entry, exit_, event, weight, strata_groups, cluster_labels
+        )
         return self
 
     # -- baseline hazard & prediction ----------------------------------------
@@ -2077,17 +2169,7 @@ class CoxPH:
             elif newdata is None:
                 subject_strata = list(self._strata_labels)
             else:
-                if strata is None:
-                    raise ValueError(
-                        "strata= is required when predicting from a stratified model with newdata."
-                    )
-                strata_arr = _to_labels(strata, x.shape[0], "strata")
-                unknown = set(strata_arr.tolist()) - set(stratum_baseline)
-                if unknown:
-                    raise ValueError(
-                        f"strata= contains labels not seen at fit time: {sorted(unknown)}"
-                    )
-                subject_strata = list(strata_arr)
+                subject_strata = _newdata_strata(strata, x.shape[0], stratum_baseline)
 
             n_subj = x.shape[0]
             risk = np.exp(x @ self.coef_)  # uncentered: S(t|x) = exp(-H0_s(t) * risk)
@@ -2243,15 +2325,7 @@ class CoxPH:
         elif newdata is None:
             subject_strata = list(self._strata_labels)
         else:
-            if strata is None:
-                raise ValueError(
-                    "strata= is required when predicting from a stratified model with newdata."
-                )
-            strata_arr = _to_labels(strata, x.shape[0], "strata")
-            unknown = set(strata_arr.tolist()) - set(stratum_baseline)
-            if unknown:
-                raise ValueError(f"strata= contains labels not seen at fit time: {sorted(unknown)}")
-            subject_strata = list(strata_arr)
+            subject_strata = _newdata_strata(strata, x.shape[0], stratum_baseline)
 
         n_subj = x.shape[0]
         n_p = len(p_arr)
@@ -2447,15 +2521,7 @@ class CoxPH:
         elif newdata is None:
             subject_strata = list(self._strata_labels)
         else:
-            if strata is None:
-                raise ValueError(
-                    "strata= is required when predicting from a stratified model with newdata."
-                )
-            strata_arr = _to_labels(strata, x.shape[0], "strata")
-            unknown = set(strata_arr.tolist()) - set(stratum_baseline)
-            if unknown:
-                raise ValueError(f"strata= contains labels not seen at fit time: {sorted(unknown)}")
-            subject_strata = list(strata_arr)
+            subject_strata = _newdata_strata(strata, x.shape[0], stratum_baseline)
 
         n_subj = x.shape[0]
         risk = np.exp(x @ self.coef_)
@@ -2569,7 +2635,13 @@ class CoxPH:
             s_label = strata
         bt: Array
         bh: Array
-        bt, bh = next((bt_, bh_) for lbl, bt_, bh_ in baseline_list if lbl == s_label)
+        found = [(bt_, bh_) for lbl, bt_, bh_ in baseline_list if lbl == s_label]
+        if not found:
+            known = sorted((lbl for lbl, _, _ in baseline_list), key=str)
+            raise ValueError(
+                f"strata={s_label!r} was not seen at fit time (known strata: {known})."
+            )
+        bt, bh = found[0]
 
         def _h0_at(t: Array) -> Array:
             idx = np.searchsorted(bt, t, side="right") - 1
@@ -3621,7 +3693,14 @@ class CoxPH:
         exactly at t). If the model assigns higher risk to the subject who failed first, the pair is
         concordant. Ties in predicted risk are treated as half-concordant.
 
-        For stratified models, only within-stratum pairs are compared.
+        For stratified models, only within-stratum pairs are compared. With counting-process data, a
+        row is compared with an event only if its interval is at risk at the event's time, so a row
+        that starts at or after the event isn't. With case weights, each pair counts with the
+        product of its two weights.
+
+        The value is computed when the model is fit and is also stored as `concordance_`. Its
+        infinitesimal-jackknife standard error is `concordance_se_`, summed within clusters when
+        the fit has a `cluster`.
 
         Returns
         -------
@@ -3659,15 +3738,14 @@ class CoxPH:
         cox = gw.CoxPH().fit("Surv(time, status) ~ age + sex", data=lung)
         cox.concordance()
         ```
+
+        The standard error is kept with the fit:
+
+        ```{python}
+        cox.concordance_se_
+        ```
         """
-        risk = self._x @ self.coef_
-        concordant = 0.0
-        comparable = 0.0
-        for members, _ in self._strata_groups:
-            pairs = harrell_counts(self._exit[members], self._event[members], risk[members])
-            concordant += pairs[0]
-            comparable += pairs[1]
-        return concordant / comparable
+        return self.concordance_
 
     def frailty_test(self) -> dict[str, float]:
         r"""Likelihood-ratio test for shared-frailty variance equal to zero.
