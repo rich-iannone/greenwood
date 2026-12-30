@@ -111,11 +111,13 @@ reference:
     desc:
       Cox proportional hazards, parametric AFT models, rank-based Buckley-James regression,
       Aalen additive hazards, mixture cure models, IPC-weighted ridge regression, Tobit
-      regression for a censored continuous response, and time-varying covariate utilities.
+      regression for a censored continuous response, likelihood ratio tests between Cox models,
+      and time-varying covariate utilities.
     contents:
       - split_episodes
       - name: CoxPH
         members: true
+      - anova
       - name: CoxNetCVResult
         members: true
       - cv_coxnet
