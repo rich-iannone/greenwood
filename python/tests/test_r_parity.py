@@ -512,6 +512,7 @@ def test_cox_concordance_matches_r(ties: str) -> None:
     fixture = load_fixture(f"cox_diag_{ties}")
     cox = gw.CoxPH(ties=ties).fit(y, df[["age", "sex"]])
     assert_allclose_to_r(cox.concordance(), fixture["concordance"], what="concordance")
+    assert_allclose_to_r(cox.concordance_se_, fixture["concordance_se"], what="concordance se")
 
 
 def test_cox_stratified_matches_r() -> None:
@@ -606,6 +607,51 @@ def test_cox_weights_and_residuals_match_r(ties: str) -> None:
             # jsonlite writes a matrix as a list of rows.
             rows = np.array(expected[kind], dtype=float)
             assert_allclose_to_r(values.ravel(), rows.ravel(), what=f"{what} {kind}")
+        # The weights, strata, start times, and clusters all enter the concordance and its SE.
+        assert_allclose_to_r(cox.concordance(), expected["concordance"], what=f"{what} C")
+        assert_allclose_to_r(cox.concordance_se_, expected["concordance_se"], what=f"{what} C se")
+
+
+def test_cox_anova_matches_r() -> None:
+    # One model's terms added in turn (with ties, strata, start times, and case weights) and a
+    # list of nested models. The first row of each table has no test, which R writes as "NA".
+    fixture = load_fixture("cox_anova")
+    lung = gw.load_dataset("lung", backend="pandas")
+    lung = lung.dropna(subset=["time", "status", "age", "sex", "ph.ecog"])
+    lung["w"] = fixture["weights"]
+    bladder2 = gw.load_dataset("bladder2", backend="pandas")
+    full = "Surv(time, status) ~ age + sex + C(`ph.ecog`)"
+    tables = {
+        "efron": gw.anova(gw.CoxPH().fit(full, data=lung), format="pandas"),
+        "breslow": gw.anova(gw.CoxPH(ties="breslow").fit(full, data=lung), format="pandas"),
+        "strata": gw.anova(
+            gw.CoxPH().fit("Surv(time, status) ~ age + ph.ecog + strata(sex)", data=lung),
+            format="pandas",
+        ),
+        "counting": gw.anova(
+            gw.CoxPH().fit("Surv(start, stop, event) ~ rx + size + number", data=bladder2),
+            format="pandas",
+        ),
+        "weighted": gw.anova(
+            gw.CoxPH().fit(full, data=lung, weights="w", robust=False), format="pandas"
+        ),
+        "nested": gw.anova(
+            gw.CoxPH().fit("Surv(time, status) ~ age", data=lung),
+            gw.CoxPH().fit("Surv(time, status) ~ age + sex", data=lung),
+            gw.CoxPH().fit(full, data=lung),
+            format="pandas",
+        ),
+    }
+    for name, table in tables.items():
+        expected = fixture[name]
+        assert_allclose_to_r(table["loglik"].to_numpy(), expected["loglik"], what=f"{name} loglik")
+        for column in ("statistic", "df", "p_value"):
+            assert np.isnan(float(table[column].iloc[0]))
+            assert_allclose_to_r(
+                table[column].to_numpy(dtype=float)[1:],
+                expected[column][1:],
+                what=f"{name} {column}",
+            )
 
 
 @pytest.mark.parametrize("ties", ["efron", "breslow"])
