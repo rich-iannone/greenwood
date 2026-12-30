@@ -863,6 +863,79 @@ def test_stratified_survival_prediction_unknown_strata(lung_surv) -> None:  # ty
         cox.predict(df[["age"]].iloc[:2], type="survival", strata=pd.Series([99, 1]), times=[180])
 
 
+@pytest.mark.parametrize("method", ["predict", "predict_quantile", "predict_expectation"])
+def test_stratified_prediction_rejects_missing_and_mixed_strata(lung_surv, method) -> None:  # type: ignore[no-untyped-def]
+    import pandas as pd
+
+    df, y = lung_surv
+    cox = CoxPH().fit(y, df[["age"]], strata=df["sex"])
+    newdata = df[["age"]].iloc[:2]
+    options = {"predict": {"type": "survival"}, "predict_expectation": {"tau": 365.0}}
+    predict = getattr(cox, method)
+    with pytest.raises(ValueError, match="missing labels"):
+        predict(newdata, strata=pd.Series([1, None], dtype=object), **options.get(method, {}))
+    # A label of another type is reported as unseen, not as a failed comparison.
+    with pytest.raises(ValueError, match=r"not seen at fit time: \['a'\]"):
+        predict(newdata, strata=pd.Series([1, "a"], dtype=object), **options.get(method, {}))
+
+
+def test_stratified_trajectory_rejects_unseen_stratum(lung_surv) -> None:  # type: ignore[no-untyped-def]
+    import pandas as pd
+
+    df, y = lung_surv
+    cox = CoxPH().fit(y, df[["age"]], strata=df["sex"])
+    tvc = pd.DataFrame({"tstart": [0, 180], "tstop": [180, 365], "age": [65.0, 66.0]})
+    with pytest.raises(ValueError, match=r"strata=3 was not seen at fit time \(known strata"):
+        cox.predict(trajectory=tvc, strata=3, times=[90])
+    with pytest.raises(ValueError, match="strata= is required"):
+        cox.predict(trajectory=tvc, times=[90])
+
+
+def test_anova_tables_line_up(lung_surv) -> None:  # type: ignore[no-untyped-def]
+    df, _ = lung_surv
+    lung = df.dropna(subset=["ph.ecog"])
+    full = gw.CoxPH().fit("Surv(time, status) ~ age + sex + C(`ph.ecog`)", data=lung)
+    small = gw.CoxPH().fit("Surv(time, status) ~ age + sex", data=lung)
+    table = gw.anova(full, format="polars")
+    assert table.columns == ["model", "loglik", "statistic", "df", "p_value"]
+    assert table["model"].to_list() == ["NULL", "age", "age + sex", "age + sex + C(`ph.ecog`)"]
+    assert table["df"].to_list() == [None, 1, 1, 3]
+    # The last sequential test is the test between the two nested models, in either order.
+    for pair in ((small, full), (full, small)):
+        nested = gw.anova(*pair, format="polars")
+        assert nested["df"].to_list() == [None, 3]
+        assert nested["statistic"][1] == pytest.approx(table["statistic"][3], rel=1e-9)
+        assert nested["p_value"][1] == pytest.approx(table["p_value"][3], rel=1e-9)
+    # A one-term model has a single test, against the model with no covariates.
+    one = gw.anova(gw.CoxPH().fit("Surv(time, status) ~ age", data=lung), format="polars")
+    assert one["model"].to_list() == ["NULL", "age"]
+
+
+def test_anova_rejects_models_it_cannot_compare(lung_surv) -> None:  # type: ignore[no-untyped-def]
+    df, _ = lung_surv
+    lung = df.dropna(subset=["ph.ecog"])
+    small = gw.CoxPH().fit("Surv(time, status) ~ age", data=lung)
+    with pytest.raises(TypeError, match="fitted CoxPH"):
+        gw.anova(gw.AFT())
+    with pytest.raises(ValueError, match="Call `fit\\(\\)` first"):
+        gw.anova(gw.CoxPH())
+    with pytest.raises(ValueError, match="robust or clustered"):
+        gw.anova(gw.CoxPH().fit("Surv(time, status) ~ age", data=lung, robust=True))
+    with pytest.raises(ValueError, match="same `ties`"):
+        gw.anova(small, gw.CoxPH(ties="breslow").fit("Surv(time, status) ~ age + sex", data=lung))
+    with pytest.raises(ValueError, match="different numbers of rows"):
+        gw.anova(small, gw.CoxPH().fit("Surv(time, status) ~ age + sex", data=df))
+    with pytest.raises(ValueError, match="different strata"):
+        gw.anova(small, gw.CoxPH().fit("Surv(time, status) ~ age + strata(sex)", data=lung))
+    with pytest.raises(ValueError, match="different case weights"):
+        gw.anova(
+            small,
+            gw.CoxPH().fit(
+                "Surv(time, status) ~ age + sex", data=lung, weights=lung["sex"], robust=False
+            ),
+        )
+
+
 def test_stratified_survival_prediction_ci(lung_surv) -> None:  # type: ignore[no-untyped-def]
     df, y = lung_surv
     cox = CoxPH().fit(y, df[["age"]], strata=df["sex"])
