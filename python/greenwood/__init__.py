@@ -6,6 +6,7 @@ from importlib.metadata import PackageNotFoundError, version
 
 from . import data, summaries, viz
 from ._aalen import AalenAdditive
+from ._anova import anova
 from ._boosting import GradientBoostingSurvivalAnalysis
 from ._bootstrap import BootstrapResult, bootstrap
 from ._buckley_james import BuckleyJames
@@ -119,6 +120,7 @@ __all__ = [
     "Turnbull",
     "Parametric",
     "CoxPH",
+    "anova",
     "CoxNet",
     "CoxNetCVResult",
     "cv_coxnet",
