@@ -130,6 +130,8 @@ test_that("weighted, stratified, and clustered fits and residuals match the fixt
       expect_equal(c(t(unname(residuals(fit, type = "dfbeta")))), by_row(want$dfbeta),
         tolerance = TOL
       )
+      expect_equal(fit$concordance, want$concordance, tolerance = TOL)
+      expect_equal(fit$concordance_se, want$concordance_se, tolerance = TOL)
     }
   }
 })
