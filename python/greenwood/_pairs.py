@@ -14,7 +14,7 @@ from typing import Any
 import numpy as np
 import numpy.typing as npt
 
-__all__ = ["comparison_sums", "harrell_counts", "prefix_rank_sums", "score_ranks"]
+__all__ = ["comparison_sums", "harrell_counts", "harrell_pairs", "prefix_rank_sums", "score_ranks"]
 
 Array = npt.NDArray[Any]
 
@@ -119,3 +119,61 @@ def harrell_counts(time: Array, event: Array, scores: Array) -> tuple[float, flo
         rank[cases], valid[cases], rank[pool], valid[pool], np.ones(n), count
     )
     return float(below.sum() + 0.5 * tied.sum()), float(total.sum())
+
+
+def harrell_pairs(
+    rank: Array, start: Array, stop: Array, event: Array, weight: Array
+) -> tuple[Array, Array]:
+    """Harrell's weighted pairs within one group of rows, and each row's share of them.
+
+    Each event is compared with every row still at risk at its time: a later time, or the same
+    time without an event, and with counting-process data a start before that time. `rank` ranks
+    the scores (see `score_ranks()`), and a row's `start` is `-inf` without counting-process data.
+
+    Returns
+    -------
+    tuple[Array, Array]
+        The weight of the pairs (`w_i w_j`) in which the event's score is higher, lower, and tied,
+        and a matrix with a row per row and the same three columns, holding each row's pairs
+        weighted by the other member's weight alone.
+    """
+    n = rank.shape[0]
+    valid = np.ones(n, dtype=bool)
+    event = event.astype(bool)
+    dead = np.nonzero(event)[0]
+    counting = bool(np.isfinite(start).any())
+    # Later in time, and at a tied time a row without an event after the events.
+    key = 2 * np.unique(stop, return_inverse=True)[1].astype(np.int64) + ~event
+    pool = np.argsort(-key, kind="stable")
+    count = n - np.searchsorted(np.sort(key), key[dead], side="right")
+    later = np.array(
+        comparison_sums(rank[dead], valid[dead], rank[pool], valid[pool], weight[pool], count)[:3]
+    )
+    if counting:
+        # Less the rows that start at or after the event's time, which come in later.
+        entry = np.argsort(-start, kind="stable")
+        count = n - np.searchsorted(np.sort(start), stop[dead], side="left")
+        later -= np.array(
+            comparison_sums(
+                rank[dead], valid[dead], rank[entry], valid[entry], weight[entry], count
+            )[:3]
+        )
+    below, tied, above = later
+    counts = np.array([weight[dead] @ below, weight[dead] @ above, weight[dead] @ tied])
+    influence = np.zeros((n, 3))
+    influence[dead] = np.column_stack([below, above, tied])
+    # Each row's pairs as the row still at risk, with the events before it. There the event's score
+    # is higher when it's above the row's.
+    by_time = dead[np.argsort(key[dead], kind="stable")]
+    count = np.searchsorted(key[by_time], key, side="left")
+    earlier = np.array(
+        comparison_sums(rank, valid, rank[by_time], valid[by_time], weight[by_time], count)[:3]
+    )
+    if counting:
+        # Less the events at or before the row's start.
+        count = np.searchsorted(stop[by_time], start, side="right")
+        earlier -= np.array(
+            comparison_sums(rank, valid, rank[by_time], valid[by_time], weight[by_time], count)[:3]
+        )
+    below, tied, above = earlier
+    return counts, influence + np.column_stack([above, below, tied])
