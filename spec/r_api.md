@@ -20,6 +20,7 @@ and the places where the R package differs from the Python one on purpose.
 | `CoxPH` | `cox_ph()` | `cox_*` (including `cox_weighted_residuals`), `predict_*`, `robust_default_weights` |
 | `CoxPH.baseline_hazard()` | `baseline_hazard(fit)` | `cox_basehaz_ci`, `cox_diag_*` |
 | `CoxPH.cox_zph()` | `cox_zph(fit)` | `cox_zph_windowed` |
+| `anova()` | `anova(fit, ...)`, a method for the `anova()` generic | `cox_anova` |
 | `CoxPH.fit(frailty=, frailty_cluster=)`, `CoxPH.frailty_test()` | `cox_ph()` with a `frailty()` term or the same arguments, `frailty_test(fit)` | checked against the Python values (lung by `inst`, and simulated clusters) |
 | `RoystonParmar` | `royston_parmar()` | `rp_weibull_anchor`, `rp_loglogistic_anchor`, and the Python values for larger `df` |
 | `AalenAdditive`, `AalenAdditive.cumulative_coefficients()` | `aalen_additive()`, `cumulative_coefficients(fit)` | `aalen_lung_age_sex`, `aalen_veteran`, and `aareg()` for weighted and counting-process fits |
