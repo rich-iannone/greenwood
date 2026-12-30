@@ -969,6 +969,11 @@ class TestCauseSpecificCox:
         assert "CauseSpecificCox" in r
         assert "pcm" in r
 
+    def test_anova_uses_the_wrapped_model(self, csc) -> None:  # type: ignore[no-untyped-def]
+        table = gw.anova(csc, format="polars")
+        assert table.equals(gw.anova(csc.cox_, format="polars"))
+        assert table["model"].to_list() == ["NULL", "age", "age + sex"]
+
     def test_repr_unfitted(self) -> None:
         r = repr(gw.CauseSpecificCox("pcm"))
         assert "unfitted" in r
