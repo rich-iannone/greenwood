@@ -62,6 +62,7 @@ reference:
       - cox_ph_predict
       - cox_ph_residuals
       - cox_ph_table
+      - cox_ph_anova
       - baseline_hazard
       - cox_zph
       - frailty_test
