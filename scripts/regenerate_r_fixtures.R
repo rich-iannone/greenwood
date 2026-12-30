@@ -730,7 +730,9 @@ cox_weighted_fixture <- function() {
       score_test = unname(f$score),
       martingale = unname(residuals(f, "martingale")),
       score = unname(residuals(f, "score")),
-      dfbeta = unname(residuals(f, "dfbeta"))
+      dfbeta = unname(residuals(f, "dfbeta")),
+      concordance = unname(f$concordance["concordance"]),
+      concordance_se = unname(f$concordance["std"])
     )
   }
   out <- list(
@@ -760,6 +762,48 @@ cox_weighted_fixture <- function() {
   out
 }
 write_json_fixture(cox_weighted_fixture(), "cox_weighted_residuals")
+
+# Likelihood ratio tables from anova(): one model's terms added in turn, and a list of nested
+# models. The lung fits use the rows with time, status, age, sex, and ph.ecog all present.
+# anova() on one model refits its smaller models without the case weights, so the weighted case
+# is built from the nested weighted fits. `weights` has one value per row of those complete cases.
+cox_anova_fixture <- function() {
+  l <- lung[complete.cases(lung[c("time", "status", "age", "sex", "ph.ecog")]), ]
+  set.seed(31)
+  l$w <- runif(nrow(l), 0.5, 2.0)
+  table <- function(a) {
+    list(loglik = a$loglik, statistic = a$Chisq, df = a$Df, p_value = a[["Pr(>|Chi|)"]])
+  }
+  weighted <- list(
+    coxph(Surv(time, status) ~ age, data = l, weights = w, robust = FALSE),
+    coxph(Surv(time, status) ~ age + sex, data = l, weights = w, robust = FALSE),
+    coxph(Surv(time, status) ~ age + sex + factor(ph.ecog), data = l, weights = w, robust = FALSE)
+  )
+  loglik <- c(weighted[[1]]$loglik[1], sapply(weighted, function(f) f$loglik[2]))
+  added <- c(NA, 1, 1, 3)
+  statistic <- c(NA, 2 * diff(loglik))
+  weighted_table <- list(
+    loglik = loglik, statistic = statistic, df = added,
+    p_value = pchisq(statistic, added, lower.tail = FALSE)
+  )
+  list(
+    weights = l$w,
+    efron = table(anova(coxph(Surv(time, status) ~ age + sex + factor(ph.ecog), data = l))),
+    breslow = table(anova(coxph(
+      Surv(time, status) ~ age + sex + factor(ph.ecog),
+      data = l, ties = "breslow"
+    ))),
+    strata = table(anova(coxph(Surv(time, status) ~ age + ph.ecog + strata(sex), data = l))),
+    counting = table(anova(coxph(Surv(start, stop, event) ~ rx + size + number, data = bladder2))),
+    weighted = weighted_table,
+    nested = table(anova(
+      coxph(Surv(time, status) ~ age, data = l),
+      coxph(Surv(time, status) ~ age + sex, data = l),
+      coxph(Surv(time, status) ~ age + sex + factor(ph.ecog), data = l)
+    ))
+  )
+}
+write_json_fixture(cox_anova_fixture(), "cox_anova")
 
 # The variance chosen when `robust` is left at its default: the robust one when a case weight isn't
 # a whole number, and the model-based one (Greenwood's formula for survfit()) otherwise. Each fit
