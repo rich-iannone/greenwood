@@ -8,9 +8,10 @@ cox_ph(
   formula,
   data,
   weights,
+  offset,
   subset,
   na.action = stats::na.omit,
-  ties = c("efron", "breslow"),
+  ties = c("efron", "breslow", "exact"),
   robust = NULL,
   cluster,
   frailty = NULL,
@@ -25,18 +26,23 @@ cox_ph(
 \arguments{
 \item{formula}{A formula with a \code{\link[=Surv]{Surv()}} response on the left and the covariates on the right,
 such as \code{Surv(time, status) ~ age + sex}. Factors are coded with treatment contrasts. A
-\code{strata()} term stratifies the baseline hazard, a \code{cluster()} term gives the clusters, and a
-\code{frailty()} term adds a shared frailty.}
+\code{strata()} term stratifies the baseline hazard, a \code{cluster()} term gives the clusters, an
+\code{offset()} term adds an offset, and a \code{frailty()} term adds a shared frailty.}
 
 \item{data}{A data frame holding the variables in \code{formula}.}
 
 \item{weights}{Optional case weights, a column of \code{data} or a numeric vector.}
 
+\item{offset}{An optional offset, a term with its coefficient fixed at 1: an expression in the
+columns of \code{data} (such as \code{log(dose)}) or a numeric vector. Give it here or as \code{offset()}
+terms in \code{formula}, not both. An offset given as values can't be found for \code{newdata}.}
+
 \item{subset}{An optional expression selecting the rows of \code{data} to use.}
 
 \item{na.action}{What to do with rows that have missing values. The default drops them.}
 
-\item{ties}{The handling of tied event times: \code{"efron"} (the default) or \code{"breslow"}.}
+\item{ties}{The handling of tied event times: \code{"efron"} (the default), \code{"breslow"}, or
+\code{"exact"}.}
 
 \item{robust}{Use the robust (sandwich) variance. The default, \code{NULL}, uses it when there are
 clusters or a case weight isn't a whole number (as with sampling or inverse-probability
@@ -89,6 +95,19 @@ its covariate.
 \details{
 Tied event times are handled with Efron's approximation by default, or with Breslow's. With
 case weights, Efron's approximation uses the mean weight of the tied events at each time.
+\code{ties = "exact"} uses the exact partial likelihood instead, which treats the events at a time
+as having happened together: their contribution is the product of their risk scores over the
+sum of that product over every set of the same size that could be drawn from the risk set. The
+sums come from the recursion of Gail et al. (1981), so the fit stays fast with many ties. An
+exact fit takes no case weights, and has no score residuals, so no robust variance and no
+residuals or diagnostics built on them. Its baseline hazard, survival curves, martingale
+residuals, and \code{\link[=cox_zph]{cox_zph()}} use Breslow's form.
+
+An offset is a term whose coefficient is fixed at 1, such as the log of the exposure time in a
+rate model. Give it as an \code{offset()} term, as in \code{Surv(time, status) ~ age + offset(log(dose))},
+or as the \code{offset} argument. The linear predictor and the risk scores include it, so
+predictions for \code{newdata} need its variables too. The baseline hazard is that of a subject with
+an offset of 0.
 
 A \code{strata()} term gives each stratum its own baseline hazard while the coefficients are shared,
 as in \code{Surv(time, status) ~ age + strata(sex)}. Counting-process data,
