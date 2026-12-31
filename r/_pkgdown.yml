@@ -30,13 +30,15 @@ reference:
       - event_table
 
   - title: Survival curves
-    desc: Nonparametric estimates of survival and the cumulative hazard.
+    desc: Nonparametric estimates of survival, the cumulative hazard, and the hazard.
     contents:
       - kaplan_meier
       - kaplan_meier_predict
       - kaplan_meier_quantile
       - nelson_aalen
       - nelson_aalen_predict
+      - kernel_hazard
+      - kernel_hazard_predict
       - turnbull
       - turnbull_predict
       - turnbull_quantile
