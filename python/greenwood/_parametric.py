@@ -1052,9 +1052,16 @@ class AFT:
             raise ValueError("Covariates and response must have the same number of rows.")
 
         time, time2, code = _censored_times(surv, estimator="AFT")
+        entry = _entry_times(surv)
         with np.errstate(invalid="ignore"):
-            keep = (~np.isnan(design).any(axis=1)) & ~np.isnan(code) & (time > 0)
+            keep = (~np.isnan(design).any(axis=1)) & ~np.isnan(code) & ~np.isnan(entry) & (time > 0)
         design, time, time2, code = design[keep], time[keep], time2[keep], code[keep]
+        entry = entry[keep]
+        if self.method == "mps" and np.any(entry > 0):
+            raise ValueError(
+                "method='mps' doesn't support delayed entry, since the spacings don't condition "
+                "on each row's entry time. Use method='mle'."
+            )
 
         x = np.column_stack([np.ones(design.shape[0]), design])
         names = ["(Intercept)", *cov_names]
@@ -1073,6 +1080,7 @@ class AFT:
                 np.log(np.clip(time - gamma, 1e-300, None)),
                 np.log(np.clip(time2 - gamma, 1e-300, None)),
                 code,
+                _log_entry(entry, gamma),
             )
 
         def _unpack(params: Array) -> tuple[Array, float, float, float]:
@@ -1093,11 +1101,13 @@ class AFT:
             response = _response_at(gamma)
             if not right_only:
                 return -_aft_loglik(beta, sigma, x, response, self.dist, Q=q_val)
-            z = (response.log_t - x @ beta) / sigma
+            eta = x @ beta
+            z = (response.log_t - eta) / sigma
             log_f, log_s = _log_density_survival(self.dist, z, Q=q_val)
             log_sigma = float(params[n_coef]) if has_scale else 0.0
             ll = event * (log_f - log_sigma - response.log_t) + (1.0 - event) * log_s
-            return -float(ll.sum())
+            entered = _entry_pieces(self.dist, response.log_t0, eta, sigma, Q=q_val)[0]
+            return -float(ll.sum() + entered.sum())
 
         def neg_mps(params: Array) -> float:
             r"""Negative maximum-product-of-spacings objective (Cheng & Amin 1983).
