@@ -55,6 +55,12 @@ survival is \eqn{S(t) = S_0((\log(t - \gamma) - \eta) / \sigma)} and the \eqn{p}
 The mean is \eqn{\gamma + \int_0^\infty S(t) dt}, and the restricted mean is the same integral
 up to \code{tau}.
 
+For a location-scale distribution, \eqn{\eta} is the location of \eqn{T} itself. Survival is
+\eqn{S_0((t - \eta) / \sigma)}, the \eqn{p} quantile is \eqn{\eta + \sigma w_p}, and the mean
+is \eqn{\eta + \sigma E[\varepsilon]}. The restricted mean is still the area under the survival
+curve from 0 to \code{tau}. Quantiles and means can be 0 or negative there, so their confidence
+limits are plain Wald ones.
+
 Standard errors use the delta method with the full variance of the parameters (the
 coefficients, the log scale, the generalized gamma's \eqn{Q}, and the threshold). Confidence
 limits for quantiles, means, and restricted means are built on the log scale. Limits for survival
