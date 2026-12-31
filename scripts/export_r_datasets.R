@@ -2,7 +2,8 @@
 # Export the bundled datasets for the R package, as r/data/*.rda.
 #
 # They are the datasets of python/greenwood/data/ (see scripts/export_datasets.R), from the same
-# sources: survival for all but e1684, which is from smcure. Factor columns stay factors, and the
+# sources: survival for all but e1684, which is from smcure, and us_mortality, which is survival's
+# survexp.us as annual hazards. Factor columns stay factors, and the
 # values and factor levels are checked against the Python copies. Run from the repo root:
 #   Rscript scripts/export_r_datasets.R
 
@@ -83,5 +84,15 @@ save_dataset(bladder2, "bladder2")
 # As in the Python package, without the one row that is missing AGE and SEX.
 data(e1684, package = "smcure", envir = environment())
 save_dataset(e1684[stats::complete.cases(e1684), ], "e1684")
+
+# survexp.us holds daily hazards by age, sex, and calendar year. Store them per person-year.
+us <- survival::survexp.us
+us_mortality <- expand.grid(
+  age = 0:109, sex = c("female", "male"), year = 1940:2020, stringsAsFactors = FALSE
+)
+us_mortality$rate <- 365.25 * us[cbind(
+  us_mortality$age + 1L, match(us_mortality$sex, dimnames(us)[[2]]), us_mortality$year - 1939L
+)]
+save_dataset(us_mortality[c("year", "sex", "age", "rate")], "us_mortality")
 
 cat("done\n")
