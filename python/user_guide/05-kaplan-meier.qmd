@@ -41,7 +41,106 @@ body.quarto-dark .gw-fig { --gw-surface: #1a1a1a; --gw-event: #3987e5; --gw-wind
 .gw-fig .arrowhead-window { fill: var(--gw-window); }
 body.quarto-dark .gw-fig .window { opacity: 0.75; }
 .gw-fig .group { fill: none; stroke: var(--gw-faint); stroke-dasharray: 5 5; }
+.gw-fig .solid-event { fill: var(--gw-event); stroke: none; }
+.gw-fig .solid-window { fill: var(--gw-window); stroke: none; }
+.gw-fig .solid-ink { fill: currentColor; stroke: none; }
+.gw-fig .area-event { fill: var(--gw-event); stroke: none; opacity: 0.3; }
+.gw-fig .area-window { fill: var(--gw-window); stroke: none; opacity: 0.32; }
+body.quarto-dark .gw-fig .area-event { opacity: 0.42; }
+body.quarto-dark .gw-fig .area-window { opacity: 0.45; }
+.gw-fig .chip { fill: var(--gw-box); stroke: var(--gw-muted); }
+.gw-fig .node { fill: var(--gw-surface, Canvas); stroke: var(--gw-muted); }
+.gw-fig .hit { fill: transparent; stroke: none; pointer-events: all; }
+.gw-fig .hit-line { stroke: transparent; fill: none; pointer-events: stroke; }
+.gw-fig [data-hk] { cursor: pointer; outline: none; }
+.gw-fig [data-hk]:focus-visible .chip, .gw-fig [data-hk]:focus-visible .box {
+  stroke: var(--gw-event); stroke-width: 2.5; }
+.gw-fig [data-k] { transition: opacity 0.2s ease; }
+.gw-fig svg.gw-hl [data-k]:not(.gw-on) { opacity: 0.14; }
+.gw-fig .reveal { opacity: 0; }
+.gw-fig svg.gw-hl .reveal:not(.gw-on) { opacity: 0; }
+.gw-fig svg.gw-hl .reveal.gw-on { opacity: 1; }
+@media screen and (prefers-reduced-motion: no-preference) {
+  .gw-fig.gw-armed .gw-draw { stroke-dasharray: 1 2; stroke-dashoffset: 1.01; }
+  .gw-fig.gw-armed .gw-rise, .gw-fig.gw-armed .gw-fade { opacity: 0; }
+  .gw-fig.gw-play .gw-draw {
+    animation: gw-draw var(--d, 0.7s) cubic-bezier(0.65, 0, 0.35, 1) var(--t, 0s) both; }
+  .gw-fig.gw-play .gw-rise {
+    animation: gw-rise var(--d, 0.6s) cubic-bezier(0.2, 0.8, 0.2, 1) var(--t, 0s) both; }
+  .gw-fig.gw-play .gw-fade { animation: gw-fade var(--d, 0.6s) ease-out var(--t, 0s) both; }
+}
+@keyframes gw-draw { from { stroke-dashoffset: 1.01; } to { stroke-dashoffset: 0; } }
+@keyframes gw-rise { from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; } }
+@keyframes gw-fade { from { opacity: 0; } to { opacity: 1; } }
 </style>
+<script>
+(function () {
+  if (window.gwFigures) { return; }
+  window.gwFigures = true;
+  var still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var lengths = { "gw-draw": 0.7, "gw-rise": 0.6, "gw-fade": 0.6 };
+  function seconds(el, name, fallback) {
+    var v = parseFloat(getComputedStyle(el).getPropertyValue(name));
+    return isNaN(v) ? fallback : v;
+  }
+  function play(fig) {
+    var end = 0;
+    fig.querySelectorAll(".gw-draw, .gw-rise, .gw-fade").forEach(function (el) {
+      var kind = ["gw-draw", "gw-rise", "gw-fade"].filter(function (c) {
+        return el.classList.contains(c);
+      })[0];
+      end = Math.max(end, seconds(el, "--t", 0) + seconds(el, "--d", lengths[kind]));
+    });
+    fig.classList.add("gw-play");
+    setTimeout(function () { fig.classList.remove("gw-armed", "gw-play"); }, 1000 * end + 200);
+  }
+  function link(fig) {
+    var svg = fig.querySelector("svg");
+    var keyed = fig.querySelectorAll("[data-k]");
+    function show(key) {
+      svg.classList.add("gw-hl");
+      keyed.forEach(function (el) {
+        el.classList.toggle("gw-on", el.getAttribute("data-k").split(" ").indexOf(key) !== -1);
+      });
+    }
+    function clear() {
+      svg.classList.remove("gw-hl");
+      keyed.forEach(function (el) { el.classList.remove("gw-on"); });
+    }
+    fig.querySelectorAll("[data-hk]").forEach(function (el) {
+      var key = el.getAttribute("data-hk");
+      el.addEventListener("mouseenter", function () { show(key); });
+      el.addEventListener("mouseleave", clear);
+      el.addEventListener("focus", function () { show(key); });
+      el.addEventListener("blur", clear);
+    });
+  }
+  function init() {
+    var seen = null;
+    if (!still && "IntersectionObserver" in window) {
+      seen = new IntersectionObserver(function (entries) {
+        entries.forEach(function (entry) {
+          if (entry.isIntersecting) { seen.unobserve(entry.target); play(entry.target); }
+        });
+      }, { threshold: 0.3 });
+    }
+    document.querySelectorAll(".gw-fig").forEach(function (fig) {
+      if (!fig.querySelector("svg")) { return; }
+      link(fig);
+      if (seen && fig.querySelector(".gw-draw, .gw-rise, .gw-fade")) {
+        fig.classList.add("gw-armed");
+        seen.observe(fig);
+      }
+    });
+  }
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init);
+  } else {
+    init();
+  }
+})();
+</script>
 ```
 
 The Kaplan-Meier estimator is the workhorse of survival analysis. It answers the most basic question
@@ -63,32 +162,52 @@ exactly like patients B and C in [Survival data and the Surv object](03-survival
 <svg viewBox="0 0 720 368" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Six patients, with the number at risk at each death">
 <defs><marker id="gw-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="arrowhead" d="M0,0 L10,5 L0,10 z"/></marker><marker id="gw-arrow-window" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path class="arrowhead-window" d="M0,0 L10,5 L0,10 z"/></marker></defs>
 <text x="116.0" y="34.0" font-size="13" text-anchor="end" class="t-bold">At risk:</text>
+<g class="gw-fade" style="--t:1.05s">
 <line x1="220.0" y1="44.0" x2="220.0" y2="268.0" class="faint" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="4 4"/>
 <text x="220.0" y="34.0" font-size="14" text-anchor="middle" class="t-bold">6</text>
+</g>
+<g class="gw-fade" style="--t:1.25s">
 <line x1="340.0" y1="44.0" x2="340.0" y2="268.0" class="faint" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="4 4"/>
 <text x="340.0" y="34.0" font-size="14" text-anchor="middle" class="t-bold">4</text>
+</g>
+<g class="gw-fade" style="--t:1.35s">
 <line x1="400.0" y1="44.0" x2="400.0" y2="268.0" class="faint" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="4 4"/>
 <text x="400.0" y="34.0" font-size="14" text-anchor="middle" class="t-bold">3</text>
+</g>
+<g class="gw-fade" style="--t:1.45s">
 <line x1="460.0" y1="44.0" x2="460.0" y2="268.0" class="faint" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="4 4"/>
 <text x="460.0" y="34.0" font-size="14" text-anchor="middle" class="t-bold">2</text>
+</g>
 <text x="116.0" y="67.0" font-size="14" text-anchor="end">Patient 1</text>
-<line x1="130.0" y1="62.0" x2="220.0" y2="62.0" class="ink" stroke-width="3" stroke-linecap="round"/>
+<line x1="130.0" y1="62.0" x2="220.0" y2="62.0" class="ink gw-draw" stroke-width="3" stroke-linecap="round" pathLength="1" style="--t:0s;--d:0.39s"/>
+<g class="gw-fade" style="--t:0.47s">
 <circle cx="220.0" cy="62.0" r="7" class="event"/>
+</g>
 <text x="116.0" y="105.0" font-size="14" text-anchor="end">Patient 2</text>
-<line x1="130.0" y1="100.0" x2="280.0" y2="100.0" class="ink" stroke-width="3" stroke-linecap="round"/>
+<line x1="130.0" y1="100.0" x2="280.0" y2="100.0" class="ink gw-draw" stroke-width="3" stroke-linecap="round" pathLength="1" style="--t:0.08s;--d:0.45s"/>
+<g class="gw-fade" style="--t:0.61s">
 <circle cx="280.0" cy="100.0" r="7" class="censor" stroke-width="2.5"/>
+</g>
 <text x="116.0" y="143.0" font-size="14" text-anchor="end">Patient 3</text>
-<line x1="130.0" y1="138.0" x2="340.0" y2="138.0" class="ink" stroke-width="3" stroke-linecap="round"/>
+<line x1="130.0" y1="138.0" x2="340.0" y2="138.0" class="ink gw-draw" stroke-width="3" stroke-linecap="round" pathLength="1" style="--t:0.16s;--d:0.51s"/>
+<g class="gw-fade" style="--t:0.75s">
 <circle cx="340.0" cy="138.0" r="7" class="event"/>
+</g>
 <text x="116.0" y="181.0" font-size="14" text-anchor="end">Patient 4</text>
-<line x1="130.0" y1="176.0" x2="400.0" y2="176.0" class="ink" stroke-width="3" stroke-linecap="round"/>
+<line x1="130.0" y1="176.0" x2="400.0" y2="176.0" class="ink gw-draw" stroke-width="3" stroke-linecap="round" pathLength="1" style="--t:0.24s;--d:0.57s"/>
+<g class="gw-fade" style="--t:0.89s">
 <circle cx="400.0" cy="176.0" r="7" class="event"/>
+</g>
 <text x="116.0" y="219.0" font-size="14" text-anchor="end">Patient 5</text>
-<line x1="130.0" y1="214.0" x2="460.0" y2="214.0" class="ink" stroke-width="3" stroke-linecap="round"/>
+<line x1="130.0" y1="214.0" x2="460.0" y2="214.0" class="ink gw-draw" stroke-width="3" stroke-linecap="round" pathLength="1" style="--t:0.32s;--d:0.63s"/>
+<g class="gw-fade" style="--t:1.03s">
 <circle cx="460.0" cy="214.0" r="7" class="event"/>
+</g>
 <text x="116.0" y="257.0" font-size="14" text-anchor="end">Patient 6</text>
-<line x1="130.0" y1="252.0" x2="550.0" y2="252.0" class="ink" stroke-width="3" stroke-linecap="round"/>
+<line x1="130.0" y1="252.0" x2="550.0" y2="252.0" class="ink gw-draw" stroke-width="3" stroke-linecap="round" pathLength="1" style="--t:0.4s;--d:0.72s"/>
+<g class="gw-fade" style="--t:1.2s">
 <circle cx="550.0" cy="252.0" r="7" class="censor" stroke-width="2.5"/>
+</g>
 <line x1="130.0" y1="282.0" x2="580.0" y2="282.0" class="muted" stroke-width="1.5" stroke-linecap="round"/>
 <line x1="130.0" y1="282.0" x2="130.0" y2="288.0" class="muted" stroke-width="1.5" stroke-linecap="round"/>
 <text x="130.0" y="304.0" font-size="13" text-anchor="middle" class="t-muted">0</text>
@@ -167,22 +286,36 @@ Drawing the "survival so far" column against time gives the Kaplan-Meier curve i
 <line x1="540.0" y1="304.0" x2="540.0" y2="310.0" class="muted" stroke-width="1.5" stroke-linecap="round"/>
 <text x="540.0" y="326.0" font-size="13" text-anchor="middle" class="t-muted">15</text>
 <text x="315.0" y="346.0" font-size="13" text-anchor="middle" class="t-muted">Months since diagnosis</text>
-<text x="22" y="165.0" font-size="13" text-anchor="middle" class="t-muted" transform="rotate(-90 22 165.0)">Probability still alive</text>
-<path d="M90.0,30.0H180.0V75.0H300.0V131.2H360.0V187.5H420.0V243.8H510.0" class="event-line" stroke-width="3" stroke-linejoin="round"/>
+<text x="22.0" y="165.0" font-size="13" text-anchor="middle" class="t-muted" transform="rotate(-90 22.0 165.0)">Probability still alive</text>
+<path d="M90.0,30.0H180.0V75.0H300.0V131.2H360.0V187.5H420.0V243.8H510.0" class="event-line gw-draw" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" pathLength="1" style="--t:0.1s;--d:1.6s"/>
+<g class="gw-fade" style="--t:0.7s">
 <line x1="240.0" y1="66.0" x2="240.0" y2="84.0" class="ink" stroke-width="2.5" stroke-linecap="round"/>
+</g>
+<g class="gw-fade" style="--t:1.6s">
 <line x1="510.0" y1="234.8" x2="510.0" y2="252.8" class="ink" stroke-width="2.5" stroke-linecap="round"/>
+</g>
+<g class="gw-rise" style="--t:0.55s">
 <text x="192.0" y="42.0" font-size="12.5" text-anchor="start">Death at month 3: 1 of 6 at risk</text>
 <text x="192.0" y="58.0" font-size="12.5" text-anchor="start" class="t-mono">1 × 5/6 = 0.83</text>
+</g>
+<g class="gw-rise" style="--t:0.75s">
 <text x="98.0" y="132.6" font-size="12.5" text-anchor="start">Censored at month 5:</text>
 <text x="98.0" y="148.6" font-size="12.5" text-anchor="start">no drop, one fewer</text>
 <text x="98.0" y="164.6" font-size="12.5" text-anchor="start">at risk from here on</text>
 <line x1="190.0" y1="120.6" x2="234.0" y2="87.0" class="muted" stroke-width="1.2" stroke-linecap="round"/>
+</g>
+<g class="gw-rise" style="--t:0.95s">
 <text x="312.0" y="101.1" font-size="12.5" text-anchor="start">Death at month 7: 1 of 4 at risk</text>
 <text x="312.0" y="117.1" font-size="12.5" text-anchor="start" class="t-mono">0.83 × 3/4 = 0.63</text>
+</g>
+<g class="gw-rise" style="--t:1.15s">
 <text x="372.0" y="157.2" font-size="12.5" text-anchor="start">Steps get bigger as fewer remain:</text>
 <text x="372.0" y="173.2" font-size="12.5" text-anchor="start" class="t-mono">× 2/3 at month 9, × 1/2 at month 11</text>
+</g>
+<g class="gw-rise" style="--t:1.65s">
 <text x="432.0" y="209.8" font-size="12.5" text-anchor="start">Last patient censored at month 14:</text>
 <text x="432.0" y="225.8" font-size="12.5" text-anchor="start">the curve stops at 0.21, not at 0</text>
+</g>
 </svg>
 </div>
 ```
