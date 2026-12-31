@@ -6,7 +6,8 @@
 # repo root:  Rscript scripts/regenerate_r_fixtures.R
 #
 # Writes JSON into fixtures/r/. The Python harness (python/tests/_r_parity.py) loads these
-# and asserts to tolerance.
+# and asserts to tolerance. Besides survival, the script needs jsonlite and numDeriv, and
+# riskRegression for the adjusted survival curves.
 
 suppressPackageStartupMessages({
   library(survival)
@@ -804,6 +805,154 @@ cox_anova_fixture <- function() {
   )
 }
 write_json_fixture(cox_anova_fixture(), "cox_anova")
+
+# Covariate-adjusted (direct standardized) survival curves from a Cox model: for each value of
+# one variable, the mean over a data set's rows of the fitted curves with that variable set to the
+# value. `untied` checks the estimates and standard errors against riskRegression's ate() (which
+# reports 1 - survival) on lung with its tied times broken, where ate()'s influence function is
+# exact. The other cases check the standard error against the infinitesimal jackknife taken by
+# numerical differentiation: every row's case weight in the fit and in the average is scaled by
+# 1 + eps, the curves are refit, and the derivatives are summed within clusters. With `external`
+# the average runs over a separate data set, so the two sets of derivatives are independent.
+adjusted_survival_fixture <- function() {
+  if (!requireNamespace("riskRegression", quietly = TRUE)) {
+    stop("riskRegression is required: install.packages('riskRegression')")
+  }
+  tight <- coxph.control(eps = 1e-14, iter.max = 100, toler.chol = 1e-15)
+  l <- lung[complete.cases(lung[c("time", "status", "age", "sex", "ph.ecog")]), ]
+  l$status <- l$status - 1
+  set.seed(31)
+  l$w <- runif(nrow(l), 0.5, 2.0)
+
+  # The adjusted curves of a fit to `data` with case weights `w`, averaged over `newdata` with
+  # weights `v`: one value per (value, time), values varying slowest.
+  curves <- function(formula, data, w, newdata, v, variable, values, times, ties) {
+    data$.w <- w
+    fit <- coxph(
+      formula, data = data, weights = .w, ties = ties, control = tight, model = TRUE, x = TRUE
+    )
+    bh <- basehaz(fit, centered = FALSE)
+    if (is.null(bh$strata)) bh$strata <- "all"
+    strata_var <- if (identical(bh$strata[1], "all")) NULL else sub("=.*", "", bh$strata[1])
+    # Each stratum's cumulative hazard at `times`, one row per stratum.
+    cumhaz <- t(vapply(split(bh, as.character(bh$strata)), function(rows) {
+      c(0, rows$hazard)[findInterval(times, rows$time) + 1]
+    }, numeric(length(times))))
+    unlist(lapply(values, function(value) {
+      cf <- newdata
+      cf[[variable]] <- value
+      lp <- predict(fit, newdata = cf, type = "lp", reference = "zero")
+      key <- if (is.null(strata_var)) {
+        rep("all", nrow(cf))
+      } else {
+        paste0(strata_var, "=", cf[[strata_var]])
+      }
+      colSums(v * exp(-cumhaz[key, , drop = FALSE] * exp(lp))) / sum(v)
+    }))
+  }
+
+  reference <- function(formula, data, variable, values, times, ties = "efron", w = NULL,
+                        cluster = NULL, newdata = NULL) {
+    n <- nrow(data)
+    w <- if (is.null(w)) rep(1, n) else w
+    external <- !is.null(newdata)
+    newdata <- if (external) newdata else data
+    m <- nrow(newdata)
+    f <- function(eps) {
+      fit_eps <- eps[seq_len(n)]
+      avg_eps <- if (external) eps[n + seq_len(m)] else fit_eps
+      curves(formula, data, w * (1 + fit_eps), newdata, 1 + avg_eps, variable, values, times, ties)
+    }
+    est <- f(rep(0, if (external) n + m else n))
+    jac <- numDeriv::jacobian(f, rep(0, if (external) n + m else n))
+    fit_part <- jac[, seq_len(n), drop = FALSE]
+    if (!is.null(cluster)) fit_part <- t(rowsum(t(fit_part), cluster))
+    var <- rowSums(fit_part^2)
+    if (external) var <- var + rowSums(jac[, n + seq_len(m), drop = FALSE]^2)
+    list(
+      values = values, times = times,
+      estimate = matrix(est, nrow = length(times)),
+      std_error = matrix(sqrt(var), nrow = length(times))
+    )
+  }
+
+  times <- c(180, 365, 730)
+  # ate() on untied times: lung's times jittered by less than a day.
+  u <- l
+  set.seed(1)
+  u$time <- u$time + runif(nrow(u), 0, 0.01)
+  u$sex <- factor(u$sex)
+  fit <- coxph(Surv(time, status) ~ sex + age + ph.ecog, data = u, x = TRUE, y = TRUE)
+  a <- riskRegression::ate(fit, treatment = "sex", data = u, times = times, se = TRUE,
+                           verbose = FALSE)$meanRisk
+  untied <- list(
+    time = u$time, values = c(1, 2), times = times,
+    estimate = matrix(1 - a$estimate, nrow = length(times)),
+    std_error = matrix(a$se, nrow = length(times))
+  )
+
+  main <- Surv(time, status) ~ sex + age + ph.ecog
+  stratified <- Surv(time, status) ~ age + ph.ecog + strata(sex)
+  old <- l[l$age >= 70, ]
+  list(
+    weights = l$w,
+    untied = untied,
+    efron = reference(main, l, "sex", c(1, 2), times),
+    breslow = reference(main, l, "sex", c(1, 2), times, ties = "breslow"),
+    weighted = reference(main, l, "sex", c(1, 2), times, w = l$w),
+    strata = reference(stratified, l, "ph.ecog", c(0, 1, 2), times),
+    strata_variable = reference(stratified, l, "sex", c(1, 2), times),
+    external = reference(main, l, "sex", c(1, 2), times, newdata = old),
+    counting = reference(
+      Surv(start, stop, event) ~ rx + size + number, bladder2, "rx", c(1, 2), c(10, 20, 30),
+      cluster = bladder2$id
+    )
+  )
+}
+write_json_fixture(adjusted_survival_fixture(), "cox_adjusted_survival")
+
+# Royston and Sauerbrei's D statistic and R^2_D, from the definition: the risk scores' Blom
+# rankits (averaged over tied scores), scaled by sqrt(8 / pi), as the one covariate of a Cox
+# model. D is its coefficient. Each case stores the response and the scores it was given, the
+# scores rounded to the 12 digits the JSON keeps, so that ties are the same on both sides.
+d_statistic_fixture <- function() {
+  tight <- coxph.control(eps = 1e-14, iter.max = 100, toler.chol = 1e-15)
+  one <- function(time, status, risk) {
+    risk <- signif(risk, 12)
+    n <- length(risk)
+    z <- numeric(n)
+    z[order(risk)] <- qnorm((seq_len(n) - 3 / 8) / (n + 1 / 4))
+    z <- ave(z, risk) / sqrt(8 / pi)
+    fit <- coxph(Surv(time, status) ~ z, control = tight)
+    d <- unname(coef(fit))
+    se <- sqrt(fit$var[1, 1])
+    list(
+      time = time, status = status, risk = risk,
+      estimate = d, std_error = se,
+      conf_low = d - qnorm(0.975) * se, conf_high = d + qnorm(0.975) * se,
+      r_squared = (d^2 / (8 / pi)) / (pi^2 / 6 + d^2 / (8 / pi)),
+      n_event = sum(status)
+    )
+  }
+  l <- lung[complete.cases(lung[c("time", "status", "age", "sex", "ph.ecog")]), ]
+  l$status <- l$status - 1
+  lung_lp <- predict(coxph(Surv(time, status) ~ age + sex + ph.ecog, data = l), type = "lp")
+  # A test set: a model fit to the first 200 complete rows of pbc, scored on the rest.
+  p <- pbc[complete.cases(pbc[c("time", "status", "age", "bili", "albumin", "edema")]), ]
+  p$death <- as.integer(p$status == 2)
+  train <- p[seq_len(200), ]
+  test <- p[-seq_len(200), ]
+  pbc_fit <- coxph(Surv(time, death) ~ age + log(bili) + log(albumin) + edema, data = train)
+  list(
+    lung = one(l$time, l$status, unname(lung_lp)),
+    # Karnofsky scores take few values, so most scores are tied.
+    veteran = one(veteran$time, veteran$status, -veteran$karno),
+    pbc_test = one(
+      test$time, test$death, unname(predict(pbc_fit, newdata = test, type = "lp"))
+    )
+  )
+}
+write_json_fixture(d_statistic_fixture(), "d_statistic")
 
 # The variance chosen when `robust` is left at its default: the robust one when a case weight isn't
 # a whole number, and the model-based one (Greenwood's formula for survfit()) otherwise. Each fit
