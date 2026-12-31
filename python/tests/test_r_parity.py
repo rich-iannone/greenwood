@@ -654,6 +654,88 @@ def test_cox_anova_matches_r() -> None:
             )
 
 
+def test_cox_adjusted_survival_matches_r() -> None:
+    # The untied case's reference is an independent implementation of the same influence function
+    # (riskRegression's ate()), so it's held to the default tolerance. The others are numerical
+    # derivatives of the estimate with respect to each row's case weight, accurate to about 1e-9
+    # relative, so their standard errors get a relative tolerance of 1e-8.
+    fixture = load_fixture("cox_adjusted_survival")
+    lung = gw.load_dataset("lung", backend="pandas")
+    lung = lung.dropna(subset=["time", "status", "age", "sex", "ph.ecog"]).reset_index(drop=True)
+    lung["w"] = fixture["weights"]
+    untied = lung.copy()
+    untied["time"] = fixture["untied"]["time"]
+    bladder2 = gw.load_dataset("bladder2", backend="pandas")
+    main = "Surv(time, status) ~ sex + age + ph.ecog"
+    stratified = "Surv(time, status) ~ age + ph.ecog + strata(sex)"
+    times = [180, 365, 730]
+    curves = {
+        "untied": gw.CoxPH()
+        .fit(main, data=untied)
+        .adjusted_survival(variable="sex", data=untied, times=times, format="pandas"),
+        "efron": gw.CoxPH()
+        .fit(main, data=lung)
+        .adjusted_survival(variable="sex", data=lung, times=times, format="pandas"),
+        "breslow": gw.CoxPH(ties="breslow")
+        .fit(main, data=lung)
+        .adjusted_survival(variable="sex", data=lung, times=times, format="pandas"),
+        "weighted": gw.CoxPH()
+        .fit(main, data=lung, weights="w")
+        .adjusted_survival(variable="sex", data=lung, times=times, format="pandas"),
+        "strata": gw.CoxPH()
+        .fit(stratified, data=lung)
+        .adjusted_survival(
+            variable="ph.ecog", data=lung, values=[0, 1, 2], times=times, format="pandas"
+        ),
+        "strata_variable": gw.CoxPH()
+        .fit(stratified, data=lung)
+        .adjusted_survival(variable="sex", data=lung, times=times, format="pandas"),
+        "external": gw.CoxPH()
+        .fit(main, data=lung)
+        .adjusted_survival(
+            variable="sex", data=lung[lung["age"] >= 70], times=times, format="pandas"
+        ),
+        "counting": gw.CoxPH()
+        .fit("Surv(start, stop, event) ~ rx + size + number", data=bladder2, cluster="id")
+        .adjusted_survival(variable="rx", data=bladder2, times=[10, 20, 30], format="pandas"),
+    }
+    for name, curve in curves.items():
+        expected = fixture[name]
+        n_times = len(expected["times"])
+        # jsonlite writes each (time, value) matrix as a list of rows, and the curves come one
+        # value after another.
+        estimate = curve["estimate"].to_numpy().reshape(-1, n_times).T
+        std_error = curve["std_error"].to_numpy().reshape(-1, n_times).T
+        assert_allclose_to_r(
+            estimate.ravel(),
+            np.array(expected["estimate"], dtype=float).ravel(),
+            what=f"{name} estimate",
+        )
+        assert_allclose_to_r(
+            std_error.ravel(),
+            np.array(expected["std_error"], dtype=float).ravel(),
+            rtol=1e-9 if name == "untied" else 1e-8,
+            atol=0.0,
+            what=f"{name} std_error",
+        )
+
+
+@pytest.mark.parametrize("case", ["lung", "veteran", "pbc_test"])
+def test_d_statistic_matches_r(case: str) -> None:
+    # `veteran` scores by Karnofsky score, with many ties. `pbc_test` scores rows that the model
+    # wasn't fit to.
+    expected = load_fixture("d_statistic")[case]
+    surv = Surv(
+        time=np.array(expected["time"], dtype=float),
+        event=np.array(expected["status"], dtype=int),
+    )
+    out = gw.d_statistic(surv, risk=np.array(expected["risk"], dtype=float), format="pandas")
+    for column in ("estimate", "std_error", "conf_low", "conf_high", "r_squared"):
+        assert_allclose_to_r(out[column].to_numpy(), [expected[column]], what=f"{case} {column}")
+    assert out["n"].iloc[0] == len(expected["time"])
+    assert out["n_event"].iloc[0] == expected["n_event"]
+
+
 @pytest.mark.parametrize("ties", ["efron", "breslow"])
 @pytest.mark.parametrize("kind", ["fractional", "whole"])
 def test_cox_default_variance_follows_weights_as_in_r(ties: str, kind: str) -> None:
