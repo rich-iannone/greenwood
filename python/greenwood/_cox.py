@@ -1571,6 +1571,8 @@ class CoxPH:
         self._strata_groups = strata_groups
         self._strata_labels = strata_labels
         self._strata_display = strata_display
+        # The columns the strata were read from, so `adjusted_survival()` can find new rows' strata.
+        self._strata_columns = bound.label_columns.get("strata")
         self._cluster_labels = cluster_labels
         self._xbar = (weight[:, None] * x).sum(axis=0) / weight.sum()
 
@@ -2583,6 +2585,103 @@ class CoxPH:
                 columns[f"subject_{i + 1}"] = np.array([rmst[i]])
 
         return to_dataframe(columns, format=format)
+
+    def adjusted_survival(
+        self,
+        variable: str,
+        *,
+        data: Any,
+        values: Any = None,
+        times: Any = None,
+        format: str | None = None,
+    ) -> Any:
+        r"""Covariate-adjusted survival curves: the average curve with one variable set to a value.
+
+        For each value $a$ of `variable`, every row of `data` is given that value, keeping its
+        other covariates, and the model's survival curves for the rows are averaged:
+
+        $$\bar{S}_a(t) = \frac{1}{n} \sum_{i=1}^{n} \hat{S}(t \mid a, x_i).$$
+
+        This is direct standardization (the g-formula). The curves compare the values of `variable`
+        in one population, the rows of `data`, so they differ only through `variable`. A curve
+        for a subject at the covariate means, by contrast, describes no one in particular, and a
+        Kaplan-Meier curve per group also reflects how the groups differ in their other
+        covariates.
+
+        Parameters
+        ----------
+        variable
+            The column to set. It must be a covariate of the model or one of its strata columns.
+        data
+            The rows to average over (any data frame backend). It needs every column the model
+            reads, and each row's stratum is read from it too. This is usually the data the model
+            was fit to.
+        values
+            The values of `variable` to set, one curve each. The default is every value in
+            `data`, in group order.
+        times
+            The times at which to report the curves. The default is the model's event times.
+        format
+            Output format: `None` (default), `"pandas"`, `"polars"`, or `"pyarrow"`.
+
+        Returns
+        -------
+        `pandas.DataFrame`, `polars.DataFrame`, or `pyarrow.Table`
+            One row per value and time, with the columns:
+
+            - `strata`: the curve's label, such as `"sex=1"`.
+            - `time`: the time.
+            - `estimate`: the adjusted survival probability.
+            - `std_error`: its standard error.
+            - `conf_low`, `conf_high`: the confidence limits at the model's
+              `conf_level`{.gd-no-link}.
+
+        Details
+        -------
+        A row of `data` is skipped when it's missing a covariate other than `variable`, so every
+        curve averages over the same rows. Each row counts once, whatever its case weight in the
+        fit.
+
+        The standard error comes from the influence function of the whole estimate. It covers the
+        uncertainty in the coefficients and the baseline hazard (with the fit's tie handling), and
+        in the average over the rows of `data`. Each row's influence is the derivative of the
+        estimate with respect to its case weight, scaled by the weight, and a clustered fit sums
+        it within clusters, as the robust variance of the coefficients does. When `data` holds the
+        rows the model was fit to (after the rows the fit couldn't use are dropped), each row's
+        influence on the fit and on the average are added together. Otherwise `data` is treated
+        as a sample independent of the fit's.
+
+        The confidence limits are taken on the log scale, as for the model's predicted curves,
+        and the upper limit is capped at 1.
+
+        A model with a shared frailty isn't supported. With strata, the strata must come from
+        columns (a `strata()` term in the formula, or `strata=` naming a column), so that they can
+        be read from `data`.
+
+        Examples
+        --------
+        Adjust the survival curves for sex for age and ECOG performance status:
+
+        ```{python}
+        import greenwood as gw
+
+        lung = gw.load_dataset("lung", backend="polars").drop_nulls("ph.ecog")
+        cox = gw.CoxPH().fit("Surv(time, status) ~ sex + age + ph.ecog", data=lung)
+        cox.adjusted_survival(variable="sex", data=lung, times=[180, 365, 730], format="polars")
+        ```
+
+        The variable can also be a stratum, with each stratum's own baseline hazard:
+
+        ```{python}
+        cox = gw.CoxPH().fit("Surv(time, status) ~ age + ph.ecog + strata(sex)", data=lung)
+        cox.adjusted_survival(variable="sex", data=lung, times=[180, 365, 730], format="polars")
+        ```
+        """
+        from ._adjusted import adjusted_survival
+
+        return adjusted_survival(
+            self, variable, data=data, values=values, times=times, format=format
+        )
 
     def _predict_trajectory(
         self,
