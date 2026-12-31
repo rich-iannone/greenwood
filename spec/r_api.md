@@ -18,7 +18,7 @@ and the places where the R package differs from the Python one on purpose.
 | `person_years()`, `RateTable` | `person_years()`, `rate_table()` | `person_years` |
 | `event_table()` | `event_table()` | |
 | `logrank_test()`, `pairwise_logrank_test()`, `trend_test()`, `maxcombo_test()` | same names | `logrank_*`, `grho_lung_sex_rho1`, `maxcombo_lung_sex`, `pairwise_logrank_veteran`, `trend_lung_ecog`, `weighted_logrank` |
-| `rmst_test()`, `rmst_diff()`, `pairwise_rmst_test()` | same names | `rmst_twogroup_lung` |
+| `rmst_test()`, `rmst_diff()`, `pairwise_rmst_test()` | same names | `rmst_twogroup_lung`, `rmst_margin_lung` |
 | `km.rmst(tau)`, `km.rmrl(s, tau)` | `rmst(fit, tau)`, `rmrl(fit, s, tau)` | `rmst` |
 | `CoxPH` | `cox_ph()` | `cox_*` (including `cox_weighted_residuals`), `predict_*`, `robust_default_weights` |
 | `CoxPH.baseline_hazard()` | `baseline_hazard(fit)` | `cox_basehaz_ci`, `cox_diag_*` |
@@ -32,6 +32,7 @@ and the places where the R package differs from the Python one on purpose.
 | `CensoringDistribution` | `censoring_distribution()`, with `predict()`, `weights()`, and `as.data.frame()` | `ipcridge_lung`, and `survfit()` for weighted curves |
 | `BuckleyJames` | `buckley_james()` | checked against the Python values, and against `lm()` without censoring |
 | `PiecewiseExponential`, `PiecewiseExponential.baseline_hazard()` | `piecewise_exponential()`, `baseline_hazard(fit)` | `glm()` on the split data, the exponential `aft()`, and the Python values |
+| `DiscreteTime`, `DiscreteTime.baseline_hazard()` | `discrete_time()`, `baseline_hazard(fit)` | `discrete_time_lung` (binomial `glm()` on the person-period data) |
 | `MixtureCure` | `mixture_cure()` | `cure_ph_e1684`, `glm()` and `coxph()` for the EM steps, and the Python values |
 | `IPCRidge` | `ipc_ridge()` | `ipcridge_lung`, and `lm()` for the unpenalized and unstandardized fits |
 | `AFT` | `aft()` | `aft_*` (the generalized gamma in `aft_gengamma`), `aft_residuals_*`, `predict_*`, `aft_censored_*` for left- and interval-censored responses, and `aft_delayed_entry` for counting-process responses (delayed entry, with a weighted fit for R) |
@@ -63,6 +64,7 @@ and the places where the R package differs from the Python one on purpose.
 | `score_cr()` | same name | checked against the Python values |
 | `logrank_n_events()`, `logrank_power()`, `logrank_sample_size()` | same names | checked against the Python values |
 | `simulate_competing_risks()` | same name | the latent times checked against the data, and the parameters recovered by `cox_ph()` and `aft()` |
+| `AFT.simulate()`, `Parametric.simulate()`, `RoystonParmar.simulate()`, `CoxPH.simulate()` | `simulate()` methods for `aft`, `parametric`, `royston_parmar`, and `cox_ph` fits | `simulate_inverse` (survreg's quantiles at fixed draws, and the first crossing of survfit's curves), each model's own quantiles and curves, and the coefficients recovered by refitting |
 | `cross_validate()` | same name | each fold's score rebuilt from the recorded folds |
 | `bootstrap()`, `BootstrapResult` | `bootstrap()`, a `greenwood_bootstrap` object | estimates checked against the Python values, standard errors to within the Monte Carlo error |
 | `event_time()`, `new_event_time()`, `extract_time()`, `extract_status()`, `as_surv()` | same names | [`event_time.md`](event_time.md) and its conformance cases |
@@ -137,6 +139,8 @@ The `Outcome` layer, which R's formulas cover (see the adaptations below).
 | `PiecewiseExponential.baseline_hazard()` columns `start`, `stop`, `hazard`, `log_hazard` | the same, then `std_error` (of the log hazard), `conf_low`, `conf_high` | |
 | `PiecewiseExponential.lr_stat_` | `fit$lr_test` (`statistic`, `df`, `p_value`) | Laid out as the `cox_ph()` tests. |
 | `PiecewiseExponential` with breaks leaving an interval without follow-up fails in the linear algebra | an error naming the interval, and a warning for an interval with no events | |
+| `DiscreteTime.predict(type="survival" or "hazard", ci=True)` wide, with `subject_i_lower` and `subject_i_upper` and no standard errors | long: `subject`, `period`, `estimate`, `std_error`, `conf_low`, `conf_high`, always with the limits | As the other models. |
+| `DiscreteTime.lr_stat_`, `lr_p_value_` | `fit$lr_test` (`statistic`, `df`, `p_value`) | Laid out as the `cox_ph()` tests. |
 | `MixtureCure().fit(surv, latency, cure=[...], nboot=100)`, with the resamples seeded by 42 | `mixture_cure(formula, cure = ~ ..., n_boot = 100)`, the latency covariates on the right of `formula`, and `set.seed()` for the resamples | R's formula and random number conventions. `n_boot = NULL` skips the bootstrap. |
 | `MixtureCure(emmax=, eps=)` | `max_iter`, `tol` | The names of the other R models. A fit that runs out of iterations warns and records `converged = FALSE`. |
 | `MixtureCure.predict_cure_prob()`, `predict_survival()` wide | `predict(fit, newdata, type = "uncured")` (a vector), `type = "survival"` (long: `subject`, `time`, `estimate`), and `type = "lp"` | As the other models. |
@@ -189,3 +193,7 @@ The `Outcome` layer, which R's formulas cover (see the adaptations below).
 | `get_risk_table_frame(km)` for a Kaplan-Meier fit | `get_risk_table_frame(fit)` for `kaplan_meier()` or `aalen_johansen()` fits | Every cause shares one risk set. |
 | `plot_predicted_survival(type="cumulative_hazard")` | `type = "cumhaz"` | As `predict()`. |
 | `plot_forest()` takes a fitted model or a table | any model with a `tidy()` method, or a data frame with `term`, `estimate`, and `conf_low` and `conf_high` (or `ci_lower` and `ci_upper`) | The tidiers give the estimates. |
+| `simulate(newdata, n_sim=, censor_time=, seed=)`, with `seed` an integer for NumPy's `default_rng()` | `simulate(fit, nsim = , seed = , newdata, censor_time = )`, with `seed` as in `stats::simulate()`: the generator's state is restored afterwards and kept in the `"seed"` attribute | R's `simulate()` generic. The two generators differ, so the same seed gives different draws in each package. Given the same draws, the times agree. |
+| `CoxPH.simulate(strata=)` | strata read from the `strata()` variables in `newdata` | As the Cox predictions. |
+| `Parametric.simulate(n=)` gives `sim`, `subject`, `time`, `status` | `simulate(fit, n = )` draws `n` subjects for each group, with `strata` and the grouping variables first and `subject` counted within each group | `parametric()` fits one distribution per group. |
+| `RoystonParmar.simulate(newdata=None)` uses the rows the model was fit to, though its `predict(newdata=None)` is for a subject whose covariates are all 0 | the rows the model was fit to, as its `predict()` | A simulated study should look like the one that was fit. |
