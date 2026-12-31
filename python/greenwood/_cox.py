@@ -1358,6 +1358,8 @@ class CoxPH:
         `"Surv(time, status) ~ age + ph.ecog + strata(sex)"`. `robust=True` reports the Lin-Wei
         sandwich variance.
         """
+        if isinstance(offset, str):
+            offset = offset_formula([offset])
         bound = bind_fit_inputs(
             surv,
             data=data,
