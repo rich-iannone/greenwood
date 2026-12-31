@@ -1636,7 +1636,7 @@ class AFT:
         self._require_right("Cox-Snell and martingale")
         z = (self._response.log_t - self._x @ self.coef_) / self.scale_
         _, log_s = _log_density_survival(self.dist, z, Q=self._q)
-        return -log_s
+        return -log_s - self._entry()[0]
 
     def _score_residuals(self) -> Array:
         """Each row's score: its log-likelihood's derivatives in every parameter.
@@ -1648,21 +1648,28 @@ class AFT:
         sigma = self.scale_
         exact = response.exact.astype(float)
         _, g1, g2, z1, z2 = self._pieces()
-        a: Array = g1 + g2
-        b: Array = g1 * z1 + g2 * z2
+        _, G1, z0 = self._entry()
+        a: Array = g1 + g2 + G1
+        b: Array = g1 * z1 + g2 * z2 + G1 * z0
         columns = [self._x * (-a / sigma)[:, None]]
         if self.dist != "exponential":
             columns.append((-b - exact)[:, None])
         if self.Q_ is not None:
             h = 1e-3
-            sides = [self._pieces(Q=self.Q_ + d * h)[0] for d in (-2, -1, 1, 2)]
+            sides = [
+                self._pieces(Q=self.Q_ + d * h)[0] + self._entry(Q=self.Q_ + d * h)[0]
+                for d in (-2, -1, 1, 2)
+            ]
             d_q = (sides[0] - 8.0 * sides[1] + 8.0 * sides[2] - sides[3]) / (12.0 * h)
             columns.append(d_q[:, None])
         if self.threshold:
-            # d log(t - gamma) / d gamma is -1 / (t - gamma), at each bound.
+            # d log(t - gamma) / d gamma is -1 / (t - gamma), at each bound and at entry.
             d_y1 = -np.exp(-response.log_t)
             d_y2 = -np.exp(-response.log_t2)
-            columns.append(((g1 / sigma - exact) * d_y1 + (g2 / sigma) * d_y2)[:, None])
+            d_y0 = np.where(response.truncated, -np.exp(-response.log_t0), 0.0)
+            columns.append(
+                ((g1 / sigma - exact) * d_y1 + (g2 / sigma) * d_y2 + (G1 / sigma) * d_y0)[:, None]
+            )
         return np.hstack(columns)
 
     def predict(
