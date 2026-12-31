@@ -5,7 +5,7 @@
 \alias{concordance_index_ipcw}
 \title{Concordance of risk scores with survival}
 \usage{
-concordance_index(response, risk)
+concordance_index(response, risk, weights = NULL)
 
 concordance_index_ipcw(response, risk, tau = NULL)
 }
@@ -14,6 +14,10 @@ concordance_index_ipcw(response, risk, tau = NULL)
 
 \item{risk}{A risk score for each subject, such as a Cox model's linear predictor. Higher
 scores mean earlier events.}
+
+\item{weights}{Optional case weights for \code{concordance_index()}, one per subject. A pair of
+subjects counts as the product of their two weights, so a subject with a weight of 2 counts as
+two copies of that subject. Only the relative sizes of the weights matter.}
 
 \item{tau}{The truncation time for \code{concordance_index_ipcw()}. The default is the last event
 time.}
