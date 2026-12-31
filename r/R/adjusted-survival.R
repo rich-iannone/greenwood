@@ -23,7 +23,8 @@
 #' average are added together. Otherwise `data` is treated as a sample independent of the fit's.
 #'
 #' The confidence limits are taken on the log scale, as for the model's predicted curves, and the
-#' upper limit is capped at 1. A model with a shared frailty isn't supported.
+#' upper limit is capped at 1. A model with a shared frailty isn't supported, and neither is a
+#' [cox_ph()] fit with `ties = "exact"`, which has no score residuals for the influence function.
 #'
 #' @param object A fitted model.
 #' @param ... Passed on to methods.
@@ -61,6 +62,12 @@ adjusted_survival <- function(object, ...) {
 adjusted_survival.cox_ph <- function(object, variable, data, values = NULL, times = NULL, ...) {
   if (!is.null(object$frailty)) {
     stop("`adjusted_survival()` doesn't support models with a shared frailty.", call. = FALSE)
+  }
+  if (identical(object$ties, "exact")) {
+    stop(
+      "`adjusted_survival()` needs the score residuals, which a `ties = \"exact\"` fit doesn't have.",
+      call. = FALSE
+    )
   }
   if (!is.character(variable) || length(variable) != 1L || is.na(variable)) {
     stop("`variable` must be a single column name.", call. = FALSE)
@@ -124,9 +131,11 @@ adjusted_survival.cox_ph <- function(object, variable, data, values = NULL, time
     cf
   })
   designs <- lapply(frames, function(cf) cox_new_design(object, cf))
+  offsets <- lapply(frames, function(cf) cox_new_offset(object, cf))
   keep <- rep(TRUE, nrow(data))
   for (k in seq_along(frames)) {
-    keep <- keep & stats::complete.cases(designs[[k]]) & !strata_missing(frames[[k]])
+    keep <- keep & stats::complete.cases(designs[[k]]) & !is.na(offsets[[k]]) &
+      !strata_missing(frames[[k]])
   }
   if (!any(keep)) {
     stop("No row of `data` has every variable the model needs.", call. = FALSE)
@@ -145,7 +154,7 @@ adjusted_survival.cox_ph <- function(object, variable, data, values = NULL, time
     x <- sweep(designs[[k]][keep, , drop = FALSE], 2L, object$means)
     stratum <- cox_new_strata(object, frames[[k]][keep, , drop = FALSE])
     n <- nrow(x)
-    risk <- exp(linear_predictor(x, object$coefficients))
+    risk <- exp(linear_predictor(x, object$coefficients) + offsets[[k]][keep])
     hazard <- pieces$cumhaz[stratum, , drop = FALSE] * risk
     surv <- exp(-hazard)
     estimate <- colMeans(surv)
@@ -250,12 +259,15 @@ adjusted_pieces <- function(object, times) {
 # design and strata row for row.
 adjusted_fit_rows <- function(object, data, keep, strata_missing) {
   observed <- cox_new_design(object, data)
-  usable <- keep & stats::complete.cases(observed) & !strata_missing(data)
+  observed_offset <- cox_new_offset(object, data)
+  usable <- keep & stats::complete.cases(observed) & !is.na(observed_offset) &
+    !strata_missing(data)
   if (sum(usable) != nrow(object$setup$x)) {
     return(NULL)
   }
   x <- sweep(observed[usable, , drop = FALSE], 2L, object$means)
-  if (!all(x == object$setup$x)) {
+  if (!all(x == object$setup$x) ||
+    (!is.null(object$offset) && !all(observed_offset[usable] == object$offset))) {
     return(NULL)
   }
   if (!is.null(object$strata_names) &&
