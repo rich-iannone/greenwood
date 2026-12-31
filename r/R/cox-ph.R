@@ -1304,7 +1304,7 @@ cox_curve <- function(object, detail, s, xc, times, conditional_after = NULL, of
 #' `baseline_hazard()` gives the baseline hazard of a fitted model, with its standard error and
 #' confidence limits. For a [cox_ph()] fit, it's the cumulative hazard \eqn{H_0(t)} at every
 #' distinct time in each stratum. For a [piecewise_exponential()] fit, it's the hazard in each
-#' interval.
+#' interval, and for a [discrete_time()] fit, the hazard in each period.
 #'
 #' @param object A fitted model.
 #' @param ... Passed on to methods.
