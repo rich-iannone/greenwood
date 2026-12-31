@@ -1296,6 +1296,15 @@ class CoxPH:
         strata
             Optional stratification variable, giving each stratum its own baseline
             hazard while sharing coefficients. Can be a 1-D array or series.
+        offset
+            A known term added to each row's linear predictor, with its coefficient fixed at 1,
+            such as the log of each row's exposure. Give a column name or an expression evaluated
+            in `data` (for example `"log(exposure)"`), or the values, one per row. A formula can
+            hold it as an `offset()` term instead, as in R:
+            `'Surv(time, status) ~ age + offset(log(exposure))'`. Predictions for new rows
+            evaluate the column or expression in `newdata`, so a model whose offset was given as
+            values predicts only for the rows it was fit to. An offset can't be combined with a
+            shared frailty. The default, `None`, is no offset.
         robust
             If `True`, report Lin-Wei sandwich variance (robust standard errors). If `False`, report
             the model-based variance. The default, `None`, uses the robust variance when a case
