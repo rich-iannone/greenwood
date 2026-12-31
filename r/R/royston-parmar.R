@@ -481,20 +481,7 @@ predict.royston_parmar <- function(object,
                                    ...) {
   type <- match.arg(type)
   check_conf_level(conf_level)
-  if (missing(newdata)) {
-    x <- object$x
-  } else {
-    if (!is.data.frame(newdata)) {
-      stop("`newdata` must be a data frame.", call. = FALSE)
-    }
-    x <- cox_new_design(
-      list(
-        terms = object$terms, xlevels = object$xlevels, contrasts = object$contrasts,
-        coefficients = stats::setNames(numeric(ncol(object$x)), colnames(object$x))
-      ),
-      newdata
-    )
-  }
+  x <- if (missing(newdata)) object$x else rp_new_design(object, newdata)
   k <- object$df + 1L
   beta <- object$coefficients[-seq_len(k)]
   lp <- linear_predictor(x, beta)
@@ -531,6 +518,20 @@ predict.royston_parmar <- function(object,
   out <- do.call(rbind, rows)
   rownames(out) <- NULL
   out
+}
+
+# The covariate design of the rows of `newdata`, coded as at fit time.
+rp_new_design <- function(object, newdata) {
+  if (!is.data.frame(newdata)) {
+    stop("`newdata` must be a data frame.", call. = FALSE)
+  }
+  cox_new_design(
+    list(
+      terms = object$terms, xlevels = object$xlevels, contrasts = object$contrasts,
+      coefficients = stats::setNames(numeric(ncol(object$x)), colnames(object$x))
+    ),
+    newdata
+  )
 }
 
 # eta at log times u for a subject with linear predictor lp, with its gradient in the parameters
