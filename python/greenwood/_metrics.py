@@ -60,7 +60,9 @@ def _check_metric_response(surv: Surv, estimator: str, *, competing: bool = Fals
         raise ValueError(f"{estimator} needs {kind} data, not {surv.type.value!r}.")
 
 
-def concordance_index(surv: Surv | Outcome | str, risk: Any, *, data: Any = None) -> float:
+def concordance_index(
+    surv: Surv | Outcome | str, risk: Any, *, data: Any = None, weights: Any = None
+) -> float:
     r"""Harrell's concordance index: discrimination of risk scores against observed survival.
 
     Computes Harrell's C-statistic, a measure of how well a risk score discriminates between
@@ -96,6 +98,11 @@ def concordance_index(surv: Surv | Outcome | str, risk: Any, *, data: Any = None
         by the response and `risk`. When `surv`{.gd-no-link} is an `Outcome` or a formula, rows with
         a missing value in any column used are dropped first, along with the matching rows of any
         arrays passed alongside.
+    weights
+        Optional case weights, one per subject: an array, a series, or the name of a column of
+        `data`. A pair of subjects counts as the product of their two weights, so a subject with a
+        weight of 2 counts as two copies of that subject. Only the relative sizes of the weights
+        matter. The default (`None`) gives every subject a weight of 1.
 
     Returns
     -------
@@ -107,8 +114,8 @@ def concordance_index(surv: Surv | Outcome | str, risk: Any, *, data: Any = None
     Raises
     ------
     ValueError
-        If the response isn't right-censored, `risk` has the wrong length, or there are no
-        comparable pairs.
+        If the response isn't right-censored, `risk` or `weights` has the wrong length, a weight
+        isn't finite and positive, or there are no comparable pairs.
 
     Details
     -------
@@ -172,7 +179,7 @@ def concordance_index(surv: Surv | Outcome | str, risk: Any, *, data: Any = None
     bound = bind_fit_inputs(
         surv,
         data=data,
-        labels={"risk": risk},
+        labels={"risk": risk, "weights": weights},
         estimator="concordance_index()",
     )
     surv = bound.surv
@@ -180,12 +187,14 @@ def concordance_index(surv: Surv | Outcome | str, risk: Any, *, data: Any = None
     risk = bound.labels["risk"]
 
     from ._ingest import to_1d_array as _to_1d_array
+    from ._outcome import _case_weights  # pyright: ignore[reportPrivateUsage]
 
     scores = _to_1d_array(risk)
     if scores.shape[0] != surv.n:
         raise ValueError("`risk` must have the same length as the response.")
+    w = _case_weights(bound.labels["weights"], surv)
 
-    concordant, comparable = harrell_counts(surv.stop, surv.event.astype(bool), scores)
+    concordant, comparable = harrell_counts(surv.stop, surv.event.astype(bool), scores, w)
     if comparable == 0.0:
         raise ValueError("No comparable pairs found.")
     return concordant / comparable
