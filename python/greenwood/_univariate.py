@@ -43,6 +43,7 @@ from ._parametric import (
     _Response,
 )
 from ._repr import dropped_note
+from ._simulate import draw_uniforms, positive_count, simulation_frame
 
 if TYPE_CHECKING:
     from ._outcome import Outcome
@@ -622,6 +623,64 @@ class Parametric:
         ```
         """
         return float(self.quantile(0.5)[0])
+
+    def simulate(
+        self,
+        n: int | None = None,
+        *,
+        n_sim: int = 1,
+        censor_time: Any = None,
+        seed: int | None = None,
+        format: str | None = None,
+    ) -> Any:
+        r"""Simulate survival times from the fitted distribution.
+
+        Each time is drawn by the inverse transform. A draw $u$ from the uniform distribution on
+        $(0, 1)$ gives the time $t_u = \exp(\hat{\mu} + \hat{\sigma} w_u)$, the quantile of the
+        fitted distribution at failure probability $u$ (see `quantile()`). The draws use the
+        estimates as if they were the true values, so the times vary through the draws alone.
+
+        Parameters
+        ----------
+        n
+            The number of times in each replicate. Default is `None`, which uses the number of
+            observations the distribution was fit to.
+        n_sim
+            The number of replicates. Default is `1`.
+        censor_time
+            A censoring time, as one number for every subject or one per subject. A simulated
+            time beyond it is cut back to it and censored (status 0). Default is `None`, which
+            leaves every time observed.
+        seed
+            Seed for the random number generator, so that the draws can be repeated.
+        format
+            Output format: `None` (auto-detect), `"pandas"`, `"polars"`, or `"pyarrow"`.
+
+        Returns
+        -------
+        DataFrame
+            One row per subject in each replicate, ordered by replicate: `sim` (the replicate,
+            from 1), `subject` (from 1), `time`, and `status` (1 for an event and 0 for a
+            censored time).
+
+        Examples
+        --------
+        Draw five times from a Weibull distribution fit to `lung`, with censoring at one year:
+
+        ```{python}
+        import greenwood as gw
+
+        lung = gw.load_dataset("lung", backend="polars")
+        death = gw.Outcome.surv(time="time", event="status")
+        fit = gw.Parametric(dist="weibull").fit(death, data=lung)
+
+        fit.simulate(n=5, censor_time=365, seed=1, format="polars")
+        ```
+        """
+        size = positive_count(self.n_ if n is None else n, "n")
+        p = draw_uniforms(n_sim, size, seed)
+        time = self.quantile(p)
+        return simulation_frame(time, np.ones(time.shape), censor_time=censor_time, format=format)
 
     # -- export --------------------------------------------------------------
 
