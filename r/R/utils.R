@@ -103,10 +103,10 @@ frailty_term <- function(expr) {
 # `subset`, `cluster`, and the formula's variables are evaluated in `data` and rows missing any of
 # them are dropped together. An `istate` argument (the state each row starts in, for multi-state
 # data), a `frailty_cluster` argument, and a `censoring_strata` argument are carried along the same
-# way. `call` is the estimator's
-# match.call() and `frame` its parent frame. Only estimators passing `frailty = TRUE` take a
-# `frailty()` term.
-gw_model_frame <- function(call, frame, formula, data = NULL, frailty = FALSE) {
+# way, as are `age` and `year` arguments. `call` is the estimator's match.call() and `frame` its
+# parent frame. Only estimators passing `frailty = TRUE` take a `frailty()` term. `extra` names
+# further columns of `data` to carry (and drop missing rows of), returned as `extra`.
+gw_model_frame <- function(call, frame, formula, data = NULL, frailty = FALSE, extra = NULL) {
   parts <- split_formula(formula, data)
   if (!is.null(parts$frailty) && !frailty) {
     stop(
@@ -114,7 +114,7 @@ gw_model_frame <- function(call, frame, formula, data = NULL, frailty = FALSE) {
       call. = FALSE
     )
   }
-  labels <- c(parts$terms, parts$strata, parts$cluster, parts$frailty$variable)
+  labels <- unique(c(parts$terms, parts$strata, parts$cluster, parts$frailty$variable, extra))
   rebuilt <- stats::reformulate(
     if (length(labels) == 0L) "1" else labels,
     response = parts$response,
@@ -124,7 +124,7 @@ gw_model_frame <- function(call, frame, formula, data = NULL, frailty = FALSE) {
   mf <- call[c(1L, match(
     c(
       "data", "weights", "subset", "na.action", "cluster", "istate", "frailty_cluster",
-      "censoring_strata"
+      "censoring_strata", "age", "year"
     ),
     names(call),
     0L
@@ -183,6 +183,9 @@ gw_model_frame <- function(call, frame, formula, data = NULL, frailty = FALSE) {
     istate = mf[["(istate)"]],
     frailty_cluster = frailty_cluster,
     censoring_strata = mf[["(censoring_strata)"]],
+    age = mf[["(age)"]],
+    year = mf[["(year)"]],
+    extra = pick(extra),
     frailty_distribution = parts$frailty$distribution,
     frailty_name = if (is.null(parts$frailty)) NULL else parts$frailty$variable,
     terms = parts$terms,
