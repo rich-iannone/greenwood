@@ -1,7 +1,8 @@
 """Cox proportional hazards regression.
 
 `CoxPH` fits the semiparametric proportional-hazards model by maximizing the partial
-likelihood with Newton-Raphson, supporting the Efron (default) and Breslow tie corrections.
+likelihood with Newton-Raphson, supporting the Efron (default) and Breslow tie corrections and
+the exact partial likelihood. An offset (a term with its coefficient fixed at 1) can be added.
 It reports coefficients, hazard ratios, model-based standard errors, Wald z-tests, and the
 three global tests (likelihood-ratio, Wald, score), all validated to tolerance against R's
 `survival::coxph`.
