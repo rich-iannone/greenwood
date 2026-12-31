@@ -438,8 +438,7 @@ long[long["id"] == 1][["id", "tstart", "tstop", "status", "bili", "albumin", "pr
 
 Subject 2 of `pbcseq` after `split_episodes()`. Each visit opens a new interval, and the
 interval carries the bilirubin measured at that visit until the next one. The subject was alive
-at the end of follow-up, so every row has a status of 0. Hover a row or a stretch of the chart
-to match the two.
+at the end of follow-up, so every row has a status of 0.
 :::
 
 A few intervals have missing lab values, and `status` uses the `pbc` coding (`2` is death). Neither
