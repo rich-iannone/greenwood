@@ -8,6 +8,7 @@ from typing import Any
 import numpy as np
 import numpy.typing as npt
 
+from ._backends import to_dataframe
 from ._surv import CensoringType, Surv
 
 __all__ = ["simulate_competing_risks", "SimulatedCompetingRisks"]
@@ -262,4 +263,70 @@ def simulate_competing_risks(
         covariates=x_mat,
         latent_times=latent,
         censoring_time=censoring_time,
+    )
+
+
+# -- simulation from a fitted model ---------------------------------------------------------------
+
+
+def draw_uniforms(n_sim: object, n: int, seed: int | None) -> Array:
+    """Draw the failure probabilities of `n_sim` replicates of `n` subjects, shape `(n_sim, n)`.
+
+    Each subject's simulated time is the quantile of its fitted distribution at its draw. A draw
+    of exactly 0 is moved to the smallest positive number so that every quantile is finite.
+    """
+    rng = np.random.default_rng(seed)
+    return np.maximum(rng.random((positive_count(n_sim, "n_sim"), n)), np.finfo(float).tiny)
+
+
+def positive_count(value: object, name: str) -> int:
+    """Check that `value` is a positive integer (not a bool) and return it as an `int`."""
+    if isinstance(value, bool) or not isinstance(value, (int, np.integer)) or value < 1:
+        raise ValueError(f"`{name}` must be a positive integer, got {value!r}.")
+    return int(value)
+
+
+def _censor_times(censor_time: Any, n: int) -> Array | None:
+    """Check `censor_time` and give one censoring time per subject (or `None` for none)."""
+    if censor_time is None:
+        return None
+    values = np.asarray(censor_time, dtype=float)
+    if values.ndim == 0:
+        values = np.full(n, float(values))
+    if values.ndim != 1 or values.shape[0] != n:
+        raise ValueError(
+            f"`censor_time` must be one number or one per subject ({n}), got shape {values.shape}."
+        )
+    if np.any(np.isnan(values)) or np.any(values <= 0.0):
+        raise ValueError("`censor_time` must be positive numbers.")
+    return values
+
+
+def simulation_frame(
+    time: Array,
+    status: Array,
+    *,
+    censor_time: Any,
+    format: str | None,
+) -> Any:
+    """Censor simulated times and lay them out long: `sim`, `subject`, `time`, `status`.
+
+    `time` and `status` have shape `(n_sim, n)`, one row per replicate. A censoring time below
+    a subject's simulated time replaces it, with status 0.
+    """
+    n_sim, n = time.shape
+    limit = _censor_times(censor_time, n)
+    status = status.astype(np.int64)
+    if limit is not None:
+        censored = time > limit[None, :]
+        time = np.where(censored, limit[None, :], time)
+        status = np.where(censored, 0, status)
+    return to_dataframe(
+        {
+            "sim": np.repeat(np.arange(1, n_sim + 1, dtype=np.int64), n),
+            "subject": np.tile(np.arange(1, n + 1, dtype=np.int64), n_sim),
+            "time": time.ravel(),
+            "status": status.ravel(),
+        },
+        format=format,
     )
