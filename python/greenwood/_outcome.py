@@ -1357,6 +1357,10 @@ class BoundInputs:
     # The group order of each label read from a column, when binding turned the column into plain
     # values: a categorical column's declared levels, or the combined labels of several columns.
     label_levels: dict[str, list[Any] | None] = field(default_factory=lambda: {})
+    # The columns of `data` each label was read from (a column-name argument or formula terms), or
+    # `None` when the label was given as values. A model can rebuild the labels of new rows from
+    # them.
+    label_columns: dict[str, tuple[str, ...] | None] = field(default_factory=lambda: {})
 
 
 @dataclass(frozen=True)
@@ -1431,6 +1435,11 @@ def bind_fit_inputs(
         bound = _bind_outcome(outcome, data, designs, labels)
     bound.options = options
     bound.label_names = {key: _label_names(value) for key, value in labels.items()}
+    bound.label_columns = {
+        key: (value,) if isinstance(value, str) else value.names
+        for key, value in labels.items()
+        if isinstance(value, (str, _GroupTerms))
+    }
     _drop_missing_response(bound)
     if "weights" in labels:
         bound.labels["weights"] = _case_weights(bound.labels["weights"], bound.surv)
@@ -1735,6 +1744,11 @@ def _row_count(value: Any) -> int:
         return int(nw.from_native(value, eager_only=True).shape[0])
     except TypeError:
         return int(as_1d(value).shape[0])
+
+
+def group_keys(frame: Any, names: tuple[str, ...]) -> Array:
+    """The label of each row of `frame` for a label read from the columns `names` at fit time."""
+    return _group_labels(nw.from_native(frame, eager_only=True), names)[0]
 
 
 def _group_labels(frame: Any, names: tuple[str, ...]) -> tuple[Array, list[Any] | None]:
