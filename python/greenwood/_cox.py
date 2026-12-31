@@ -1769,7 +1769,7 @@ class CoxPH:
         self.wald_stat_ = float(beta @ np.linalg.solve(self.vcov_, beta))
         self.score_stat_ = float(grad0 @ np.linalg.solve(info0, grad0))
         self.concordance_, self.concordance_se_ = _cox_concordance(
-            x @ beta, entry, exit_, event, weight, strata_groups, cluster_labels
+            x @ beta + offset_values, entry, exit_, event, weight, strata_groups, cluster_labels
         )
         return self
 
