@@ -1465,19 +1465,20 @@ class CoxPH:
 
         # Complete-case analysis: drop rows with missing covariates, stratum,
         # cluster, or frailty id.
-        keep = ~np.isnan(x).any(axis=1)
+        keep = ~np.isnan(x).any(axis=1) & ~np.isnan(offset_values)
         if strata_labels is not None:
             keep &= ~_missing_mask(strata_labels)
         if cluster_labels is not None:
             keep &= ~_missing_mask(cluster_labels)
         if frailty_labels is not None:
             keep &= ~_missing_mask(frailty_labels)
-        x, entry, exit_, event, weight = (
+        x, entry, exit_, event, weight, offset_values = (
             x[keep],
             entry[keep],
             exit_[keep],
             event[keep],
             weight[keep],
+            offset_values[keep],
         )
 
         strata_display = strata_display[keep]
