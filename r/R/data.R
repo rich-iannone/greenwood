@@ -296,3 +296,29 @@
 #' @examples
 #' mixture_cure(Surv(FAILTIME, FAILCENS) ~ TRT, cure = ~TRT, data = e1684)
 "e1684"
+
+#' US population mortality
+#'
+#' Death rates of the US population by calendar year, sex, and single year of age, from the US
+#' decennial and annual life tables. Each rate is a hazard per person-year, `-log(1 - q)` for the
+#' life table's probability `q` of dying within the year. With [rate_table()], it gives the
+#' expected deaths of a cohort for [person_years()].
+#'
+#' @format A data frame with 17820 rows and 4 columns:
+#' \describe{
+#'   \item{year}{Calendar year, 1940 to 2020.}
+#'   \item{sex}{`"female"` or `"male"`.}
+#'   \item{age}{Age in completed years, 0 to 109.}
+#'   \item{rate}{The death rate per person-year.}
+#' }
+#'
+#' @source US Census Bureau and National Center for Health Statistics, United States life tables,
+#'   1940 to 2020.
+#'
+#' @examples
+#' rates <- rate_table(us_mortality, age = "age", year = "year")
+#' cohort <- mgus2
+#' cohort$sex <- ifelse(cohort$sex == "F", "female", "male")
+#' person_years(Surv(futime, death) ~ 1, data = cohort, age = age, year = dxyr, rates = rates,
+#'   scale = 12)
+"us_mortality"
