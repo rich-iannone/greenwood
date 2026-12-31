@@ -10,7 +10,8 @@ aft(
   weights,
   subset,
   na.action = stats::na.omit,
-  dist = c("weibull", "exponential", "lognormal", "loglogistic", "gengamma"),
+  dist = c("weibull", "exponential", "lognormal", "loglogistic", "gengamma", "extreme",
+    "logistic", "gaussian"),
   threshold = FALSE,
   conf_level = 0.95,
   max_iter = 50,
@@ -33,10 +34,11 @@ intercept is always included.}
 \item{na.action}{What to do with rows that have missing values. The default drops them.}
 
 \item{dist}{The error distribution: \code{"weibull"} (the default), \code{"exponential"}, \code{"lognormal"},
-\code{"loglogistic"}, or \code{"gengamma"} (the generalized gamma).}
+\code{"loglogistic"}, or \code{"gengamma"} (the generalized gamma) for the log of the time, or
+\code{"extreme"}, \code{"logistic"}, or \code{"gaussian"} for the time itself.}
 
 \item{threshold}{Estimate a threshold (a third, location parameter). Not available for the
-generalized gamma. The default is \code{FALSE}.}
+generalized gamma or the location-scale distributions. The default is \code{FALSE}.}
 
 \item{conf_level}{The confidence level, between 0 and 1. The default is \code{0.95}.}
 
@@ -72,6 +74,15 @@ generalized gamma. The estimates come from Newton-Raphson iterations on
 \eqn{(\beta, \log \sigma)}, halving the step whenever it lowers the likelihood, and the variance
 is the inverse of the observed information on that scale. The log-likelihood is on the time
 scale, so it's comparable across distributions and with other parametric models.
+
+The location-scale distributions model the time itself rather than its log:
+\eqn{T = x^\top \beta + \sigma \varepsilon}, with an extreme-value (\code{"extreme"}), logistic
+(\code{"logistic"}), or normal (\code{"gaussian"}) error. They're the Weibull, log-logistic, and
+log-normal models with the log taken out, so the times can be 0 or negative, as with a
+difference from a reference date. A coefficient is then a difference in time rather than the
+log of a time ratio. An interval's lower bound can be 0 or negative too, so only a missing one
+makes the row left-censored, and every row of a counting-process response is conditioned on
+surviving past its start, whatever its value.
 
 The generalized gamma (Prentice's parameterization) has a third parameter, the shape \eqn{Q}.
 With \eqn{k = Q^{-2}}, its error has the density
@@ -135,4 +146,8 @@ aft(Surv(lower, upper, type = "interval2") ~ age + sex, data = lung)
 # Subjects who came under observation some days after diagnosis
 lung$entry <- c(0, 30, 120, 0, 60, 200, 0, 90, 0, 45, 0, 100, 300, 0, 150)
 aft(Surv(entry, time, status) ~ age + sex, data = lung)
+
+# Days from a target date of one year, which are negative before it
+lung$days <- lung$time - 365
+aft(Surv(days, status) ~ age + sex, data = lung, dist = "gaussian")
 }
