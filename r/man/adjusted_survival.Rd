@@ -55,7 +55,8 @@ the robust variance of the coefficients does. When \code{data} holds the rows th
 average are added together. Otherwise \code{data} is treated as a sample independent of the fit's.
 
 The confidence limits are taken on the log scale, as for the model's predicted curves, and the
-upper limit is capped at 1. A model with a shared frailty isn't supported.
+upper limit is capped at 1. A model with a shared frailty isn't supported, and neither is a
+\code{\link[=cox_ph]{cox_ph()}} fit with \code{ties = "exact"}, which has no score residuals for the influence function.
 }
 \section{Methods (by class)}{
 \itemize{
