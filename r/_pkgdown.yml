@@ -40,6 +40,7 @@ reference:
       - turnbull
       - turnbull_predict
       - turnbull_quantile
+      - life_table
       - rmst
       - bootstrap
 
@@ -55,6 +56,12 @@ reference:
       - rmst_regression_predict
       - rmst_regression_table
       - logrank_n_events
+
+  - title: Expected events and person-years
+    desc: Observed against expected events at population rates, the standardized mortality ratio.
+    contents:
+      - person_years
+      - rate_table
 
   - title: Cox models
     contents:
@@ -180,4 +187,5 @@ reference:
       - ovarian
       - pbc
       - pbcseq
+      - us_mortality
       - veteran
