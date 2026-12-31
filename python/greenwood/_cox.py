@@ -882,6 +882,18 @@ def _cox_terms(
                 z1 = s1 / s0
                 grad -= d_weight * z1
                 info += d_weight * (s2 / s0 - np.outer(z1, z1))
+            elif ties == "exact":
+                # The weights are all 1, so the risk-set sums aren't needed: the exact terms
+                # are built from the rows at risk themselves.
+                t = event_times[k]
+                at_risk = (xx >= t) & (es < t) if has_late_entry else xx >= t
+                local_risk = np.exp(eta[at_risk] - max_eta)
+                if rm is not None:
+                    local_risk = local_risk * rm[at_risk]
+                log_b, z1, cov = _exact_tie_terms(local_risk, xs[at_risk], len(d_idx))
+                loglik -= len(d_idx) * max_eta + log_b
+                grad -= z1
+                info += cov
             else:  # efron
                 dx = xs[d_idx]
                 dr = np.exp(deta - max_eta)
