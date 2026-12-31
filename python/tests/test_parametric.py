@@ -19,7 +19,7 @@ def lung_surv():  # type: ignore[no-untyped-def]
 
 def test_invalid_dist() -> None:
     with pytest.raises(ValueError, match="dist"):
-        AFT("gaussian")
+        AFT("gamma")
 
 
 def test_invalid_conf_level() -> None:
