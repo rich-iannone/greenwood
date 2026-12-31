@@ -34,7 +34,9 @@ A data frame with the columns \code{term}, \code{estimate}, \code{std_error}, \c
 \description{
 \code{as.data.frame()} gives one row per coefficient, including the intercept: the estimate (on the
 log-time scale, or a time ratio with \code{exponentiate = TRUE}), its standard error, the Wald
-statistic, the two-sided p-value, and the confidence limits.
+statistic, the two-sided p-value, and the confidence limits. For a location-scale distribution
+(\code{"extreme"}, \code{"logistic"}, or \code{"gaussian"}), the estimate is a difference in time, and
+\code{exponentiate = TRUE} gives an error.
 }
 \examples{
 lung <- data.frame(
