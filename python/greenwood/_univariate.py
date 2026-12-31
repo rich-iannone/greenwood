@@ -1,9 +1,10 @@
 r"""Univariate parametric survival distributions.
 
 `Parametric` fits a parametric survival distribution to right-, left-, or interval-censored data
-by maximum likelihood, without covariates. This is the one-sample analogue of `AFT`: instead of
-modelling how covariates shift the survival-time distribution, `Parametric` estimates the
-distribution parameters themselves (e.g., Weibull shape and scale).
+(or counting-process data with delayed entry) by maximum likelihood, without covariates. This is
+the one-sample analogue of `AFT`: instead of modelling how covariates shift the survival-time
+distribution, `Parametric` estimates the distribution parameters themselves (e.g., Weibull shape
+and scale).
 
 Four families are supported:
 
