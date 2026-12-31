@@ -5,6 +5,7 @@
 \alias{tidy.cox_ph}
 \alias{tidy.kaplan_meier}
 \alias{tidy.nelson_aalen}
+\alias{tidy.kernel_hazard}
 \alias{tidy.turnbull}
 \alias{tidy.aalen_johansen}
 \alias{tidy.multi_state}
@@ -37,6 +38,8 @@
 \method{tidy}{kaplan_meier}(x, ...)
 
 \method{tidy}{nelson_aalen}(x, ...)
+
+\method{tidy}{kernel_hazard}(x, ...)
 
 \method{tidy}{turnbull}(x, ...)
 
@@ -111,8 +114,9 @@ What a row holds depends on the model:
 \code{statistic}, \code{p_value}, \code{conf_low}, and \code{conf_high}.
 \item Penalized models (\code{\link[=cox_net]{cox_net()}}, \code{\link[=penalized_fine_gray]{penalized_fine_gray()}}, \code{\link[=ipc_ridge]{ipc_ridge()}}): one row per
 coefficient, with \code{term} and \code{estimate} (and \code{hazard_ratio} for the Cox models).
-\item Curves (\code{\link[=kaplan_meier]{kaplan_meier()}}, \code{\link[=nelson_aalen]{nelson_aalen()}}, \code{\link[=aalen_johansen]{aalen_johansen()}}, \code{\link[=multi_state]{multi_state()}},
-\code{\link[=turnbull]{turnbull()}}): one row per time, with \code{strata} and the grouping variables first.
+\item Curves (\code{\link[=kaplan_meier]{kaplan_meier()}}, \code{\link[=nelson_aalen]{nelson_aalen()}}, \code{\link[=kernel_hazard]{kernel_hazard()}}, \code{\link[=aalen_johansen]{aalen_johansen()}},
+\code{\link[=multi_state]{multi_state()}}, \code{\link[=turnbull]{turnbull()}}): one row per time, with \code{strata} and the grouping variables
+first.
 \item \code{\link[=parametric]{parametric()}}: one row per parameter of each curve.
 \item Forests and boosting (\code{\link[=random_survival_forest]{random_survival_forest()}}, \code{\link[=extra_survival_trees]{extra_survival_trees()}},
 \code{\link[=competing_risk_forest]{competing_risk_forest()}}, \code{\link[=gradient_boosting_survival_analysis]{gradient_boosting_survival_analysis()}}): one row per covariate,
