@@ -1689,7 +1689,18 @@ class CoxPH:
         else:
 
             def terms(beta_in: Array) -> tuple[float, Array, Array]:
-                return _cox_terms(beta_in, x, entry, exit_, event, weight, strata_groups, self.ties)
+                return _cox_terms(
+                    beta_in,
+                    x,
+                    entry,
+                    exit_,
+                    event,
+                    weight,
+                    strata_groups,
+                    self.ties,
+                    risk_multiplier=risk_multiplier if has_offset else None,
+                    event_offset=event_offset,
+                )
 
             beta, loglik, loglik_null, grad0, info0, info = _newton_optimize(
                 terms, p, max_iter, tol
