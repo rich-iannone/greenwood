@@ -5,6 +5,7 @@
 \alias{glance.cox_ph}
 \alias{glance.kaplan_meier}
 \alias{glance.nelson_aalen}
+\alias{glance.kernel_hazard}
 \alias{glance.turnbull}
 \alias{glance.aalen_johansen}
 \alias{glance.multi_state}
@@ -33,6 +34,8 @@
 \method{glance}{kaplan_meier}(x, ...)
 
 \method{glance}{nelson_aalen}(x, ...)
+
+\method{glance}{kernel_hazard}(x, ...)
 
 \method{glance}{turnbull}(x, ...)
 
@@ -99,6 +102,7 @@ The columns for each model are:
 frailty columns are \code{NA} without a frailty term).
 \item \code{\link[=kaplan_meier]{kaplan_meier()}}: \code{n_start}, \code{events}, \code{median}, \code{median_lower}, and \code{median_upper}.
 \item \code{\link[=nelson_aalen]{nelson_aalen()}}: \code{n_start}, \code{events}, and \code{max_cumhaz}.
+\item \code{\link[=kernel_hazard]{kernel_hazard()}}: \code{n}, \code{events}, \code{min_time}, \code{max_time}, and \code{bandwidth}.
 \item \code{\link[=turnbull]{turnbull()}}: \code{n}, \code{n_atoms}, \code{n_ambiguous} (atoms that are intervals rather than points),
 \code{n_iter}, and \code{converged}.
 \item \code{\link[=aalen_johansen]{aalen_johansen()}}: \code{n_causes} and \code{causes}.
