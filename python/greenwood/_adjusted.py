@@ -45,6 +45,10 @@ def adjusted_survival(
         raise ValueError("adjusted_survival() needs a fitted model. Call `fit()` first.")
     if model.frailty_ is not None:
         raise ValueError("adjusted_survival() doesn't support models with a shared frailty.")
+    if model.ties == "exact":
+        raise ValueError(
+            'adjusted_survival() needs the score residuals, which a ties="exact" fit doesn\'t have.'
+        )
     spec = model._design_spec
     if spec.kind == "array":
         raise ValueError(
@@ -88,8 +92,10 @@ def adjusted_survival(
         raise ValueError("`values` can't hold a missing value.")
     categorical = observed.dtype in (nw.Categorical, nw.Enum)
 
-    # The design and the stratum of every row of `data`, under each value of `variable`.
+    # The design, offset, and stratum of every row of `data`, under each value of `variable`.
+    n_data = int(frame.shape[0])
     designs: list[Array] = []
+    offsets: list[Array] = []
     strata: list[Array | None] = []
     for value in levels:
         constant = nw.lit(value.item() if isinstance(value, np.generic) else value)
@@ -97,14 +103,15 @@ def adjusted_survival(
             constant = constant.cast(observed.dtype)
         cf = frame.with_columns(constant.alias(variable))
         designs.append(spec.transform(cf.to_native()))
+        offsets.append(model._new_offset(cf.to_native(), n_data))
         strata.append(
             None
             if strata_columns is None
-            else _to_labels(group_keys(cf, strata_columns), int(frame.shape[0]), "strata")
+            else _to_labels(group_keys(cf, strata_columns), n_data, "strata")
         )
-    keep = np.ones(int(frame.shape[0]), dtype=bool)
-    for x, keys in zip(designs, strata, strict=True):
-        keep &= ~np.isnan(x).any(axis=1)
+    keep = np.ones(n_data, dtype=bool)
+    for x, offset, keys in zip(designs, offsets, strata, strict=True):
+        keep &= ~np.isnan(x).any(axis=1) & ~np.isnan(offset)
         if keys is not None:
             keep &= ~_missing_mask(keys)
     if not keep.any():
@@ -134,7 +141,14 @@ def adjusted_survival(
 
     fit_stratum, direct, cumhaz, coef_slope = _fit_influence(model, groups, query)
     dfbeta = model._dfbeta()
-    match = _fit_rows(model, spec.transform(frame.to_native()), frame, strata_columns, keep)
+    match = _fit_rows(
+        model,
+        spec.transform(frame.to_native()),
+        model._new_offset(frame.to_native(), n_data),
+        frame,
+        strata_columns,
+        keep,
+    )
     clusters = _cluster_index(model)
 
     z = float(norm.ppf(1.0 - (1.0 - model.conf_level) / 2.0))
@@ -146,10 +160,10 @@ def adjusted_survival(
         "conf_low": [],
         "conf_high": [],
     }
-    for value, x, rows_stratum in zip(levels, designs, stratum_of, strict=True):
+    for value, x, offset, rows_stratum in zip(levels, designs, offsets, stratum_of, strict=True):
         x = x[keep]
         n_rows = x.shape[0]
-        risk = np.exp(x @ model.coef_)
+        risk = np.exp(x @ model.coef_ + offset[keep])
         hazard: Array = cumhaz[rows_stratum] * risk[:, None]
         surv = np.exp(-hazard)
         estimate = surv.mean(axis=0)
@@ -207,7 +221,7 @@ def _strata_pieces(model: CoxPH) -> list[tuple[Any, Array, Array, Array, Array, 
         exit_ = model._exit[members]
         event = model._event[members].astype(bool)
         w = model._weight[members]
-        rs = np.exp(x @ model.coef_) * w
+        rs = np.exp(x @ model.coef_ + model._offset[members]) * w
         rx = x * rs[:, None]
         times, at = np.unique(exit_[event], return_inverse=True)
         n_times = times.shape[0]
@@ -276,7 +290,7 @@ def _fit_influence(
 
         entry = model._entry[members]
         exit_ = model._exit[members]
-        risk = np.exp(model._x[members] @ model.coef_)
+        risk = np.exp(model._x[members] @ model.coef_ + model._offset[members])
         # The event times in each row's (entry, min(exit, t)] window.
         first = np.searchsorted(times, entry, side="right")
         last = np.searchsorted(times, np.minimum(exit_[:, None], query[None, :]), side="right")
@@ -299,6 +313,7 @@ def _fit_influence(
 def _fit_rows(
     model: CoxPH,
     observed: Array,
+    observed_offset: Array,
     frame: Any,
     strata_columns: tuple[str, ...] | None,
     keep: Array,
@@ -306,19 +321,24 @@ def _fit_rows(
     """Where the fitted rows sit among the kept rows of `data`, or `None` if they aren't there.
 
     The rows of `data` are the fitted rows when, dropping the ones the fit couldn't use (a missing
-    covariate or stratum), what's left has the fit's design and strata row for row. Those rows'
+    covariate, offset, or stratum), what's left has the fit's design, offsets, and strata row for
+    row. Those rows'
     influence on the fit and on the average are then added before squaring.
     """
     from ._cox import _missing_mask, _to_labels
     from ._outcome import group_keys
 
-    usable = ~np.isnan(observed).any(axis=1)
+    usable = ~np.isnan(observed).any(axis=1) & ~np.isnan(observed_offset)
     keys = None
     if strata_columns is not None:
         keys = _to_labels(group_keys(frame, strata_columns), observed.shape[0], "strata")
         usable &= ~_missing_mask(keys)
     usable &= keep
-    if int(usable.sum()) != model._x.shape[0] or not np.array_equal(observed[usable], model._x):
+    if (
+        int(usable.sum()) != model._x.shape[0]
+        or not np.array_equal(observed[usable], model._x)
+        or not np.array_equal(observed_offset[usable], model._offset)
+    ):
         return None
     if (
         keys is not None
