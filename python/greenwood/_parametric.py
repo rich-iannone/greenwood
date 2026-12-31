@@ -373,17 +373,18 @@ def _aft_terms(
     z2 = (response.log_t2 - eta) / sigma
     exact = response.exact
     g, g1, g2, g11, g12, g22 = _row_pieces(dist, z1, z2, response.code, Q=Q)
-    loglik = float(np.sum(g) - np.sum(np.where(exact, s + response.log_t, 0.0)))
+    G, G1, G2, z0 = _entry_pieces(dist, response.log_t0, eta, sigma, Q=Q)
+    loglik = float(np.sum(g) + np.sum(G) - np.sum(np.where(exact, s + response.log_t, 0.0)))
     if not np.isfinite(loglik):
         return -np.inf, np.zeros(0), np.zeros((0, 0))
-    a: Array = g1 + g2
-    c = g11 + 2.0 * g12 + g22
+    a: Array = g1 + g2 + G1
+    c = g11 + 2.0 * g12 + g22 + G2
     gradient = x.T @ (-a / sigma)
     hessian = (x * (c / sigma**2)[:, None]).T @ x
     if not fixed_scale:
-        b = g1 * z1 + g2 * z2
-        d = (g11 + g12) * z1 + (g12 + g22) * z2
-        e = g11 * z1**2 + 2.0 * g12 * z1 * z2 + g22 * z2**2
+        b = g1 * z1 + g2 * z2 + G1 * z0
+        d = (g11 + g12) * z1 + (g12 + g22) * z2 + G2 * z0
+        e = g11 * z1**2 + 2.0 * g12 * z1 * z2 + g22 * z2**2 + G2 * z0**2
         h_bs = x.T @ ((d + a) / sigma)
         h_ss = float(np.sum(e + b))
         gradient = np.append(gradient, -np.sum(b) - np.sum(exact))
@@ -399,8 +400,11 @@ def _aft_loglik(
     z1 = (response.log_t - eta) / sigma
     z2 = (response.log_t2 - eta) / sigma
     g = _row_pieces(dist, z1, z2, response.code, Q=Q)[0]
+    G = _entry_pieces(dist, response.log_t0, eta, sigma, Q=Q)[0]
     exact = response.exact
-    return float(np.sum(g) - np.sum(np.where(exact, np.log(sigma) + response.log_t, 0.0)))
+    return float(
+        np.sum(g) + np.sum(G) - np.sum(np.where(exact, np.log(sigma) + response.log_t, 0.0))
+    )
 
 
 def _gengamma_terms(theta: Array, x: Array, response: _Response) -> tuple[float, Array, Array]:
