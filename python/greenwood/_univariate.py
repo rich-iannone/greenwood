@@ -64,9 +64,10 @@ _PARAM_NAMES: dict[str, list[str]] = {
 class Parametric:
     r"""Univariate parametric survival distribution.
 
-    Fits a parametric survival distribution to right-, left-, or interval-censored data by maximum
-    likelihood, without covariates. The result is a fully specified distribution that provides
-    survival, hazard, density, quantile, and mean-life predictions.
+    Fits a parametric survival distribution to right-, left-, or interval-censored data, or to
+    counting-process data with delayed entry, by maximum likelihood, without covariates. The
+    result is a fully specified distribution that provides survival, hazard, density, quantile,
+    and mean-life predictions.
 
     Use this when you want to explore which distributional family best describes your data (Weibull
     vs. log-normal vs. log-logistic) before moving to regression modelling, or when the scientific
@@ -175,7 +176,8 @@ class Parametric:
             left-censored one with `type="left"`, and an interval-censored one with
             `type="interval"` or `type="interval2"`. An interval whose lower bound is 0 (or
             missing) is left-censored at its upper bound, and one whose bounds are equal is an exact
-            time. A counting-process (start, stop] response raises `NotImplementedError`. An
+            time. A counting-process (start, stop] response gives each row an entry time, and
+            its likelihood is conditioned on surviving to it (left truncation). An
             `Outcome` or a formula string such as `'Surv(time, status == 2)'` is also accepted,
             with its columns read from `data`.
         data
