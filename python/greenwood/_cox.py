@@ -1149,7 +1149,12 @@ class CoxPH:
     Parameters
     ----------
     ties
-        Tie-handling method: `"efron"` (default, as in R) or `"breslow"`.
+        Tie-handling method: `"efron"` (default, as in R), `"breslow"`, or `"exact"`. The exact
+        partial likelihood counts every way the tied events could have been ordered. It's the
+        conditional logistic likelihood of a matched case-control study, and costs more to compute
+        when many events share a time. An exact fit takes no case weights, and has no score-based
+        residuals (score, Schoenfeld, dfbeta, leverage) and so no robust variance. Its baseline
+        hazard, survival curves, martingale residuals, and `cox_zph()` use the Breslow form.
     conf_level
         Confidence level for coefficient and hazard-ratio intervals (default 0.95).
 
