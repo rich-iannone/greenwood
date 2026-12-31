@@ -361,7 +361,8 @@ def _aft_terms(
     """Log-likelihood of the AFT model with its gradient and Hessian in `theta`.
 
     `theta` is `(beta, log sigma)`, or `beta` alone for the exponential. The density is on the
-    time scale, so exact rows carry the Jacobian `-log(sigma) - log(t)`.
+    time scale, so exact rows carry the Jacobian `-log(sigma) - log(t)`. A row that entered late
+    adds its left-truncation term (see `_entry_pieces`).
     """
     p = x.shape[1]
     fixed_scale = dist == "exponential"
