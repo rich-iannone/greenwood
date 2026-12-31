@@ -34,6 +34,7 @@ from ._backends import to_dataframe
 from ._outcome import bind_fit_inputs, offset_formula, split_terms
 from ._pairs import harrell_pairs, score_ranks
 from ._repr import dropped_note
+from ._simulate import draw_uniforms, simulation_frame
 from ._strata import category_levels, group_order, resolve_strata
 
 if TYPE_CHECKING:
@@ -2775,6 +2776,106 @@ class CoxPH:
                 columns[f"subject_{i + 1}"] = np.array([rmst[i]])
 
         return to_dataframe(columns, format=format)
+
+    def _simulation_subjects(self, newdata: Any, strata: Any) -> tuple[Array, list[Any]]:
+        """The relative risk and stratum of each subject to simulate."""
+        x = self._x if newdata is None else self._design_spec.transform(newdata)
+        if self._strata_labels is None:
+            labels: list[Any] = [None] * x.shape[0]
+        elif newdata is None:
+            labels = list(self._strata_labels)
+        else:
+            known = [self._group_label(members) for members, _ in self._strata_groups]
+            labels = _newdata_strata(strata, x.shape[0], known)
+        offset = self._new_offset(newdata, x.shape[0])
+        return np.exp(x @ self.coef_ + offset), labels
+
+    def _inverse_times(self, risk: Array, labels: list[Any], p: Array) -> tuple[Array, Array]:
+        """Survival times and statuses at failure probabilities `p` (one row per replicate).
+
+        The time is the first one at which the subject's survival curve drops to `1 - p` or
+        below. A curve that stays above it ends censored at the last time in its stratum.
+        """
+        baseline = {label: (bt, bh) for label, bt, bh in self._baseline()}
+        time = np.empty(p.shape)
+        status = np.ones(p.shape)
+        for i, label in enumerate(labels):
+            bt, bh = baseline[label]
+            surv = np.exp(-bh * risk[i])
+            at = np.searchsorted(-surv, -(1.0 - p[:, i]))
+            beyond = at >= bt.shape[0]
+            time[:, i] = bt[np.minimum(at, bt.shape[0] - 1)]
+            status[beyond, i] = 0.0
+        return time, status
+
+    def simulate(
+        self,
+        newdata: Any = None,
+        *,
+        strata: Any = None,
+        n_sim: int = 1,
+        censor_time: Any = None,
+        seed: int | None = None,
+        format: str | None = None,
+    ) -> Any:
+        r"""Simulate survival times from the fitted model.
+
+        Each subject's time is drawn from its predicted survival curve
+        $\hat{S}(t \mid x) = \exp\{-\hat{H}_0(t) \exp(x^\top \hat{\beta})\}$ by the inverse
+        transform. A draw $u$ from the uniform distribution on $(0, 1)$ gives the first time at
+        which the curve drops to $1 - u$ or below, the quantile at failure probability $u$ (see
+        `predict_quantile()`). The curve is a step function, so the times are the distinct times
+        of the fitted data in the subject's stratum.
+
+        The baseline hazard isn't estimated past the last time in a stratum. A draw that the
+        curve never reaches, which happens when the curve ends above 0, is censored at that last
+        time (status 0). The draws use the estimates as if they were the true values, so the
+        times vary through the draws alone.
+
+        Parameters
+        ----------
+        newdata
+            Covariate values of the subjects to simulate, one per row. A 2-D array or DataFrame,
+            or `None` (the default). If `None`, the rows the model was fit on are used, with their
+            strata, so each replicate has the size and covariates of the training data.
+        strata
+            Stratum labels for the subjects in `newdata` (required when it's given and the model
+            was fitted with strata). One label per row, matching a stratum seen at fit time.
+        n_sim
+            The number of replicates. Default is `1`.
+        censor_time
+            A censoring time, as one number for every subject or one per subject. A simulated
+            time beyond it is cut back to it and censored (status 0). Default is `None`, which
+            censors only the draws beyond the end of the curve.
+        seed
+            Seed for the random number generator, so that the draws can be repeated.
+        format
+            Output format: `None` (auto-detect), `"pandas"`, `"polars"`, or `"pyarrow"`.
+
+        Returns
+        -------
+        DataFrame
+            One row per subject in each replicate, ordered by replicate: `sim` (the replicate,
+            from 1), `subject` (the row of `newdata`, from 1), `time`, and `status` (1 for an
+            event and 0 for a censored time).
+
+        Examples
+        --------
+        Draw three survival times for each of two patients:
+
+        ```{python}
+        import greenwood as gw
+
+        lung = gw.load_dataset("lung", backend="polars")
+        cox = gw.CoxPH().fit("Surv(time, status) ~ age + sex", data=lung)
+
+        cox.simulate(lung[:2], n_sim=3, seed=1, format="polars")
+        ```
+        """
+        risk, labels = self._simulation_subjects(newdata, strata)
+        p = draw_uniforms(n_sim, risk.shape[0], seed)
+        time, status = self._inverse_times(risk, labels, p)
+        return simulation_frame(time, status, censor_time=censor_time, format=format)
 
     def adjusted_survival(
         self,
