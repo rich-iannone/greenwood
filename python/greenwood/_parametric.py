@@ -1448,15 +1448,17 @@ class AFT:
             fits that row best (see Details). One per observation.
             - `"cox_snell"`: $-\log \hat S(t_i \mid x_i)$, the estimated cumulative hazard at the
             observed time. Under a correct model, these follow $\text{Exp}(1)$ for uncensored
-            observations. Needs a right-censored response.
+            observations. Needs a right-censored or counting-process response. A row that entered
+            late at $t_{0i}$ gets the cumulative hazard between the two times,
+            $\log \hat S(t_{0i} \mid x_i) - \log \hat S(t_i \mid x_i)$.
             - `"martingale"` (default): $\delta_i - r^{CS}_i$ where $\delta$ is the event indicator
             and $r^{CS}$ is the Cox-Snell residual. Range $(-\infty, 1]$. Needs a right-censored
-            response.
+            or counting-process response.
             - `"deviance"`: Signed likelihood-ratio residuals,
             $\pm\sqrt{2(\ell^{sat}_i - \hat\ell_i)}$. Positive for right-censored observations and
             negative for left-censored ones. An exact or interval-censored row is positive when its
             best-fitting time lies above the fitted one. More symmetrically distributed than
-            martingale residuals.
+            martingale residuals. Not available with delayed entry.
             - `"score"`: Efficient score residuals (derivative of each observation's log-likelihood
             contribution w.r.t. the coefficients). One row per observation, one column per term.
             - `"dfbeta"`: Approximate change in each coefficient if observation $i$ were deleted.
@@ -1480,7 +1482,8 @@ class AFT:
         ValueError
             If `type` is `"cox_snell"` or `"martingale"` and the response has left- or
             interval-censored rows. Both residuals compare an event indicator with the cumulative
-            hazard at a single observed time, which those rows don't have.
+            hazard at a single observed time, which those rows don't have. Also if `type` is
+            `"deviance"` and some row entered late.
 
         Details
         -------
