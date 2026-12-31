@@ -28,8 +28,9 @@ generics::augment
 #'   `statistic`, `p_value`, `conf_low`, and `conf_high`.
 #' * Penalized models ([cox_net()], [penalized_fine_gray()], [ipc_ridge()]): one row per
 #'   coefficient, with `term` and `estimate` (and `hazard_ratio` for the Cox models).
-#' * Curves ([kaplan_meier()], [nelson_aalen()], [aalen_johansen()], [multi_state()],
-#'   [turnbull()]): one row per time, with `strata` and the grouping variables first.
+#' * Curves ([kaplan_meier()], [nelson_aalen()], [kernel_hazard()], [aalen_johansen()],
+#'   [multi_state()], [turnbull()]): one row per time, with `strata` and the grouping variables
+#'   first.
 #' * [parametric()]: one row per parameter of each curve.
 #' * Forests and boosting ([random_survival_forest()], [extra_survival_trees()],
 #'   [competing_risk_forest()], [gradient_boosting_survival_analysis()]): one row per covariate,
@@ -77,6 +78,7 @@ NULL
 #'   frailty columns are `NA` without a frailty term).
 #' * [kaplan_meier()]: `n_start`, `events`, `median`, `median_lower`, and `median_upper`.
 #' * [nelson_aalen()]: `n_start`, `events`, and `max_cumhaz`.
+#' * [kernel_hazard()]: `n`, `events`, `min_time`, `max_time`, and `bandwidth`.
 #' * [turnbull()]: `n`, `n_atoms`, `n_ambiguous` (atoms that are intervals rather than points),
 #'   `n_iter`, and `converged`.
 #' * [aalen_johansen()]: `n_causes` and `causes`.
@@ -148,6 +150,10 @@ tidy.kaplan_meier <- tidy_table
 #' @rdname tidy_greenwood
 #' @export
 tidy.nelson_aalen <- tidy_table
+
+#' @rdname tidy_greenwood
+#' @export
+tidy.kernel_hazard <- tidy_table
 
 #' @rdname tidy_greenwood
 #' @export
@@ -325,6 +331,19 @@ glance.nelson_aalen <- function(x, ...) {
     max_cumhaz = vapply(x$curves, function(curve) {
       if (nrow(curve) == 0L) NA_real_ else curve$estimate[nrow(curve)]
     }, numeric(1))
+  ))
+}
+
+#' @rdname glance_greenwood
+#' @export
+glance.kernel_hazard <- function(x, ...) {
+  pick <- function(field) vapply(x$curves, function(curve) curve[[field]], numeric(1))
+  glance_curves(x$groups, list(
+    n = pick("n"),
+    events = pick("n_events"),
+    min_time = pick("min_time"),
+    max_time = pick("max_time"),
+    bandwidth = pick("bandwidth")
   ))
 }
 
