@@ -819,3 +819,73 @@ class TestAccuracyInTime:
 
         # Most subjects survived at early times, so accuracy should be high
         assert np.all(acc > 0.5)
+
+
+class TestDStatistic:
+    @pytest.fixture
+    def lung(self) -> pd.DataFrame:
+        lung = gw.load_dataset("lung", backend="pandas")
+        return lung.dropna(subset=["ph.ecog"]).reset_index(drop=True)
+
+    def test_layout_and_formats(self, lung: pd.DataFrame) -> None:
+        death = gw.Outcome.surv(time="time", event="status")
+        lp = (
+            gw.CoxPH()
+            .fit(death, covariates=["age", "sex", "ph.ecog"], data=lung)
+            .predict(type="lp")
+        )
+        out = gw.d_statistic(death, risk=lp, data=lung, format="pandas")
+        assert list(out.columns) == [
+            "estimate",
+            "std_error",
+            "conf_low",
+            "conf_high",
+            "r_squared",
+            "n",
+            "n_event",
+        ]
+        assert len(out) == 1
+        assert out["n"].iloc[0] == len(lung)
+        assert out["n_event"].iloc[0] == int((lung["status"] == 2).sum())
+        row = out.iloc[0]
+        assert row["conf_low"] < row["estimate"] < row["conf_high"]
+        assert 0.0 < row["r_squared"] < 1.0
+
+        polars = gw.d_statistic(death, risk=lp, data=lung, format="polars")
+        arrow = gw.d_statistic(death, risk=lp, data=lung, format="pyarrow")
+        assert polars["estimate"][0] == pytest.approx(row["estimate"], rel=1e-12)
+        assert arrow.column("estimate")[0].as_py() == pytest.approx(row["estimate"], rel=1e-12)
+
+    def test_depends_on_ranks_only(self, lung: pd.DataFrame) -> None:
+        surv = Surv(time=lung["time"].to_numpy(), event=lung["status"].to_numpy() == 2)
+        risk = lung["age"].to_numpy() + 0.01 * lung["ph.ecog"].to_numpy()
+        base = gw.d_statistic(surv, risk=risk, format="pandas").iloc[0]
+        monotone = gw.d_statistic(surv, risk=np.exp(risk / 10), format="pandas").iloc[0]
+        flipped = gw.d_statistic(surv, risk=-risk, format="pandas").iloc[0]
+        assert monotone["estimate"] == pytest.approx(base["estimate"], rel=1e-10)
+        assert flipped["estimate"] == pytest.approx(-base["estimate"], rel=1e-8)
+        assert flipped["std_error"] == pytest.approx(base["std_error"], rel=1e-8)
+        assert flipped["r_squared"] == pytest.approx(base["r_squared"], rel=1e-8)
+
+    def test_conf_level(self, lung: pd.DataFrame) -> None:
+        surv = Surv(time=lung["time"].to_numpy(), event=lung["status"].to_numpy() == 2)
+        risk = lung["age"].to_numpy()
+        wide = gw.d_statistic(surv, risk=risk, conf_level=0.99, format="pandas").iloc[0]
+        narrow = gw.d_statistic(surv, risk=risk, conf_level=0.8, format="pandas").iloc[0]
+        assert wide["conf_high"] - wide["conf_low"] > narrow["conf_high"] - narrow["conf_low"]
+
+    def test_rejects_bad_inputs(self) -> None:
+        surv = Surv(time=[1.0, 2.0, 3.0, 4.0], event=[1, 0, 1, 1])
+        with pytest.raises(ValueError, match="same length"):
+            gw.d_statistic(surv, risk=[1.0, 2.0])
+        with pytest.raises(ValueError, match="finite"):
+            gw.d_statistic(surv, risk=[1.0, np.nan, 2.0, 3.0])
+        with pytest.raises(ValueError, match="two values"):
+            gw.d_statistic(surv, risk=[1.0, 1.0, 1.0, 1.0])
+        with pytest.raises(ValueError, match="at least one event"):
+            gw.d_statistic(Surv(time=[1.0, 2.0, 3.0], event=[0, 0, 0]), risk=[1.0, 2.0, 3.0])
+        with pytest.raises(ValueError, match="conf_level"):
+            gw.d_statistic(surv, risk=[1.0, 2.0, 3.0, 4.0], conf_level=1.0)
+        interval = Surv(time=[1.0, 2.0, 3.0], time2=[2.0, 3.0, 4.0], type="interval2")
+        with pytest.raises(ValueError, match="right-censored"):
+            gw.d_statistic(interval, risk=[1.0, 2.0, 3.0])
