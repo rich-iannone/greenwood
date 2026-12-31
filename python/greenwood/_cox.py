@@ -876,7 +876,7 @@ def _cox_terms(
             loglik += float((w_d * event_lp).sum())
             grad += (xs[d_idx] * w_d[:, None]).sum(axis=0)
 
-            if ties == "breslow":
+            if ties == "breslow" or (ties == "exact" and len(d_idx) == 1):
                 d_weight = float(w_d.sum())
                 loglik -= d_weight * (max_eta + np.log(s0))
                 z1 = s1 / s0
