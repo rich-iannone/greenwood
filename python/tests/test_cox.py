@@ -19,7 +19,7 @@ def lung_surv():  # type: ignore[no-untyped-def]
 
 def test_invalid_ties() -> None:
     with pytest.raises(ValueError, match="ties"):
-        CoxPH(ties="exact")
+        CoxPH(ties="discrete")
 
 
 def test_predict_conditional_after_identity(lung_surv) -> None:  # type: ignore[no-untyped-def]
@@ -1769,3 +1769,200 @@ def test_predict_trajectory_ci_matches_standard_single_interval(lung_surv) -> No
     np.testing.assert_allclose(
         traj["subject_1_upper"].values, std["subject_1_upper"].values, atol=1e-6
     )
+
+
+# -- offsets ------------------------------------------------------------------------
+
+
+def _meal_lung():  # type: ignore[no-untyped-def]
+    lung = gw.load_dataset("lung", backend="pandas")
+    return lung.dropna(subset=["meal.cal"]).reset_index(drop=True)
+
+
+def test_offset_routes_give_the_same_fit() -> None:
+    lung = _meal_lung()
+    term = CoxPH().fit("Surv(time, status) ~ age + offset(log(meal.cal))", data=lung)
+    named = CoxPH().fit("Surv(time, status) ~ age", data=lung, offset="log(meal.cal)")
+    values = CoxPH().fit(
+        "Surv(time, status) ~ age", data=lung, offset=np.log(lung["meal.cal"].to_numpy())
+    )
+    for other in (named, values):
+        np.testing.assert_allclose(other.coef_, term.coef_, rtol=1e-12)
+        np.testing.assert_allclose(other.loglik_, term.loglik_, rtol=1e-12)
+        np.testing.assert_allclose(other.predict(type="lp"), term.predict(type="lp"), rtol=1e-12)
+    assert "Offset: log(meal.cal)" in repr(term)
+    assert "Offset: given as values" in repr(values)
+    assert "Offset" not in repr(CoxPH().fit("Surv(time, status) ~ age", data=lung))
+
+
+def test_offset_terms_are_summed() -> None:
+    lung = _meal_lung().assign(
+        low=lambda d: 0.25 * np.log(d["meal.cal"]), high=lambda d: 0.75 * np.log(d["meal.cal"])
+    )
+    two = CoxPH().fit("Surv(time, status) ~ age + offset(low) + offset(high)", data=lung)
+    one = CoxPH().fit("Surv(time, status) ~ age + offset(log(meal.cal))", data=lung)
+    np.testing.assert_allclose(two.coef_, one.coef_, rtol=1e-12)
+    # A repeated term counts once.
+    repeated = CoxPH().fit("Surv(time, status) ~ age + offset(low) + offset(low)", data=lung)
+    once = CoxPH().fit("Surv(time, status) ~ age + offset(low)", data=lung)
+    np.testing.assert_allclose(repeated.coef_, once.coef_, rtol=1e-12)
+    with pytest.raises(ValueError, match="must be numeric"):
+        CoxPH().fit(
+            "Surv(time, status) ~ age + offset(sex_label)",
+            data=lung.assign(sex_label=lung["sex"].map({1: "m", 2: "f"})),
+        )
+
+
+def test_offset_with_coefficient_fixed_at_one_matches_the_free_fit() -> None:
+    # Fixing a covariate's coefficient at its estimate leaves the others where they were.
+    lung = _meal_lung()
+    free = CoxPH().fit("Surv(time, status) ~ age + sex", data=lung)
+    lung["fixed"] = free.coef_[1] * lung["sex"]
+    fixed = CoxPH().fit("Surv(time, status) ~ age + offset(fixed)", data=lung)
+    np.testing.assert_allclose(fixed.coef_, free.coef_[:1], rtol=1e-7)
+    np.testing.assert_allclose(fixed.loglik_, free.loglik_, rtol=1e-12)
+
+
+def test_offset_survival_curves_shift_with_the_offset() -> None:
+    lung = _meal_lung()
+    cox = CoxPH().fit("Surv(time, status) ~ age + offset(log(meal.cal))", data=lung)
+    pd = pytest.importorskip("pandas")
+    low = pd.DataFrame({"age": [60.0], "meal.cal": [500.0]})
+    high = pd.DataFrame({"age": [60.0], "meal.cal": [1000.0]})
+    times = [100.0, 300.0]
+    s_low = cox.predict(low, type="survival", times=times, format="pandas")["subject_1"]
+    s_high = cox.predict(high, type="survival", times=times, format="pandas")["subject_1"]
+    # Doubling meal.cal doubles the cumulative hazard.
+    np.testing.assert_allclose(np.log(s_high), 2.0 * np.log(s_low), rtol=1e-12)
+    np.testing.assert_allclose(
+        cox.predict(high, type="risk") / cox.predict(low, type="risk"), [2.0], rtol=1e-12
+    )
+    for frame in (
+        cox.predict_quantile(high, format="pandas"),
+        cox.predict_expectation(high, tau=500, format="pandas"),
+    ):
+        assert frame.shape[0] >= 1
+
+
+def test_offset_predictions_need_a_data_frame() -> None:
+    lung = _meal_lung()
+    values = CoxPH().fit(
+        "Surv(time, status) ~ age", data=lung, offset=np.log(lung["meal.cal"].to_numpy())
+    )
+    assert values.predict(type="lp").shape == (lung.shape[0],)
+    with pytest.raises(ValueError, match="given as values"):
+        values.predict(lung[:3])
+    term = CoxPH().fit("Surv(time, status) ~ age + offset(log(meal.cal))", data=lung)
+    with pytest.raises(ValueError, match="must be a data frame"):
+        term.predict(np.array([[60.0]]))
+
+
+def test_offset_missing_and_invalid_values() -> None:
+    lung = gw.load_dataset("lung", backend="pandas")
+    cox = CoxPH().fit("Surv(time, status) ~ age + offset(log(meal.cal))", data=lung)
+    assert cox.n_ == int(lung["meal.cal"].notna().sum())
+    offset = np.zeros(lung.shape[0])
+    offset[0] = np.inf
+    with pytest.raises(ValueError, match="finite"):
+        CoxPH().fit("Surv(time, status) ~ age", data=lung, offset=offset)
+    with pytest.raises(ValueError, match="An argument has 3 rows"):
+        CoxPH().fit("Surv(time, status) ~ age", data=lung, offset=np.zeros(3))
+    with pytest.raises(ValueError, match="both in the formula"):
+        CoxPH().fit("Surv(time, status) ~ age + offset(sex)", data=lung, offset="sex")
+    with pytest.raises(NotImplementedError, match="frailty"):
+        CoxPH(ties="breslow").fit(
+            "Surv(time, status) ~ age + offset(sex)",
+            data=lung,
+            frailty="gamma",
+            frailty_cluster="inst",
+        )
+
+
+def test_offset_terms_are_cox_only() -> None:
+    lung = gw.load_dataset("lung", backend="pandas")
+    with pytest.raises(ValueError, match="does not support `offset\\(\\)` terms"):
+        gw.AFT(dist="weibull").fit("Surv(time, status) ~ age + offset(sex)", data=lung)
+
+
+def test_offset_reaches_anova_adjusted_survival_and_smooth_hr() -> None:
+    pytest.importorskip("pandas")
+    lung = _meal_lung()
+    full = CoxPH().fit("Surv(time, status) ~ age + sex + offset(log(meal.cal))", data=lung)
+    small = CoxPH().fit("Surv(time, status) ~ age + offset(log(meal.cal))", data=lung)
+    sequential = gw.anova(full, format="pandas")
+    nested = gw.anova(small, full, format="pandas")
+    np.testing.assert_allclose(
+        sequential["loglik"].to_numpy()[1:], nested["loglik"].to_numpy(), rtol=1e-9
+    )
+    plain = CoxPH().fit("Surv(time, status) ~ age", data=lung)
+    with pytest.raises(ValueError, match="different offsets"):
+        gw.anova(plain, full)
+
+    # The adjusted curve is the average of the rows' predicted curves with sex set.
+    curves = full.adjusted_survival(variable="sex", data=lung, times=[200.0], format="pandas")
+    for sex, estimate in zip((1, 2), curves["estimate"], strict=True):
+        rows = full.predict(lung.assign(sex=sex), type="survival", times=[200.0], format="pandas")
+        mean = rows.drop(columns="time").to_numpy().mean()
+        np.testing.assert_allclose(estimate, mean, rtol=1e-12)
+
+    smooth = full.smooth_hr("age", df=3, n_grid=20)
+    assert np.all(np.isfinite(smooth.hr))
+
+
+# -- exact ties ---------------------------------------------------------------------
+
+
+def test_exact_ties_without_ties_are_breslow() -> None:
+    rng = np.random.default_rng(3)
+    time = rng.permutation(60).astype(float) + 1.0
+    event = rng.random(60) < 0.7
+    x = rng.normal(size=(60, 2))
+    y = Surv(time=time, event=event)
+    exact = CoxPH(ties="exact").fit(y, x)
+    breslow = CoxPH(ties="breslow").fit(y, x)
+    np.testing.assert_allclose(exact.coef_, breslow.coef_, rtol=1e-10)
+    np.testing.assert_allclose(exact.loglik_, breslow.loglik_, rtol=1e-12)
+    np.testing.assert_allclose(exact.naive_vcov_, breslow.naive_vcov_, rtol=1e-9)
+
+
+def test_exact_ties_small_case_by_enumeration() -> None:
+    # Three deaths tie at time 1 among six at risk: the likelihood term is the risk of the three
+    # over the sum of the risk of every three of the six.
+    from itertools import combinations
+
+    time = np.array([1.0, 1.0, 1.0, 1.0, 1.0, 2.0])
+    event = np.array([True, True, True, False, False, True])
+    x = np.array([0.3, -1.2, 0.8, 0.1, 1.5, -0.4])
+    cox = CoxPH(ties="exact").fit(Surv(time=time, event=event), x[:, None])
+
+    def loglik(beta: float) -> float:
+        risk = np.exp(beta * x)
+        total = sum(np.prod(risk[list(c)]) for c in combinations(range(6), 3))
+        return float(beta * x[:3].sum() - np.log(total))  # the death at 2 is alone at risk
+
+    np.testing.assert_allclose(cox.loglik_, loglik(float(cox.coef_[0])), rtol=1e-12)
+    np.testing.assert_allclose(cox.loglik_null_, loglik(0.0), rtol=1e-12)
+    h = 1e-5
+    beta = float(cox.coef_[0])
+    assert abs(loglik(beta + h) - loglik(beta - h)) / (2 * h) < 1e-6
+
+
+def test_exact_ties_restrictions() -> None:
+    lung = gw.load_dataset("lung", backend="pandas").assign(w=2.0)
+    with pytest.raises(ValueError, match="case weights"):
+        CoxPH(ties="exact").fit("Surv(time, status) ~ age", data=lung, weights="w")
+    with pytest.raises(ValueError, match="robust or cluster"):
+        CoxPH(ties="exact").fit("Surv(time, status) ~ age", data=lung, robust=True)
+    with pytest.raises(ValueError, match="robust or cluster"):
+        CoxPH(ties="exact").fit("Surv(time, status) ~ age", data=lung, cluster="inst")
+    cox = CoxPH(ties="exact").fit("Surv(time, status) ~ age + sex", data=lung)
+    assert not cox.robust
+    for kind in ("score", "schoenfeld", "scaledsch", "dfbeta", "dfbetas", "leverage"):
+        with pytest.raises(ValueError, match="not available"):
+            cox.residuals(kind)
+    with pytest.raises(ValueError, match="not available"):
+        cox.influence_diagnostics()
+    with pytest.raises(ValueError, match="score residuals"):
+        cox.adjusted_survival(variable="sex", data=lung)
+    assert cox.residuals("martingale").shape == (lung.shape[0],)
+    assert "ties='exact'" in repr(cox)
