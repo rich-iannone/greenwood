@@ -12,6 +12,7 @@ and the places where the R package differs from the Python one on purpose.
 |---|---|---|
 | `KaplanMeier` | `kaplan_meier()` | [`kaplan_meier.md`](kaplan_meier.md) |
 | `NelsonAalen` | `nelson_aalen()` | the cumulative hazards in `km_*` |
+| `KernelHazard` | `kernel_hazard()` | `kernel_hazard_muhaz`, `kernel_hazard_lung` |
 | `Turnbull` | `turnbull()` | `turnbull_veteran_km_equivalence` |
 | `life_table()` | same name | `life_table` |
 | `person_years()`, `RateTable` | `person_years()`, `rate_table()` | `person_years` |
@@ -53,7 +54,7 @@ and the places where the R package differs from the Python one on purpose.
 | `split_episodes()` | same name | the time-varying `cox_ph()` fit of pbcseq in `tvc_pbcseq`, and the interval rules checked on small cases |
 | `first_event()` | same name | the mgus2 response built by hand, and `fine_gray()` on it in `finegray_mgus2_pcm` |
 | `CoxPH.predict(trajectory=)` | `predict(fit, trajectory = )` | `tvc_trajectory_subj1`, `survfit()` with `id` for the estimates, and the delta method with a numerical derivative for the standard errors |
-| `concordance_index()`, `concordance_index_ipcw()` | same names | `cox_diag_efron`, `concordance_ipcw_lung` |
+| `concordance_index()`, `concordance_index_ipcw()` | same names | `cox_diag_efron`, `concordance_weights_lung`, `concordance_ipcw_lung` |
 | `brier_score()`, `integrated_brier_score()` | same names | `brier_lung` |
 | `time_dependent_auc()`, `integrated_auc()`, `calibration()` | same names | `td_auc_lung` |
 | `*_incidence()` metrics, `accuracy_in_time()` | same names | `calibration_incidence_mgus2`, otherwise checked against the Python values |
