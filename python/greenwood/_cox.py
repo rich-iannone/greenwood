@@ -1837,7 +1837,7 @@ class CoxPH:
                         s0 -= float(ecs0[-1]) - (float(ecs0[cut - 1]) if cut > 0 else 0.0)
 
                 dw = float(ws[d_idx].sum())
-                if self.ties == "breslow":
+                if self.ties != "efron":  # Breslow, which exact ties use too
                     increments[i] = dw / s0
                 else:  # efron
                     d0 = float(rs[d_idx].sum())
