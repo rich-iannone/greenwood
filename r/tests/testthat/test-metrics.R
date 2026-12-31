@@ -122,6 +122,49 @@ test_that("concordance behaves at the extremes", {
   expect_equal(concordance_index_ipcw(exact, risk = risk), concordance_index(exact, risk = risk))
 })
 
+test_that("weighted concordance matches the fixture", {
+  skip_if_no_shared_cases()
+  fixture <- read_fixture("concordance_weights_lung")
+  death <- Surv(r_numbers(fixture$time), r_numbers(fixture$status))
+  for (score in names(fixture$concordance)) {
+    risk <- r_numbers(fixture$scores[[score]])
+    expected <- fixture$concordance[[score]]
+    expect_equal(concordance_index(death, risk = risk), expected$unweighted, tolerance = TOL,
+      label = score
+    )
+    for (kind in c("integer", "fractional", "with_zeros")) {
+      w <- r_numbers(fixture$weights[[kind]])
+      expect_equal(concordance_index(death, risk = risk, weights = w), expected[[kind]],
+        tolerance = TOL, label = paste(score, kind)
+      )
+    }
+  }
+})
+
+test_that("concordance weights count each subject as copies", {
+  set.seed(3)
+  n <- 40
+  time <- sample(1:15, n, replace = TRUE)
+  status <- sample(0:1, n, replace = TRUE)
+  risk <- sample(0:4, n, replace = TRUE)
+  w <- sample(1:3, n, replace = TRUE)
+  rows <- rep(seq_len(n), w)
+  weighted <- concordance_index(Surv(time, status), risk = risk, weights = w)
+  expect_equal(weighted, concordance_index(Surv(time[rows], status[rows]), risk = risk[rows]))
+  expect_equal(concordance_index(Surv(time, status), risk = risk, weights = w / 10), weighted)
+  # A subject with a weight of 0 is left out.
+  w[1:5] <- 0
+  expect_equal(
+    concordance_index(Surv(time, status), risk = risk, weights = w),
+    concordance_index(Surv(time[-(1:5)], status[-(1:5)]), risk = risk[-(1:5)], weights = w[-(1:5)])
+  )
+
+  death <- Surv(c(1, 2, 3), c(1, 1, 1))
+  expect_error(concordance_index(death, risk = 3:1, weights = c(1, 2)), "must be 3 numbers")
+  expect_error(concordance_index(death, risk = 3:1, weights = c(1, NA, 1)), "must be 3 numbers")
+  expect_error(concordance_index(death, risk = 3:1, weights = c(1, -1, 1)), "non-negative")
+})
+
 test_that("the Brier score and AUC reduce to their uncensored forms", {
   exact <- Surv(c(1, 2, 3, 4, 5, 6), rep(1, 6))
   probs <- cbind(c(0.1, 0.4, 0.5, 0.7, 0.8, 0.9), c(0.05, 0.2, 0.3, 0.5, 0.6, 0.85))
