@@ -342,8 +342,7 @@ a small example.
 
 The log-rank calculation for eight subjects in two groups. At each death time, the deaths expected
 in group A are the deaths at that time multiplied by A's share of those at risk. Summed over the
-death times, seen minus expected says which group did worse. Hover a row of the table to
-highlight the subjects at risk at that time.
+death times, seen minus expected says which group did worse.
 :::
 
 ```{python}
