@@ -718,10 +718,9 @@ test_that("bad input gives clear errors", {
     "at least one event"
   )
   expect_error(
-    cox_ph(Surv(time, status) ~ age + offset(sex), data = small_cox),
-    "offset"
+    cox_ph(Surv(time, status) ~ age, data = small_cox, ties = "discrete"),
+    "should be one of"
   )
-  expect_error(cox_ph(Surv(time, status) ~ age, data = small_cox, ties = "exact"))
   fit <- cox_ph(Surv(time, status) ~ age, data = small_cox)
   expect_error(cox_zph(lm(time ~ age, data = small_cox)), "`cox_ph\\(\\)` fit")
   expect_error(predict(fit, newdata = data.frame(sex = 1)), "age")
