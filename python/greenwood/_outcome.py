@@ -1278,6 +1278,18 @@ _SPECIAL = re.compile(r"(strata|cluster|frailty(?:\.(?:gamma|gaussian))?)\((.*)\
 # The label argument each special term fills.
 _SPECIAL_TARGET = {"strata": "strata", "cluster": "cluster", "frailty": "frailty_cluster"}
 
+# An `offset(expr)` term, which a model with an `offset` design adds to its linear predictor.
+_OFFSET = re.compile(r"offset\((.*)\)", flags=re.S)
+
+
+def offset_formula(expressions: Sequence[str]) -> str:
+    """A formula with one column per offset expression, each kept whole by `I()`.
+
+    Without `I()`, formulaic would read an expression such as `a * b` as an interaction.
+    """
+    return " + ".join(f"I({e.strip()})" for e in expressions)
+
+
 # R's frailty distributions and their Greenwood names.
 _FRAILTY_DIST = {"gamma": "gamma", "gaussian": "lognormal", "lognormal": "lognormal"}
 
@@ -1511,7 +1523,14 @@ def _place_rhs(
         )
     grouping = rhs_to not in designs
     terms: list[str] = []
+    offsets: list[str] = []
     for term in split_terms(rhs):
+        offset = _OFFSET.fullmatch(term)
+        if offset is not None:
+            if "offset" not in designs:
+                raise ValueError(f"{estimator} does not support `offset()` terms in a formula.")
+            offsets.append(offset.group(1))
+            continue
         special = _special_term(term)
         if special is None:
             terms.append(term)
@@ -1529,6 +1548,11 @@ def _place_rhs(
             )
         labels[target] = _GroupTerms(tuple(names))
         options.update(term_options)
+
+    if offsets:
+        if designs["offset"] is not None:
+            raise ValueError("`offset` was given both in the formula and as `offset=`. Use one.")
+        designs["offset"] = offset_formula(offsets)
 
     if not grouping:
         if designs[rhs_to] is not None:
