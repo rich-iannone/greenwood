@@ -798,7 +798,7 @@ class AFT:
         MLE's density can diverge; see `threshold` for when this matters. With covariates, the
         order of the standardized times changes with the coefficients, so the MPS objective has
         many local optima. The search starts from the MLE and stops at a nearby one, so treat
-        these estimates as approximate.
+        these estimates as approximate. MPS doesn't support delayed entry.
     threshold
         If `True`, fit a three-parameter model with a location/threshold parameter $\gamma$: $T =
         \gamma + T'$, where $T'$ follows the ordinary 2-parameter `dist`. Not supported for
@@ -816,11 +816,11 @@ class AFT:
 
     Details
     -------
-    Call `fit(surv, covariates)` with a right-, left-, or interval-censored `Surv` response and a
-    covariate design (a 2-D array or a dataframe). An intercept is added automatically, and rows
-    with missing covariates are dropped. Results are exposed as arrays (`coef_`, `scale_`,
-    `std_error_`{.gd-no-link}, `z_`, `p_value_`) and as tidy frames via `to_frame()` (optionally
-    `format=`) and `greenwood.tidy`.
+    Call `fit(surv, covariates)` with a right-, left-, interval-censored, or counting-process
+    `Surv` response and a covariate design (a 2-D array or a dataframe). An intercept is added
+    automatically, and rows with missing covariates are dropped. Results are exposed as arrays
+    (`coef_`, `scale_`, `std_error_`{.gd-no-link}, `z_`, `p_value_`) and as tidy frames via
+    `to_frame()` (optionally `format=`) and `greenwood.tidy`.
 
     Examples
     --------
