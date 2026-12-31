@@ -10,9 +10,9 @@ error $W$ follows a standard distribution chosen by `dist`:
   the log-normal (`Q = 0`).
 
 Coefficients are on the log-time scale (with an intercept), matching R's `survreg`. The model is fit
-by maximum likelihood to right-, left-, or interval-censored data. The coefficients, scale, standard
-errors, and log-likelihood are validated to tolerance against `survreg`, and the generalized gamma
-against flexsurv's likelihood.
+by maximum likelihood to right-, left-, or interval-censored data, and to counting-process data
+with delayed entry. The coefficients, scale, standard errors, and log-likelihood are validated to
+tolerance against `survreg`, the generalized gamma and delayed entry against flexsurv's likelihood.
 """
 
 from __future__ import annotations
