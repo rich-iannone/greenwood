@@ -35,8 +35,10 @@ from ._outcome import bind_fit_inputs
 from ._parametric import (
     _aft_newton,
     _censored_times,
+    _entry_times,
     _error_quantile,
     _log_density_survival,
+    _log_entry,
     _mean_survival_aft,
     _Response,
 )
