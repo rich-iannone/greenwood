@@ -198,12 +198,13 @@ def _censored_times(surv: Surv, *, estimator: str) -> tuple[Array, Array, Array]
     The codes are R's interval codes (see `_Response`), and `time2` equals `time` on the rows that
     aren't interval-censored. An interval with a lower bound of 0 or less says only that the event
     came before its upper bound, so it becomes left-censored at that bound. An interval whose two
-    bounds are equal is an exact time.
+    bounds are equal is an exact time. A counting-process row is right-censored or exact at its
+    stop time, and its start time is read separately (see `_entry_times`).
     """
     from ._surv import CensoringType
 
     status = surv.status
-    if surv.type is CensoringType.RIGHT:
+    if surv.type in (CensoringType.RIGHT, CensoringType.COUNTING):
         time = surv.stop
         code = np.where(status == 1, 1.0, np.where(status == 0, 0.0, np.nan))
         return time, time, code
