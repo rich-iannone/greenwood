@@ -1439,6 +1439,13 @@ class CoxPH:
         x, names, self._design_spec = _design_matrix_spec(covariates, data)
         if x.shape[0] != surv.n:
             raise ValueError("Covariates and response must have the same number of rows.")
+        offset_values, self._offset_spec = (
+            _offset_values(bound.designs["offset"], data, surv.n)
+            if has_offset
+            else (np.zeros(surv.n), None)
+        )
+        if np.isinf(offset_values).any():
+            raise ValueError("`offset` must be finite.")
 
         entry = surv.entry
         exit_ = surv.stop
