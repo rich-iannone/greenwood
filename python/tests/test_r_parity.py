@@ -12,6 +12,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import pytest
+from scipy.stats import norm
 
 import greenwood as gw
 from greenwood import Surv, event_table
@@ -652,6 +653,114 @@ def test_cox_anova_matches_r() -> None:
                 expected[column][1:],
                 what=f"{name} {column}",
             )
+
+
+def _check_cox_fit(cox: gw.CoxPH, expected: dict[str, Any], label: str) -> None:
+    assert_allclose_to_r(cox.coef_, expected["coef"], what=f"{label} coef")
+    assert_allclose_to_r(cox.std_error_, expected["se"], what=f"{label} se")
+    assert_allclose_to_r(cox.loglik_null_, expected["loglik_null"], what=f"{label} ll0")
+    assert_allclose_to_r(cox.loglik_, expected["loglik"], what=f"{label} ll")
+    assert_allclose_to_r(cox.score_stat_, expected["score"], what=f"{label} score")
+    assert_allclose_to_r(cox.wald_stat_, expected["wald"], what=f"{label} Wald")
+
+
+def _check_cox_curves(cox: gw.CoxPH, newdata: Any, expected: dict[str, Any], label: str) -> None:
+    curves = cox.predict(
+        newdata, type="survival", times=expected["times"], ci=True, format="pandas"
+    )
+    z = float(norm.ppf(0.975))
+    for i, (surv, std_err) in enumerate(zip(expected["surv"], expected["std_err"], strict=True)):
+        estimate = curves[f"subject_{i + 1}"].to_numpy()
+        assert_allclose_to_r(estimate, surv, what=f"{label} surv {i + 1}")
+        # The lower limit is S exp(-z se(H)), and R's std.err is S se(H).
+        se_chaz = np.log(estimate / curves[f"subject_{i + 1}_lower"].to_numpy()) / z
+        assert_allclose_to_r(estimate * se_chaz, std_err, what=f"{label} std.err {i + 1}")
+
+
+def test_cox_offset_matches_r() -> None:
+    fixture = load_fixture("cox_offset_exact")
+    expected = fixture["offset"]
+    lung = gw.load_dataset("lung", backend="pandas")
+    cox = gw.CoxPH().fit("Surv(time, status) ~ age + offset(log(meal.cal))", data=lung)
+    _check_cox_fit(cox, expected, "offset")
+    assert_allclose_to_r(cox._xbar, expected["means"], what="means")
+    assert_allclose_to_r(cox.predict(type="lp"), expected["lp"], what="lp")
+    assert_allclose_to_r(cox.residuals("martingale"), expected["martingale"], what="martingale")
+    assert_allclose_to_r(cox.concordance_, expected["concordance"], what="concordance")
+    assert_allclose_to_r(cox.concordance_se_, expected["concordance_se"], what="concordance se")
+    # The third row has no meal.cal, so no offset and no prediction.
+    assert_allclose_to_r(cox.predict(lung[:5], type="lp"), expected["newdata_lp"], what="new lp")
+    assert_allclose_to_r(
+        cox.predict(lung[:5], type="risk"), expected["newdata_risk"], what="new risk"
+    )
+    newdata = pd.DataFrame({"age": [60.0, 70.0], "meal.cal": [1000.0, 500.0]})
+    _check_cox_curves(cox, newdata, expected["curves"], "offset")
+
+    # The offset given as `offset=` is the same model.
+    same = gw.CoxPH().fit("Surv(time, status) ~ age", data=lung, offset="log(meal.cal)")
+    _check_cox_fit(same, expected, "offset=")
+
+    stratified = gw.CoxPH(ties="breslow").fit(
+        "Surv(time, status) ~ age + sex + offset(log(meal.cal)) + strata(inst)", data=lung
+    )
+    _check_cox_fit(stratified, fixture["offset_strata"], "offset strata")
+
+
+def test_cox_exact_ties_match_r() -> None:
+    fixture = load_fixture("cox_offset_exact")
+    expected = fixture["exact"]
+    lung = gw.load_dataset("lung", backend="pandas")
+    cox = gw.CoxPH(ties="exact").fit("Surv(time, status) ~ age + sex", data=lung)
+    _check_cox_fit(cox, expected, "exact")
+    assert_allclose_to_r(
+        cox.baseline_hazard(format="pandas")["cumhaz"].to_numpy(),
+        expected["basehaz_cumhaz"],
+        what="basehaz",
+    )
+    assert_allclose_to_r(cox.residuals("martingale"), expected["martingale"], what="martingale")
+    assert_allclose_to_r(cox.residuals("deviance"), expected["deviance"], what="deviance")
+    assert_allclose_to_r(cox.concordance_, expected["concordance"], what="concordance")
+    assert_allclose_to_r(cox.concordance_se_, expected["concordance_se"], what="concordance se")
+    for transform in ("km", "identity"):
+        zph = cox.cox_zph(transform=transform)
+        chisq = [zph.per_term["age"]["chisq"], zph.per_term["sex"]["chisq"]]
+        chisq.append(zph.global_test["chisq"])
+        assert_allclose_to_r(chisq, expected[f"zph_{transform}"]["chisq"], what=f"zph {transform}")
+    newdata = pd.DataFrame({"age": [50.0, 70.0], "sex": [1.0, 2.0]})
+    _check_cox_curves(cox, newdata, expected["curves"], "exact")
+
+    # Follow-up in weeks has up to 8 deaths at a time.
+    weeks = lung.assign(week=np.ceil(lung["time"] / 7))
+    by_week = gw.CoxPH(ties="exact").fit("Surv(week, status) ~ age + sex", data=weeks)
+    _check_cox_fit(by_week, fixture["exact_weeks"], "weeks")
+    _check_cox_curves(
+        by_week,
+        pd.DataFrame({"age": [60.0], "sex": [1.0]}),
+        fixture["exact_weeks"]["curves"],
+        "weeks",
+    )
+    _check_cox_fit(
+        gw.CoxPH(ties="exact").fit(
+            "Surv(week, status) ~ age + sex + strata(`ph.ecog`)", data=weeks
+        ),
+        fixture["exact_weeks_strata"],
+        "weeks strata",
+    )
+
+    # The days split at day 200 into (start, stop] rows.
+    later = lung[lung["time"] > 200]
+    split = pd.concat(
+        [
+            lung.assign(
+                tstart=0.0,
+                tstop=np.minimum(lung["time"], 200.0),
+                event=np.where(lung["time"] > 200, 1, lung["status"]),
+            ),
+            later.assign(tstart=200.0, tstop=later["time"], event=later["status"]),
+        ]
+    )
+    counting = gw.CoxPH(ties="exact").fit("Surv(tstart, tstop, event) ~ age + sex", data=split)
+    _check_cox_fit(counting, fixture["exact_counting"], "counting")
 
 
 def test_cox_adjusted_survival_matches_r() -> None:
