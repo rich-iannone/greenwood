@@ -4,7 +4,8 @@ Datasets are stored as gzipped CSVs next to this module and regenerated from the
 authoritative R sources by `scripts/export_datasets.R`, which also writes `levels.json`, the
 levels of each R factor column. They are loaded lazily.
 
-Available datasets (from R's `survival` package, except `e1684`, which is from `smcure`):
+Available datasets (from R's `survival` package, except `e1684`, which is from `smcure`, and
+`us_mortality`, which tabulates the US life tables):
 
 - `lung`: NCCTG lung cancer (228 x 10). Note `status` is coded 1 = censored, 2 = dead. As in
   R, this coding passes straight through: `"Surv(time, status)"`.
@@ -29,6 +30,9 @@ Available datasets (from R's `survival` package, except `e1684`, which is from `
   `cluster="id"`.
 - `e1684`: ECOG E1684 melanoma trial of interferon alpha-2b (284 x 5), a dataset with a cured
   fraction. Use `"Surv(FAILTIME, FAILCENS)"`.
+- `us_mortality`: US population mortality by calendar year (1940 to 2020), sex, and single year
+  of age (0 to 109), as annual hazards (17820 x 4). Pass it to `RateTable(age="age",
+  year="year")` for expected deaths with `person_years()`.
 
 The factor columns (veteran `celltype`, colon `rx`, and `sex` in pbc, pbcseq, and mgus2) load as
 categoricals with R's levels, so models take R's reference level. With the Polars and pandas
@@ -56,6 +60,7 @@ _DATASETS = {
     "bladder": "bladder.csv.gz",
     "bladder2": "bladder2.csv.gz",
     "e1684": "e1684.csv.gz",
+    "us_mortality": "us_mortality.csv.gz",
 }
 
 
@@ -112,7 +117,8 @@ def load_dataset(name: str, *, backend: str | None = None) -> Any:
     ----------
     name
         One of `available_datasets()` (e.g., `"lung"`, `"veteran"`, `"ovarian"`, `"pbc"`,
-        `"pbcseq"`, `"colon"`, `"mgus2"`, `"bladder"`, `"bladder2"`, `"e1684"`).
+        `"pbcseq"`, `"colon"`, `"mgus2"`, `"bladder"`, `"bladder2"`, `"e1684"`,
+        `"us_mortality"`).
     backend
         `"pandas"`, `"polars"`, or `"pyarrow"`. When left as `None` (the default), Greenwood
         picks a backend for you: it prefers Polars if it is installed, otherwise uses Pandas,
