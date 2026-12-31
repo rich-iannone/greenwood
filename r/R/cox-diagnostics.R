@@ -181,6 +181,9 @@ smooth_hr_refit <- function(fit, basis, others) {
     data$.stratum <- fit$stratum
     rhs <- c(rhs, "strata(.stratum)")
   }
+  if (!is.null(fit$offset)) {
+    data$.offset <- fit$offset
+  }
   lhs <- if (setup$counting) "Surv(.start, .stop, .event)" else "Surv(.stop, .event)"
   args <- list(
     formula = stats::as.formula(paste(lhs, "~", paste(rhs, collapse = " + ")), env = environment()),
@@ -191,6 +194,9 @@ smooth_hr_refit <- function(fit, basis, others) {
   )
   if (isTRUE(fit$has_weights)) {
     args$weights <- quote(.weights)
+  }
+  if (!is.null(fit$offset)) {
+    args$offset <- quote(.offset)
   }
   if (!is.null(fit$cluster)) {
     data$.cluster <- fit$cluster
