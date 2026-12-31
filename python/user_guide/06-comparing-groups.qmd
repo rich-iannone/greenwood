@@ -17,6 +17,138 @@ relatives answer this. They compare the observed number of events in each group 
 expected if the groups shared a common survival experience, accumulated across every event time.
 This guide page explains the test, its weighted variants, and how to read the results.
 
+```{=html}
+<style>
+.gw-fig { --gw-event: #2a78d6; --gw-window: #eb6834; --gw-entry: #1baf7a;
+  --gw-surface: #fcfeff; --gw-muted: rgba(0, 0, 0, 0.62); --gw-faint: rgba(0, 0, 0, 0.16);
+  --gw-box: rgba(0, 0, 0, 0.035);
+  margin: 1.5rem 0; }
+body.quarto-dark .gw-fig { --gw-surface: #1a1a1a; --gw-event: #3987e5; --gw-window: #d95926;
+  --gw-entry: #199e70;
+  --gw-muted: rgba(255, 255, 255, 0.66); --gw-faint: rgba(255, 255, 255, 0.2);
+  --gw-box: rgba(255, 255, 255, 0.05); }
+.gw-fig svg { display: block; width: 100%; height: auto; overflow: visible; }
+.gw-fig text { fill: currentColor; font-family: inherit; }
+.gw-fig .t-muted { fill: var(--gw-muted); }
+.gw-fig .t-mono {
+  font-family: var(--bs-font-monospace, ui-monospace, SFMono-Regular, Menlo, monospace); }
+.gw-fig .t-bold { font-weight: 600; }
+.gw-fig .ink { stroke: currentColor; fill: none; }
+.gw-fig .muted { stroke: var(--gw-muted); fill: none; }
+.gw-fig .faint { stroke: var(--gw-faint); fill: none; }
+.gw-fig .event { fill: var(--gw-event); stroke: none; }
+.gw-fig .event-line { stroke: var(--gw-event); fill: none; }
+.gw-fig .censor { fill: var(--gw-surface, Canvas); stroke: currentColor; }
+.gw-fig .window { fill: var(--gw-window); stroke: none; opacity: 0.45; }
+.gw-fig .window-line { stroke: var(--gw-window); fill: none; }
+.gw-fig .entry-line { stroke: var(--gw-entry); fill: none; }
+.gw-fig .box { fill: var(--gw-box); stroke: var(--gw-faint); }
+.gw-fig .arrowhead { fill: var(--gw-muted); }
+.gw-fig .arrowhead-window { fill: var(--gw-window); }
+body.quarto-dark .gw-fig .window { opacity: 0.75; }
+.gw-fig .group { fill: none; stroke: var(--gw-faint); stroke-dasharray: 5 5; }
+.gw-fig .solid-event { fill: var(--gw-event); stroke: none; }
+.gw-fig .solid-window { fill: var(--gw-window); stroke: none; }
+.gw-fig .solid-ink { fill: currentColor; stroke: none; }
+.gw-fig .area-event { fill: var(--gw-event); stroke: none; opacity: 0.3; }
+.gw-fig .area-window { fill: var(--gw-window); stroke: none; opacity: 0.32; }
+body.quarto-dark .gw-fig .area-event { opacity: 0.42; }
+body.quarto-dark .gw-fig .area-window { opacity: 0.45; }
+.gw-fig .chip { fill: var(--gw-box); stroke: var(--gw-muted); }
+.gw-fig .node { fill: var(--gw-surface, Canvas); stroke: var(--gw-muted); }
+.gw-fig .hit { fill: transparent; stroke: none; pointer-events: all; }
+.gw-fig .hit-line { stroke: transparent; fill: none; pointer-events: stroke; }
+.gw-fig [data-hk] { cursor: pointer; outline: none; }
+.gw-fig [data-hk]:focus-visible .chip, .gw-fig [data-hk]:focus-visible .box {
+  stroke: var(--gw-event); stroke-width: 2.5; }
+.gw-fig [data-k] { transition: opacity 0.2s ease; }
+.gw-fig svg.gw-hl [data-k]:not(.gw-on) { opacity: 0.14; }
+.gw-fig .reveal { opacity: 0; }
+.gw-fig svg.gw-hl .reveal:not(.gw-on) { opacity: 0; }
+.gw-fig svg.gw-hl .reveal.gw-on { opacity: 1; }
+@media screen and (prefers-reduced-motion: no-preference) {
+  .gw-fig.gw-armed .gw-draw { stroke-dasharray: 1 2; stroke-dashoffset: 1.01; }
+  .gw-fig.gw-armed .gw-rise, .gw-fig.gw-armed .gw-fade { opacity: 0; }
+  .gw-fig.gw-play .gw-draw {
+    animation: gw-draw var(--d, 0.7s) cubic-bezier(0.65, 0, 0.35, 1) var(--t, 0s) both; }
+  .gw-fig.gw-play .gw-rise {
+    animation: gw-rise var(--d, 0.6s) cubic-bezier(0.2, 0.8, 0.2, 1) var(--t, 0s) both; }
+  .gw-fig.gw-play .gw-fade { animation: gw-fade var(--d, 0.6s) ease-out var(--t, 0s) both; }
+}
+@keyframes gw-draw { from { stroke-dashoffset: 1.01; } to { stroke-dashoffset: 0; } }
+@keyframes gw-rise { from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; } }
+@keyframes gw-fade { from { opacity: 0; } to { opacity: 1; } }
+</style>
+<script>
+(function () {
+  if (window.gwFigures) { return; }
+  window.gwFigures = true;
+  var still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var lengths = { "gw-draw": 0.7, "gw-rise": 0.6, "gw-fade": 0.6 };
+  function seconds(el, name, fallback) {
+    var v = parseFloat(getComputedStyle(el).getPropertyValue(name));
+    return isNaN(v) ? fallback : v;
+  }
+  function play(fig) {
+    var end = 0;
+    fig.querySelectorAll(".gw-draw, .gw-rise, .gw-fade").forEach(function (el) {
+      var kind = ["gw-draw", "gw-rise", "gw-fade"].filter(function (c) {
+        return el.classList.contains(c);
+      })[0];
+      end = Math.max(end, seconds(el, "--t", 0) + seconds(el, "--d", lengths[kind]));
+    });
+    fig.classList.add("gw-play");
+    setTimeout(function () { fig.classList.remove("gw-armed", "gw-play"); }, 1000 * end + 200);
+  }
+  function link(fig) {
+    var svg = fig.querySelector("svg");
+    var keyed = fig.querySelectorAll("[data-k]");
+    function show(key) {
+      svg.classList.add("gw-hl");
+      keyed.forEach(function (el) {
+        el.classList.toggle("gw-on", el.getAttribute("data-k").split(" ").indexOf(key) !== -1);
+      });
+    }
+    function clear() {
+      svg.classList.remove("gw-hl");
+      keyed.forEach(function (el) { el.classList.remove("gw-on"); });
+    }
+    fig.querySelectorAll("[data-hk]").forEach(function (el) {
+      var key = el.getAttribute("data-hk");
+      el.addEventListener("mouseenter", function () { show(key); });
+      el.addEventListener("mouseleave", clear);
+      el.addEventListener("focus", function () { show(key); });
+      el.addEventListener("blur", clear);
+    });
+  }
+  function init() {
+    var seen = null;
+    if (!still && "IntersectionObserver" in window) {
+      seen = new IntersectionObserver(function (entries) {
+        entries.forEach(function (entry) {
+          if (entry.isIntersecting) { seen.unobserve(entry.target); play(entry.target); }
+        });
+      }, { threshold: 0.3 });
+    }
+    document.querySelectorAll(".gw-fig").forEach(function (fig) {
+      if (!fig.querySelector("svg")) { return; }
+      link(fig);
+      if (seen && fig.querySelector(".gw-draw, .gw-rise, .gw-fade")) {
+        fig.classList.add("gw-armed");
+        seen.observe(fig);
+      }
+    });
+  }
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init);
+  } else {
+    init();
+  }
+})();
+</script>
+```
+
 We continue with the `lung` dataset, comparing survival between the two sexes.
 
 ```{python}
@@ -40,7 +172,179 @@ compare.
 The log-rank test is the standard method for comparing survival across groups. At each event time it
 forms a small contingency table of who was at risk and who had an event in each group, computes the
 events expected under the null hypothesis of no difference, and combines the observed-minus-expected
-discrepancies into a single chi-square statistic.
+discrepancies into a single chi-square statistic. @fig-logrank works through this calculation on
+a small example.
+
+::: {#fig-logrank}
+```{=html}
+<div class="gw-fig">
+<svg viewBox="0 0 720 344" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Two groups of four, and the observed and expected deaths in group A at each death time">
+<defs><marker id="gw-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="arrowhead" d="M0,0 L10,5 L0,10 z"/></marker><marker id="gw-arrow-window" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path class="arrowhead-window" d="M0,0 L10,5 L0,10 z"/></marker></defs>
+<text x="20.0" y="106.0" font-size="14" text-anchor="start" class="t-bold">Group A</text>
+<text x="20.0" y="230.0" font-size="14" text-anchor="start" class="t-bold">Group B</text>
+<line x1="168.0" y1="46.0" x2="168.0" y2="276.0" class="faint" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="4 4"/>
+<g class="reveal" data-k="t2">
+<line x1="168.0" y1="46.0" x2="168.0" y2="276.0" class="event-line" stroke-width="2" stroke-linecap="round"/>
+</g>
+<line x1="197.0" y1="46.0" x2="197.0" y2="276.0" class="faint" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="4 4"/>
+<g class="reveal" data-k="t3">
+<line x1="197.0" y1="46.0" x2="197.0" y2="276.0" class="event-line" stroke-width="2" stroke-linecap="round"/>
+</g>
+<line x1="226.0" y1="46.0" x2="226.0" y2="276.0" class="faint" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="4 4"/>
+<g class="reveal" data-k="t4">
+<line x1="226.0" y1="46.0" x2="226.0" y2="276.0" class="event-line" stroke-width="2" stroke-linecap="round"/>
+</g>
+<line x1="255.0" y1="46.0" x2="255.0" y2="276.0" class="faint" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="4 4"/>
+<g class="reveal" data-k="t5">
+<line x1="255.0" y1="46.0" x2="255.0" y2="276.0" class="event-line" stroke-width="2" stroke-linecap="round"/>
+</g>
+<line x1="313.0" y1="46.0" x2="313.0" y2="276.0" class="faint" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="4 4"/>
+<g class="reveal" data-k="t7">
+<line x1="313.0" y1="46.0" x2="313.0" y2="276.0" class="event-line" stroke-width="2" stroke-linecap="round"/>
+</g>
+<g data-k="t2">
+<line x1="110.0" y1="62.0" x2="168.0" y2="62.0" class="ink gw-draw" stroke-width="3" stroke-linecap="round" pathLength="1" style="--t:0s;--d:0.5s"/>
+<g class="gw-fade" style="--t:0.45s">
+<circle cx="168.0" cy="62.0" r="6" class="event"/>
+</g>
+</g>
+<g data-k="t2 t3 t4 t5">
+<line x1="110.0" y1="88.0" x2="255.0" y2="88.0" class="ink gw-draw" stroke-width="3" stroke-linecap="round" pathLength="1" style="--t:0.04s;--d:0.5s"/>
+<g class="gw-fade" style="--t:0.49s">
+<circle cx="255.0" cy="88.0" r="6" class="event"/>
+</g>
+</g>
+<g data-k="t2 t3 t4 t5">
+<line x1="110.0" y1="114.0" x2="284.0" y2="114.0" class="ink gw-draw" stroke-width="3" stroke-linecap="round" pathLength="1" style="--t:0.08s;--d:0.5s"/>
+<g class="gw-fade" style="--t:0.53s">
+<circle cx="284.0" cy="114.0" r="6" class="censor" stroke-width="2.5"/>
+</g>
+</g>
+<g data-k="t2 t3 t4 t5 t7">
+<line x1="110.0" y1="140.0" x2="371.0" y2="140.0" class="ink gw-draw" stroke-width="3" stroke-linecap="round" pathLength="1" style="--t:0.12s;--d:0.5s"/>
+<g class="gw-fade" style="--t:0.57s">
+<circle cx="371.0" cy="140.0" r="6" class="censor" stroke-width="2.5"/>
+</g>
+</g>
+<g data-k="t2 t3">
+<line x1="110.0" y1="186.0" x2="197.0" y2="186.0" class="ink gw-draw" stroke-width="3" stroke-linecap="round" pathLength="1" style="--t:0.16s;--d:0.5s"/>
+<g class="gw-fade" style="--t:0.61s">
+<circle cx="197.0" cy="186.0" r="6" class="event"/>
+</g>
+</g>
+<g data-k="t2 t3 t4">
+<line x1="110.0" y1="212.0" x2="226.0" y2="212.0" class="ink gw-draw" stroke-width="3" stroke-linecap="round" pathLength="1" style="--t:0.2s;--d:0.5s"/>
+<g class="gw-fade" style="--t:0.65s">
+<circle cx="226.0" cy="212.0" r="6" class="event"/>
+</g>
+</g>
+<g data-k="t2 t3 t4 t5 t7">
+<line x1="110.0" y1="238.0" x2="313.0" y2="238.0" class="ink gw-draw" stroke-width="3" stroke-linecap="round" pathLength="1" style="--t:0.24s;--d:0.5s"/>
+<g class="gw-fade" style="--t:0.69s">
+<circle cx="313.0" cy="238.0" r="6" class="event"/>
+</g>
+</g>
+<g data-k="t2 t3 t4 t5 t7">
+<line x1="110.0" y1="264.0" x2="342.0" y2="264.0" class="ink gw-draw" stroke-width="3" stroke-linecap="round" pathLength="1" style="--t:0.28s;--d:0.5s"/>
+<g class="gw-fade" style="--t:0.73s">
+<circle cx="342.0" cy="264.0" r="6" class="censor" stroke-width="2.5"/>
+</g>
+</g>
+<line x1="110.0" y1="288.0" x2="400.0" y2="288.0" class="muted" stroke-width="1.5" stroke-linecap="round"/>
+<line x1="110.0" y1="288.0" x2="110.0" y2="294.0" class="muted" stroke-width="1.5" stroke-linecap="round"/>
+<text x="110.0" y="310.0" font-size="13" text-anchor="middle" class="t-muted">0</text>
+<line x1="168.0" y1="288.0" x2="168.0" y2="294.0" class="muted" stroke-width="1.5" stroke-linecap="round"/>
+<text x="168.0" y="310.0" font-size="13" text-anchor="middle" class="t-muted">2</text>
+<line x1="226.0" y1="288.0" x2="226.0" y2="294.0" class="muted" stroke-width="1.5" stroke-linecap="round"/>
+<text x="226.0" y="310.0" font-size="13" text-anchor="middle" class="t-muted">4</text>
+<line x1="284.0" y1="288.0" x2="284.0" y2="294.0" class="muted" stroke-width="1.5" stroke-linecap="round"/>
+<text x="284.0" y="310.0" font-size="13" text-anchor="middle" class="t-muted">6</text>
+<line x1="342.0" y1="288.0" x2="342.0" y2="294.0" class="muted" stroke-width="1.5" stroke-linecap="round"/>
+<text x="342.0" y="310.0" font-size="13" text-anchor="middle" class="t-muted">8</text>
+<line x1="400.0" y1="288.0" x2="400.0" y2="294.0" class="muted" stroke-width="1.5" stroke-linecap="round"/>
+<text x="400.0" y="310.0" font-size="13" text-anchor="middle" class="t-muted">10</text>
+<text x="255.0" y="326.0" font-size="13" text-anchor="middle" class="t-muted">Time</text>
+<text x="455.0" y="58.0" font-size="13" text-anchor="middle" class="t-muted">time</text>
+<text x="527.5" y="40.0" font-size="13" text-anchor="middle" class="t-muted">at risk</text>
+<text x="505.0" y="58.0" font-size="13" text-anchor="middle" class="t-muted">A</text>
+<text x="550.0" y="58.0" font-size="13" text-anchor="middle" class="t-muted">B</text>
+<text x="595.0" y="58.0" font-size="13" text-anchor="middle" class="t-muted">deaths</text>
+<text x="670.0" y="40.0" font-size="13" text-anchor="middle" class="t-muted">deaths in A</text>
+<text x="645.0" y="58.0" font-size="13" text-anchor="middle" class="t-muted">seen</text>
+<text x="695.0" y="58.0" font-size="13" text-anchor="middle" class="t-muted">expected</text>
+<line x1="432.0" y1="68.0" x2="716.0" y2="68.0" class="faint" stroke-width="1.2" stroke-linecap="round"/>
+<g data-k="t2" data-hk="t2" tabindex="0">
+<g class="gw-rise" style="--t:0.6s">
+<rect x="432.0" y="74.0" width="284.0" height="28.0" class="hit"/>
+<text x="455.0" y="92.0" font-size="14" text-anchor="middle" class="t-mono">2</text>
+<text x="505.0" y="92.0" font-size="14" text-anchor="middle" class="t-mono">4</text>
+<text x="550.0" y="92.0" font-size="14" text-anchor="middle" class="t-mono">4</text>
+<text x="595.0" y="92.0" font-size="14" text-anchor="middle" class="t-mono">1</text>
+<text x="645.0" y="92.0" font-size="14" text-anchor="middle" class="t-mono">1</text>
+<text x="695.0" y="92.0" font-size="14" text-anchor="middle" class="t-mono">0.50</text>
+</g>
+</g>
+<g data-k="t3" data-hk="t3" tabindex="0">
+<g class="gw-rise" style="--t:0.72s">
+<rect x="432.0" y="104.0" width="284.0" height="28.0" class="hit"/>
+<text x="455.0" y="122.0" font-size="14" text-anchor="middle" class="t-mono">3</text>
+<text x="505.0" y="122.0" font-size="14" text-anchor="middle" class="t-mono">3</text>
+<text x="550.0" y="122.0" font-size="14" text-anchor="middle" class="t-mono">4</text>
+<text x="595.0" y="122.0" font-size="14" text-anchor="middle" class="t-mono">1</text>
+<text x="645.0" y="122.0" font-size="14" text-anchor="middle" class="t-mono">0</text>
+<text x="695.0" y="122.0" font-size="14" text-anchor="middle" class="t-mono">0.43</text>
+</g>
+</g>
+<g data-k="t4" data-hk="t4" tabindex="0">
+<g class="gw-rise" style="--t:0.84s">
+<rect x="432.0" y="134.0" width="284.0" height="28.0" class="hit"/>
+<text x="455.0" y="152.0" font-size="14" text-anchor="middle" class="t-mono">4</text>
+<text x="505.0" y="152.0" font-size="14" text-anchor="middle" class="t-mono">3</text>
+<text x="550.0" y="152.0" font-size="14" text-anchor="middle" class="t-mono">3</text>
+<text x="595.0" y="152.0" font-size="14" text-anchor="middle" class="t-mono">1</text>
+<text x="645.0" y="152.0" font-size="14" text-anchor="middle" class="t-mono">0</text>
+<text x="695.0" y="152.0" font-size="14" text-anchor="middle" class="t-mono">0.50</text>
+</g>
+</g>
+<g data-k="t5" data-hk="t5" tabindex="0">
+<g class="gw-rise" style="--t:0.96s">
+<rect x="432.0" y="164.0" width="284.0" height="28.0" class="hit"/>
+<text x="455.0" y="182.0" font-size="14" text-anchor="middle" class="t-mono">5</text>
+<text x="505.0" y="182.0" font-size="14" text-anchor="middle" class="t-mono">3</text>
+<text x="550.0" y="182.0" font-size="14" text-anchor="middle" class="t-mono">2</text>
+<text x="595.0" y="182.0" font-size="14" text-anchor="middle" class="t-mono">1</text>
+<text x="645.0" y="182.0" font-size="14" text-anchor="middle" class="t-mono">1</text>
+<text x="695.0" y="182.0" font-size="14" text-anchor="middle" class="t-mono">0.60</text>
+</g>
+</g>
+<g data-k="t7" data-hk="t7" tabindex="0">
+<g class="gw-rise" style="--t:1.08s">
+<rect x="432.0" y="194.0" width="284.0" height="28.0" class="hit"/>
+<text x="455.0" y="212.0" font-size="14" text-anchor="middle" class="t-mono">7</text>
+<text x="505.0" y="212.0" font-size="14" text-anchor="middle" class="t-mono">1</text>
+<text x="550.0" y="212.0" font-size="14" text-anchor="middle" class="t-mono">2</text>
+<text x="595.0" y="212.0" font-size="14" text-anchor="middle" class="t-mono">1</text>
+<text x="645.0" y="212.0" font-size="14" text-anchor="middle" class="t-mono">0</text>
+<text x="695.0" y="212.0" font-size="14" text-anchor="middle" class="t-mono">0.33</text>
+</g>
+</g>
+<line x1="432.0" y1="232.0" x2="716.0" y2="232.0" class="faint" stroke-width="1.2" stroke-linecap="round"/>
+<text x="455.0" y="252.0" font-size="13" text-anchor="middle" class="t-muted">total</text>
+<text x="595.0" y="252.0" font-size="14" text-anchor="middle" class="t-mono t-bold">5</text>
+<text x="645.0" y="252.0" font-size="14" text-anchor="middle" class="t-mono t-bold">2</text>
+<text x="695.0" y="252.0" font-size="14" text-anchor="middle" class="t-mono t-bold">2.36</text>
+<text x="436.0" y="282.0" font-size="12.5" text-anchor="start" class="t-muted">expected = deaths × A's share of those at risk</text>
+<text x="436.0" y="302.0" font-size="12.5" text-anchor="start" class="t-mono">A: seen − expected = 2 − 2.36 = -0.36</text>
+<text x="436.0" y="334.0" font-size="12" text-anchor="start" class="t-muted">Hover a row to see who is at risk.</text>
+</svg>
+</div>
+```
+
+The log-rank calculation for eight subjects in two groups. At each death time, the deaths expected
+in group A are the deaths at that time multiplied by A's share of those at risk. Summed over the
+death times, seen minus expected says which group did worse. Hover a row of the table to
+highlight the subjects at risk at that time.
+:::
 
 ```{python}
 # Load the lung dataset
@@ -93,7 +397,54 @@ each event time by a power of the pooled survival probability.
 The `rho` parameter controls this. With `rho=0` you get the ordinary log-rank test. With `rho=1` you
 get a Wilcoxon-type test, close to the Peto-Peto test, that gives more weight to early event times
 and is therefore more sensitive to early separation of the curves. The `gamma` parameter weights by a
-power of one minus the pooled survival instead, which emphasizes late differences.
+power of one minus the pooled survival instead, which emphasizes late differences. @fig-weights
+shows the weight each choice gives to every point in time.
+
+::: {#fig-weights}
+```{=html}
+<div class="gw-fig">
+<svg viewBox="0 0 720 240" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="How the G-rho weights spread over follow-up">
+<defs><marker id="gw-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="arrowhead" d="M0,0 L10,5 L0,10 z"/></marker><marker id="gw-arrow-window" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path class="arrowhead-window" d="M0,0 L10,5 L0,10 z"/></marker></defs>
+<text x="95.0" y="22.0" font-size="14" text-anchor="middle" class="t-bold">ρ = 0, γ = 0</text>
+<text x="95.0" y="40.0" font-size="12.5" text-anchor="middle" class="t-muted">the log-rank test: all alike</text>
+<line x1="20.0" y1="176.0" x2="170.0" y2="176.0" class="muted" stroke-width="1.5" stroke-linecap="round"/>
+<line x1="20.0" y1="60.0" x2="20.0" y2="176.0" class="muted" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M20.0,60.0 L21.2,62.9 L22.5,65.7 L23.8,68.4 L25.0,71.0 L26.2,73.6 L27.5,76.2 L28.8,78.6 L30.0,81.0 L31.2,83.4 L32.5,85.7 L33.8,87.9 L35.0,90.1 L36.2,92.2 L37.5,94.3 L38.8,96.3 L40.0,98.2 L41.2,100.2 L42.5,102.0 L43.8,103.9 L45.0,105.6 L46.2,107.4 L47.5,109.1 L48.8,110.7 L50.0,112.3 L51.2,113.9 L52.5,115.4 L53.8,116.9 L55.0,118.4 L56.2,119.8 L57.5,121.2 L58.8,122.6 L60.0,123.9 L61.2,125.2 L62.5,126.4 L63.8,127.6 L65.0,128.8 L66.2,130.0 L67.5,131.1 L68.8,132.2 L70.0,133.3 L71.2,134.4 L72.5,135.4 L73.8,136.4 L75.0,137.4 L76.2,138.3 L77.5,139.3 L78.8,140.2 L80.0,141.1 L81.2,141.9 L82.5,142.8 L83.8,143.6 L85.0,144.4 L86.2,145.2 L87.5,145.9 L88.8,146.7 L90.0,147.4 L91.2,148.1 L92.5,148.8 L93.8,149.5 L95.0,150.1 L96.2,150.8 L97.5,151.4 L98.8,152.0 L100.0,152.6 L101.2,153.2 L102.5,153.7 L103.8,154.3 L105.0,154.8 L106.2,155.3 L107.5,155.8 L108.8,156.3 L110.0,156.8 L111.2,157.3 L112.5,157.8 L113.8,158.2 L115.0,158.7 L116.2,159.1 L117.5,159.5 L118.8,159.9 L120.0,160.3 L121.2,160.7 L122.5,161.1 L123.8,161.4 L125.0,161.8 L126.2,162.1 L127.5,162.5 L128.8,162.8 L130.0,163.1 L131.2,163.5 L132.5,163.8 L133.8,164.1 L135.0,164.4 L136.2,164.7 L137.5,164.9 L138.8,165.2 L140.0,165.5 L141.2,165.7 L142.5,166.0 L143.8,166.2 L145.0,166.5 L146.2,166.7 L147.5,166.9 L148.8,167.2 L150.0,167.4 L151.2,167.6 L152.5,167.8 L153.8,168.0 L155.0,168.2 L156.2,168.4 L157.5,168.6 L158.8,168.8 L160.0,168.9 L161.2,169.1 L162.5,169.3 L163.8,169.5 L165.0,169.6 L166.2,169.8 L167.5,169.9 L168.8,170.1 L170.0,170.2" class="muted" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 3"/>
+<path d="M20.0,60.0 L21.2,60.0 L22.5,60.0 L23.8,60.0 L25.0,60.0 L26.2,60.0 L27.5,60.0 L28.8,60.0 L30.0,60.0 L31.2,60.0 L32.5,60.0 L33.8,60.0 L35.0,60.0 L36.2,60.0 L37.5,60.0 L38.8,60.0 L40.0,60.0 L41.2,60.0 L42.5,60.0 L43.8,60.0 L45.0,60.0 L46.2,60.0 L47.5,60.0 L48.8,60.0 L50.0,60.0 L51.2,60.0 L52.5,60.0 L53.8,60.0 L55.0,60.0 L56.2,60.0 L57.5,60.0 L58.8,60.0 L60.0,60.0 L61.2,60.0 L62.5,60.0 L63.8,60.0 L65.0,60.0 L66.2,60.0 L67.5,60.0 L68.8,60.0 L70.0,60.0 L71.2,60.0 L72.5,60.0 L73.8,60.0 L75.0,60.0 L76.2,60.0 L77.5,60.0 L78.8,60.0 L80.0,60.0 L81.2,60.0 L82.5,60.0 L83.8,60.0 L85.0,60.0 L86.2,60.0 L87.5,60.0 L88.8,60.0 L90.0,60.0 L91.2,60.0 L92.5,60.0 L93.8,60.0 L95.0,60.0 L96.2,60.0 L97.5,60.0 L98.8,60.0 L100.0,60.0 L101.2,60.0 L102.5,60.0 L103.8,60.0 L105.0,60.0 L106.2,60.0 L107.5,60.0 L108.8,60.0 L110.0,60.0 L111.2,60.0 L112.5,60.0 L113.8,60.0 L115.0,60.0 L116.2,60.0 L117.5,60.0 L118.8,60.0 L120.0,60.0 L121.2,60.0 L122.5,60.0 L123.8,60.0 L125.0,60.0 L126.2,60.0 L127.5,60.0 L128.8,60.0 L130.0,60.0 L131.2,60.0 L132.5,60.0 L133.8,60.0 L135.0,60.0 L136.2,60.0 L137.5,60.0 L138.8,60.0 L140.0,60.0 L141.2,60.0 L142.5,60.0 L143.8,60.0 L145.0,60.0 L146.2,60.0 L147.5,60.0 L148.8,60.0 L150.0,60.0 L151.2,60.0 L152.5,60.0 L153.8,60.0 L155.0,60.0 L156.2,60.0 L157.5,60.0 L158.8,60.0 L160.0,60.0 L161.2,60.0 L162.5,60.0 L163.8,60.0 L165.0,60.0 L166.2,60.0 L167.5,60.0 L168.8,60.0 L170.0,60.0" class="event-line gw-draw" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" pathLength="1" style="--t:0.2s;--d:0.9s"/>
+<text x="95.0" y="196.0" font-size="12.5" text-anchor="middle" class="t-muted">Time</text>
+<text x="275.0" y="22.0" font-size="14" text-anchor="middle" class="t-bold">ρ = 1, γ = 0</text>
+<text x="275.0" y="40.0" font-size="12.5" text-anchor="middle" class="t-muted">early differences</text>
+<line x1="200.0" y1="176.0" x2="350.0" y2="176.0" class="muted" stroke-width="1.5" stroke-linecap="round"/>
+<line x1="200.0" y1="60.0" x2="200.0" y2="176.0" class="muted" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M200.0,60.0 L201.2,62.9 L202.5,65.7 L203.8,68.4 L205.0,71.0 L206.2,73.6 L207.5,76.2 L208.8,78.6 L210.0,81.0 L211.2,83.4 L212.5,85.7 L213.8,87.9 L215.0,90.1 L216.2,92.2 L217.5,94.3 L218.8,96.3 L220.0,98.2 L221.2,100.2 L222.5,102.0 L223.8,103.9 L225.0,105.6 L226.2,107.4 L227.5,109.1 L228.8,110.7 L230.0,112.3 L231.2,113.9 L232.5,115.4 L233.8,116.9 L235.0,118.4 L236.2,119.8 L237.5,121.2 L238.8,122.6 L240.0,123.9 L241.2,125.2 L242.5,126.4 L243.8,127.6 L245.0,128.8 L246.2,130.0 L247.5,131.1 L248.8,132.2 L250.0,133.3 L251.2,134.4 L252.5,135.4 L253.8,136.4 L255.0,137.4 L256.2,138.3 L257.5,139.3 L258.8,140.2 L260.0,141.1 L261.2,141.9 L262.5,142.8 L263.8,143.6 L265.0,144.4 L266.2,145.2 L267.5,145.9 L268.8,146.7 L270.0,147.4 L271.2,148.1 L272.5,148.8 L273.8,149.5 L275.0,150.1 L276.2,150.8 L277.5,151.4 L278.8,152.0 L280.0,152.6 L281.2,153.2 L282.5,153.7 L283.8,154.3 L285.0,154.8 L286.2,155.3 L287.5,155.8 L288.8,156.3 L290.0,156.8 L291.2,157.3 L292.5,157.8 L293.8,158.2 L295.0,158.7 L296.2,159.1 L297.5,159.5 L298.8,159.9 L300.0,160.3 L301.2,160.7 L302.5,161.1 L303.8,161.4 L305.0,161.8 L306.2,162.1 L307.5,162.5 L308.8,162.8 L310.0,163.1 L311.2,163.5 L312.5,163.8 L313.8,164.1 L315.0,164.4 L316.2,164.7 L317.5,164.9 L318.8,165.2 L320.0,165.5 L321.2,165.7 L322.5,166.0 L323.8,166.2 L325.0,166.5 L326.2,166.7 L327.5,166.9 L328.8,167.2 L330.0,167.4 L331.2,167.6 L332.5,167.8 L333.8,168.0 L335.0,168.2 L336.2,168.4 L337.5,168.6 L338.8,168.8 L340.0,168.9 L341.2,169.1 L342.5,169.3 L343.8,169.5 L345.0,169.6 L346.2,169.8 L347.5,169.9 L348.8,170.1 L350.0,170.2" class="muted" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 3"/>
+<path d="M200.0,60.0 L201.2,62.9 L202.5,65.7 L203.8,68.4 L205.0,71.0 L206.2,73.6 L207.5,76.2 L208.8,78.6 L210.0,81.0 L211.2,83.4 L212.5,85.7 L213.8,87.9 L215.0,90.1 L216.2,92.2 L217.5,94.3 L218.8,96.3 L220.0,98.2 L221.2,100.2 L222.5,102.0 L223.8,103.9 L225.0,105.6 L226.2,107.4 L227.5,109.1 L228.8,110.7 L230.0,112.3 L231.2,113.9 L232.5,115.4 L233.8,116.9 L235.0,118.4 L236.2,119.8 L237.5,121.2 L238.8,122.6 L240.0,123.9 L241.2,125.2 L242.5,126.4 L243.8,127.6 L245.0,128.8 L246.2,130.0 L247.5,131.1 L248.8,132.2 L250.0,133.3 L251.2,134.4 L252.5,135.4 L253.8,136.4 L255.0,137.4 L256.2,138.3 L257.5,139.3 L258.8,140.2 L260.0,141.1 L261.2,141.9 L262.5,142.8 L263.8,143.6 L265.0,144.4 L266.2,145.2 L267.5,145.9 L268.8,146.7 L270.0,147.4 L271.2,148.1 L272.5,148.8 L273.8,149.5 L275.0,150.1 L276.2,150.8 L277.5,151.4 L278.8,152.0 L280.0,152.6 L281.2,153.2 L282.5,153.7 L283.8,154.3 L285.0,154.8 L286.2,155.3 L287.5,155.8 L288.8,156.3 L290.0,156.8 L291.2,157.3 L292.5,157.8 L293.8,158.2 L295.0,158.7 L296.2,159.1 L297.5,159.5 L298.8,159.9 L300.0,160.3 L301.2,160.7 L302.5,161.1 L303.8,161.4 L305.0,161.8 L306.2,162.1 L307.5,162.5 L308.8,162.8 L310.0,163.1 L311.2,163.5 L312.5,163.8 L313.8,164.1 L315.0,164.4 L316.2,164.7 L317.5,164.9 L318.8,165.2 L320.0,165.5 L321.2,165.7 L322.5,166.0 L323.8,166.2 L325.0,166.5 L326.2,166.7 L327.5,166.9 L328.8,167.2 L330.0,167.4 L331.2,167.6 L332.5,167.8 L333.8,168.0 L335.0,168.2 L336.2,168.4 L337.5,168.6 L338.8,168.8 L340.0,168.9 L341.2,169.1 L342.5,169.3 L343.8,169.5 L345.0,169.6 L346.2,169.8 L347.5,169.9 L348.8,170.1 L350.0,170.2" class="event-line gw-draw" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" pathLength="1" style="--t:0.4s;--d:0.9s"/>
+<text x="275.0" y="196.0" font-size="12.5" text-anchor="middle" class="t-muted">Time</text>
+<text x="455.0" y="22.0" font-size="14" text-anchor="middle" class="t-bold">ρ = 0, γ = 1</text>
+<text x="455.0" y="40.0" font-size="12.5" text-anchor="middle" class="t-muted">late differences</text>
+<line x1="380.0" y1="176.0" x2="530.0" y2="176.0" class="muted" stroke-width="1.5" stroke-linecap="round"/>
+<line x1="380.0" y1="60.0" x2="380.0" y2="176.0" class="muted" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M380.0,60.0 L381.2,62.9 L382.5,65.7 L383.8,68.4 L385.0,71.0 L386.2,73.6 L387.5,76.2 L388.8,78.6 L390.0,81.0 L391.2,83.4 L392.5,85.7 L393.8,87.9 L395.0,90.1 L396.2,92.2 L397.5,94.3 L398.8,96.3 L400.0,98.2 L401.2,100.2 L402.5,102.0 L403.8,103.9 L405.0,105.6 L406.2,107.4 L407.5,109.1 L408.8,110.7 L410.0,112.3 L411.2,113.9 L412.5,115.4 L413.8,116.9 L415.0,118.4 L416.2,119.8 L417.5,121.2 L418.8,122.6 L420.0,123.9 L421.2,125.2 L422.5,126.4 L423.8,127.6 L425.0,128.8 L426.2,130.0 L427.5,131.1 L428.8,132.2 L430.0,133.3 L431.2,134.4 L432.5,135.4 L433.8,136.4 L435.0,137.4 L436.2,138.3 L437.5,139.3 L438.8,140.2 L440.0,141.1 L441.2,141.9 L442.5,142.8 L443.8,143.6 L445.0,144.4 L446.2,145.2 L447.5,145.9 L448.8,146.7 L450.0,147.4 L451.2,148.1 L452.5,148.8 L453.8,149.5 L455.0,150.1 L456.2,150.8 L457.5,151.4 L458.8,152.0 L460.0,152.6 L461.2,153.2 L462.5,153.7 L463.8,154.3 L465.0,154.8 L466.2,155.3 L467.5,155.8 L468.8,156.3 L470.0,156.8 L471.2,157.3 L472.5,157.8 L473.8,158.2 L475.0,158.7 L476.2,159.1 L477.5,159.5 L478.8,159.9 L480.0,160.3 L481.2,160.7 L482.5,161.1 L483.8,161.4 L485.0,161.8 L486.2,162.1 L487.5,162.5 L488.8,162.8 L490.0,163.1 L491.2,163.5 L492.5,163.8 L493.8,164.1 L495.0,164.4 L496.2,164.7 L497.5,164.9 L498.8,165.2 L500.0,165.5 L501.2,165.7 L502.5,166.0 L503.8,166.2 L505.0,166.5 L506.2,166.7 L507.5,166.9 L508.8,167.2 L510.0,167.4 L511.2,167.6 L512.5,167.8 L513.8,168.0 L515.0,168.2 L516.2,168.4 L517.5,168.6 L518.8,168.8 L520.0,168.9 L521.2,169.1 L522.5,169.3 L523.8,169.5 L525.0,169.6 L526.2,169.8 L527.5,169.9 L528.8,170.1 L530.0,170.2" class="muted" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 3"/>
+<path d="M380.0,176.0 L381.2,173.0 L382.5,170.0 L383.8,167.2 L385.0,164.4 L386.2,161.7 L387.5,159.0 L388.8,156.4 L390.0,153.9 L391.2,151.4 L392.5,149.0 L393.8,146.6 L395.0,144.4 L396.2,142.1 L397.5,139.9 L398.8,137.8 L400.0,135.8 L401.2,133.7 L402.5,131.8 L403.8,129.8 L405.0,128.0 L406.2,126.1 L407.5,124.4 L408.8,122.6 L410.0,120.9 L411.2,119.3 L412.5,117.7 L413.8,116.1 L415.0,114.5 L416.2,113.0 L417.5,111.6 L418.8,110.2 L420.0,108.8 L421.2,107.4 L422.5,106.1 L423.8,104.8 L425.0,103.6 L426.2,102.3 L427.5,101.1 L428.8,100.0 L430.0,98.8 L431.2,97.7 L432.5,96.6 L433.8,95.6 L435.0,94.6 L436.2,93.6 L437.5,92.6 L438.8,91.6 L440.0,90.7 L441.2,89.8 L442.5,88.9 L443.8,88.0 L445.0,87.2 L446.2,86.4 L447.5,85.6 L448.8,84.8 L450.0,84.0 L451.2,83.3 L452.5,82.6 L453.8,81.9 L455.0,81.2 L456.2,80.5 L457.5,79.8 L458.8,79.2 L460.0,78.6 L461.2,78.0 L462.5,77.4 L463.8,76.8 L465.0,76.2 L466.2,75.7 L467.5,75.1 L468.8,74.6 L470.0,74.1 L471.2,73.6 L472.5,73.1 L473.8,72.6 L475.0,72.2 L476.2,71.7 L477.5,71.3 L478.8,70.9 L480.0,70.4 L481.2,70.0 L482.5,69.6 L483.8,69.2 L485.0,68.9 L486.2,68.5 L487.5,68.1 L488.8,67.8 L490.0,67.4 L491.2,67.1 L492.5,66.8 L493.8,66.5 L495.0,66.2 L496.2,65.9 L497.5,65.6 L498.8,65.3 L500.0,65.0 L501.2,64.7 L502.5,64.5 L503.8,64.2 L505.0,63.9 L506.2,63.7 L507.5,63.5 L508.8,63.2 L510.0,63.0 L511.2,62.8 L512.5,62.5 L513.8,62.3 L515.0,62.1 L516.2,61.9 L517.5,61.7 L518.8,61.5 L520.0,61.3 L521.2,61.2 L522.5,61.0 L523.8,60.8 L525.0,60.6 L526.2,60.5 L527.5,60.3 L528.8,60.2 L530.0,60.0" class="event-line gw-draw" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" pathLength="1" style="--t:0.6s;--d:0.9s"/>
+<text x="455.0" y="196.0" font-size="12.5" text-anchor="middle" class="t-muted">Time</text>
+<text x="635.0" y="22.0" font-size="14" text-anchor="middle" class="t-bold">ρ = 1, γ = 1</text>
+<text x="635.0" y="40.0" font-size="12.5" text-anchor="middle" class="t-muted">differences in the middle</text>
+<line x1="560.0" y1="176.0" x2="710.0" y2="176.0" class="muted" stroke-width="1.5" stroke-linecap="round"/>
+<line x1="560.0" y1="60.0" x2="560.0" y2="176.0" class="muted" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M560.0,60.0 L561.2,62.9 L562.5,65.7 L563.8,68.4 L565.0,71.0 L566.2,73.6 L567.5,76.2 L568.8,78.6 L570.0,81.0 L571.2,83.4 L572.5,85.7 L573.8,87.9 L575.0,90.1 L576.2,92.2 L577.5,94.3 L578.8,96.3 L580.0,98.2 L581.2,100.2 L582.5,102.0 L583.8,103.9 L585.0,105.6 L586.2,107.4 L587.5,109.1 L588.8,110.7 L590.0,112.3 L591.2,113.9 L592.5,115.4 L593.8,116.9 L595.0,118.4 L596.2,119.8 L597.5,121.2 L598.8,122.6 L600.0,123.9 L601.2,125.2 L602.5,126.4 L603.8,127.6 L605.0,128.8 L606.2,130.0 L607.5,131.1 L608.8,132.2 L610.0,133.3 L611.2,134.4 L612.5,135.4 L613.8,136.4 L615.0,137.4 L616.2,138.3 L617.5,139.3 L618.8,140.2 L620.0,141.1 L621.2,141.9 L622.5,142.8 L623.8,143.6 L625.0,144.4 L626.2,145.2 L627.5,145.9 L628.8,146.7 L630.0,147.4 L631.2,148.1 L632.5,148.8 L633.8,149.5 L635.0,150.1 L636.2,150.8 L637.5,151.4 L638.8,152.0 L640.0,152.6 L641.2,153.2 L642.5,153.7 L643.8,154.3 L645.0,154.8 L646.2,155.3 L647.5,155.8 L648.8,156.3 L650.0,156.8 L651.2,157.3 L652.5,157.8 L653.8,158.2 L655.0,158.7 L656.2,159.1 L657.5,159.5 L658.8,159.9 L660.0,160.3 L661.2,160.7 L662.5,161.1 L663.8,161.4 L665.0,161.8 L666.2,162.1 L667.5,162.5 L668.8,162.8 L670.0,163.1 L671.2,163.5 L672.5,163.8 L673.8,164.1 L675.0,164.4 L676.2,164.7 L677.5,164.9 L678.8,165.2 L680.0,165.5 L681.2,165.7 L682.5,166.0 L683.8,166.2 L685.0,166.5 L686.2,166.7 L687.5,166.9 L688.8,167.2 L690.0,167.4 L691.2,167.6 L692.5,167.8 L693.8,168.0 L695.0,168.2 L696.2,168.4 L697.5,168.6 L698.8,168.8 L700.0,168.9 L701.2,169.1 L702.5,169.3 L703.8,169.5 L705.0,169.6 L706.2,169.8 L707.5,169.9 L708.8,170.1 L710.0,170.2" class="muted" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 3"/>
+<path d="M560.0,176.0 L561.2,164.8 L562.5,154.5 L563.8,144.9 L565.0,136.0 L566.2,127.9 L567.5,120.4 L568.8,113.5 L570.0,107.1 L571.2,101.3 L572.5,96.1 L573.8,91.3 L575.0,86.9 L576.2,83.0 L577.5,79.4 L578.8,76.3 L580.0,73.5 L581.2,71.0 L582.5,68.8 L583.8,66.9 L585.0,65.3 L586.2,63.9 L587.5,62.7 L588.8,61.8 L590.0,61.1 L591.2,60.6 L592.5,60.2 L593.8,60.0 L595.0,60.0 L596.2,60.1 L597.5,60.3 L598.8,60.7 L600.0,61.2 L601.2,61.8 L602.5,62.4 L603.8,63.2 L605.0,64.0 L606.2,65.0 L607.5,65.9 L608.8,67.0 L610.0,68.1 L611.2,69.2 L612.5,70.4 L613.8,71.7 L615.0,73.0 L616.2,74.3 L617.5,75.6 L618.8,77.0 L620.0,78.3 L621.2,79.7 L622.5,81.1 L623.8,82.6 L625.0,84.0 L626.2,85.4 L627.5,86.9 L628.8,88.3 L630.0,89.8 L631.2,91.2 L632.5,92.7 L633.8,94.1 L635.0,95.6 L636.2,97.0 L637.5,98.4 L638.8,99.8 L640.0,101.2 L641.2,102.6 L642.5,104.0 L643.8,105.4 L645.0,106.7 L646.2,108.1 L647.5,109.4 L648.8,110.7 L650.0,112.0 L651.2,113.3 L652.5,114.5 L653.8,115.8 L655.0,117.0 L656.2,118.2 L657.5,119.4 L658.8,120.5 L660.0,121.7 L661.2,122.8 L662.5,124.0 L663.8,125.1 L665.0,126.1 L666.2,127.2 L667.5,128.2 L668.8,129.3 L670.0,130.3 L671.2,131.3 L672.5,132.2 L673.8,133.2 L675.0,134.1 L676.2,135.1 L677.5,136.0 L678.8,136.9 L680.0,137.7 L681.2,138.6 L682.5,139.4 L683.8,140.2 L685.0,141.0 L686.2,141.8 L687.5,142.6 L688.8,143.4 L690.0,144.1 L691.2,144.8 L692.5,145.5 L693.8,146.2 L695.0,146.9 L696.2,147.6 L697.5,148.2 L698.8,148.9 L700.0,149.5 L701.2,150.1 L702.5,150.7 L703.8,151.3 L705.0,151.9 L706.2,152.4 L707.5,153.0 L708.8,153.5 L710.0,154.0" class="event-line gw-draw" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" pathLength="1" style="--t:0.8s;--d:0.9s"/>
+<text x="635.0" y="196.0" font-size="12.5" text-anchor="middle" class="t-muted">Time</text>
+<line x1="20.0" y1="223.0" x2="38.0" y2="223.0" class="event-line" stroke-width="3" stroke-linecap="round"/>
+<text x="46.0" y="228.0" font-size="13" text-anchor="start">Weight, scaled to peak at 1</text>
+<line x1="271.8" y1="223.0" x2="289.8" y2="223.0" class="muted" stroke-width="2" stroke-linecap="round" stroke-dasharray="4 3"/>
+<text x="297.8" y="228.0" font-size="13" text-anchor="start">Pooled survival S(t)</text>
+</svg>
+</div>
+```
+
+The G-rho weights for four choices of `rho` and `gamma`, drawn against a pooled survival curve.
+Each event time contributes to the test in proportion to its weight, so the shape of the weight
+decides which part of the follow-up the test listens to.
+:::
 
 This returns the same kind of `TestResult` as before, so you can read it the same way. Only the
 weighting has changed, so compare its statistic and p-value against the unweighted test above to see
