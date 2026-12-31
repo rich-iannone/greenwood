@@ -1232,6 +1232,8 @@ class CoxPH:
             f"n = {self.n_}, events = {self.n_event_}{dropped_note(self)}",
             f"Likelihood ratio test = {num(self.lr_stat_)} on {self.df_} df, p = {num(lr_p)}",
         ]
+        if self._has_offset:
+            lines.append(f"Offset: {self._offset_label}")
         if self.robust:
             lines.append("Standard errors: robust (sandwich)")
         if self.frailty_ is not None:
