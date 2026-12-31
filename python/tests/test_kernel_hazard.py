@@ -106,12 +106,12 @@ def test_kernels_integrate_to_one_with_no_first_moment(kernel: str) -> None:
         assert abs((x * k).sum() * dx) < 1e-3
 
 
-def _unit_rate_rows(n: int = 2000) -> pd.DataFrame:
-    # Back-to-back rows of width 0.01, each ending in an event, put one subject at risk at each
-    # event time. Every Nelson-Aalen increment is 1, so the hazard is 100 throughout.
-    # Each row starts exactly where the one before it stops.
-    entry = np.arange(n) / 100.0
-    stop = np.arange(1, n + 1) / 100.0
+def _unit_rate_rows(n: int = 10000) -> pd.DataFrame:
+    # Back-to-back rows of width 0.002, each ending in an event, put one subject at risk at each
+    # event time. Every Nelson-Aalen increment is 1, so the hazard is 500 throughout. Each row
+    # starts exactly where the one before it stops.
+    entry = np.arange(n) / 500.0
+    stop = np.arange(1, n + 1) / 500.0
     return pd.DataFrame({"entry": entry, "time": stop, "status": np.ones(n)})
 
 
@@ -121,14 +121,14 @@ def test_constant_hazard_is_recovered_at_both_edges(kernel: str) -> None:
     kh = gw.KernelHazard(bandwidth=1.0, kernel=kernel, boundary="both")
     kh.fit("Surv(entry, time, status)", data=rows)
     got = kh.predict([0.0, 0.5, 10.0, 19.5, 20.0], format="pandas")["estimate"].to_numpy()
-    np.testing.assert_allclose(got, 100.0, rtol=2e-2)
+    np.testing.assert_allclose(got, 500.0, rtol=1e-2)
 
 
 def test_without_the_correction_the_start_is_halved() -> None:
     rows = _unit_rate_rows()
     kh = gw.KernelHazard(bandwidth=1.0, boundary="none").fit("Surv(entry, time, status)", data=rows)
     got = kh.predict([0.0], format="pandas")["estimate"].to_numpy()
-    np.testing.assert_allclose(got, 50.0, rtol=2e-2)
+    np.testing.assert_allclose(got, 250.0, rtol=1e-2)
 
 
 def test_frame_layout_window_and_limits() -> None:
