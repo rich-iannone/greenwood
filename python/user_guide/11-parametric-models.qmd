@@ -1791,6 +1791,64 @@ suggesting that a fraction of subjects will never experience the event. If the K
 to decline throughout follow-up, a standard Cox or AFT model is more appropriate.
 :::
 
+## Simulating from a fitted model
+
+A fitted model is a full description of how survival times arise, so it can generate new data.
+Simulated studies are useful for checking how a method behaves when the truth is known, for
+planning sample sizes, and for showing what the model implies about follow-up you haven't seen.
+
+`simulate()` draws one survival time per subject by **inverse transform sampling**: it draws a
+uniform failure probability $u$ and returns the subject's quantile at $u$. Each replicate is a
+complete simulated study, laid out long with `sim`, `subject`, `time`, and `status` columns:
+
+```{python}
+# Fit a Weibull AFT and draw two replicates for three subjects
+aft = gw.AFT(dist="weibull").fit("Surv(time, status) ~ age + sex", data=lung)
+aft.simulate(lung[:3], n_sim=2, seed=1, format="polars")
+```
+
+Without `censor_time=`, every simulated time is an event. A real study stops following its
+subjects, so pass `censor_time=` (one value, or one per subject) to censor any time beyond it.
+Leaving out `newdata` simulates the subjects the model was fit to, which gives a study with the
+same covariates as the original:
+
+```{python}
+import numpy as np
+
+# Simulate 100 lung studies with two years of follow-up, and refit the model to each
+sims = aft.simulate(n_sim=100, censor_time=730, seed=2, format="polars")
+refits = []
+for one in sims.partition_by("sim"):
+    study = lung.select("age", "sex").with_columns(time=one["time"], status=one["status"])
+    refit = gw.AFT(dist="weibull").fit("Surv(time, status) ~ age + sex", data=study)
+    refits.append(refit.coef_)
+refits = np.array(refits)
+
+# Compare the refits with the model that generated them
+pd.DataFrame({
+    "term": aft.term_names_,
+    "fitted": aft.coef_,
+    "mean_refit": refits.mean(axis=0),
+    "std_error": aft.std_error_,
+    "sd_refit": refits.std(axis=0, ddof=1),
+})
+```
+
+The refitted coefficients center on the ones that generated the data, and their spread across the
+replicates is close to the model's standard errors. The same loop gives the sampling distribution
+of any estimate you like, under censoring you choose.
+
+`Parametric`, `RoystonParmar`, and `CoxPH` have the same method. `Parametric.simulate()` takes
+`n=` (by default the size of the fitted sample), since its subjects share one distribution. A Cox
+model's survival curve is a step function that ends at the last observed time, so a draw that the
+curve never reaches is censored there with status 0.
+
+::: {.callout-note}
+## Seeds
+
+Pass an integer `seed=` to get the same draws every time. Without one, each call draws afresh.
+:::
+
 ## Next steps
 
 You can now fit, compare, predict from, and diagnose parametric survival models.
