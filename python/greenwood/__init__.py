@@ -34,6 +34,7 @@ from ._flexible import RoystonParmar
 from ._forest import ExtraSurvivalTrees, RandomSurvivalForest, SurvivalTree
 from ._ingest import Duration, duration
 from ._ipcw import CensoringDistribution, IPCRidge
+from ._life_table import life_table
 from ._metrics import (
     ConcordanceCompareResult,
     ConcordanceResult,
@@ -59,6 +60,7 @@ from ._outcome import Outcome
 from ._parametric import AFT
 from ._pem import PiecewiseExponential
 from ._penalized import CoxNet, CoxNetCVResult, cv_coxnet
+from ._person_years import RateTable, person_years
 from ._power import logrank_n_events, logrank_power, logrank_sample_size
 from ._resample import cross_validate
 from ._rmst import RMSTResult, pairwise_rmst_test, rmst_diff, rmst_test
@@ -119,6 +121,9 @@ __all__ = [
     "KaplanMeier",
     "NelsonAalen",
     "Turnbull",
+    "life_table",
+    "RateTable",
+    "person_years",
     "Parametric",
     "CoxPH",
     "anova",
