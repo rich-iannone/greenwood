@@ -352,6 +352,86 @@ concordance_index_compare <- function(response,
   )
 }
 
+# -- explained variation -----------------------------------------------------------------------
+
+#' Royston and Sauerbrei's D statistic and explained variation
+#'
+#' `d_statistic()` measures how well a risk score separates subjects with good and poor survival.
+#' The scores are replaced by their normal scores, Blom's approximation
+#' \eqn{\Phi^{-1}((r_i - 3/8) / (n + 1/4))} for the rank \eqn{r_i} (averaged over tied scores),
+#' and divided by \eqn{\kappa = \sqrt{8 / \pi}}. D is the coefficient of these scaled scores as the
+#' only covariate of a Cox model (with Efron's handling of ties), so it's the log hazard ratio
+#' between two groups split at the median score, if the score is normally distributed. Larger is
+#' better, and 0 is no separation. A negative D means higher scores go with later events.
+#'
+#' Because it depends on the scores only through their ranks, D can be computed on new data from
+#' any model's predictions, such as a Cox model's linear predictor for a test set.
+#'
+#' D gives a measure of explained variation on the scale of the log hazard,
+#' \deqn{R^2_D = \frac{D^2 / \kappa^2}{\sigma^2 + D^2 / \kappa^2},}
+#' where \eqn{\sigma^2 = \pi^2 / 6} is the variance of the extreme-value distribution behind a
+#' proportional hazards model. It's between 0 and 1.
+#'
+#' The standard error and the confidence interval come from the Cox model's information. They hold
+#' the normal scores fixed, as is usual for D.
+#'
+#' @param response A right-censored [Surv()] object.
+#' @param risk A risk score for each subject, such as a Cox model's linear predictor. Higher
+#'   scores mean earlier events.
+#' @param conf_level The confidence level, between 0 and 1. The default is `0.95`.
+#'
+#' @return A one-row data frame with `estimate` (D), `std_error`, `conf_low`, `conf_high`,
+#'   `r_squared` (\eqn{R^2_D}), `n` (the number of subjects), and `n_event`.
+#'
+#' @references Royston, P. and Sauerbrei, W. (2004). A new measure of prognostic separation in
+#'   survival data. *Statistics in Medicine*, 23, 723-748.
+#'
+#' @examples
+#' lung <- data.frame(
+#'   time = c(306, 455, 1010, 210, 883, 1022, 310, 361, 218, 166, 170, 654),
+#'   status = c(2, 2, 1, 2, 2, 1, 2, 2, 2, 2, 2, 2),
+#'   age = c(74, 68, 56, 57, 60, 74, 68, 71, 53, 61, 57, 68),
+#'   sex = c(1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2)
+#' )
+#' fit <- cox_ph(Surv(time, status) ~ age + sex, data = lung)
+#' d_statistic(Surv(lung$time, lung$status), risk = predict(fit))
+#' @export
+d_statistic <- function(response, risk, conf_level = 0.95) {
+  check_conf_level(conf_level)
+  y <- metric_response(response, "d_statistic()")
+  n <- length(y$time)
+  risk <- metric_scores(risk, n, "risk")
+  if (sum(y$status) == 0) {
+    stop("`d_statistic()` needs at least one event.", call. = FALSE)
+  }
+  if (length(unique(risk)) < 2L) {
+    stop("`risk` must take at least two values.", call. = FALSE)
+  }
+  kappa2 <- 8 / pi
+  z <- numeric(n)
+  z[order(risk)] <- stats::qnorm((seq_len(n) - 3 / 8) / (n + 1 / 4))
+  z <- stats::ave(z, risk) / sqrt(kappa2)
+  setup <- cox_setup(
+    matrix(z - mean(z)), rep(-Inf, n), y$time, y$status, rep(1, n), rep(1L, n), TRUE
+  )
+  fit <- cox_newton(setup, max_iter = 30, tol = 1e-9)
+  if (!fit$converged) {
+    warning("`d_statistic()`'s Cox model didn't converge in 30 iterations.", call. = FALSE)
+  }
+  estimate <- fit$beta
+  std_error <- sqrt(1 / drop(fit$info))
+  half <- z_value(conf_level) * std_error
+  data.frame(
+    estimate = estimate,
+    std_error = std_error,
+    conf_low = estimate - half,
+    conf_high = estimate + half,
+    r_squared = (estimate^2 / kappa2) / (pi^2 / 6 + estimate^2 / kappa2),
+    n = n,
+    n_event = as.integer(sum(y$status))
+  )
+}
+
 # -- Brier score -------------------------------------------------------------------------------
 
 #' Brier score of predicted survival probabilities
