@@ -34,6 +34,7 @@ from ._flexible import RoystonParmar
 from ._forest import ExtraSurvivalTrees, RandomSurvivalForest, SurvivalTree
 from ._ingest import Duration, duration
 from ._ipcw import CensoringDistribution, IPCRidge
+from ._kernel_hazard import KernelHazard
 from ._life_table import life_table
 from ._metrics import (
     ConcordanceCompareResult,
@@ -120,6 +121,7 @@ __all__ = [
     "event_table",
     "KaplanMeier",
     "NelsonAalen",
+    "KernelHazard",
     "Turnbull",
     "life_table",
     "RateTable",
