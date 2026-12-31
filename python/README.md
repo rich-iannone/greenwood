@@ -120,13 +120,13 @@ death = gw.Outcome.surv(time="time", event="status")
 # Kaplan-Meier with stratification and detailed summaries
 km = gw.KaplanMeier(conf_type="log-log").fit(death, by="sex", data=df)
 km.to_frame(format="polars")  # tidy: strata, time, n_risk, n_event, estimate, conf_low, conf_high
-km.median(format="polars")         # median survival with confidence limits, per curve
+km.median(format="polars")  # median survival with confidence limits, per curve
 km.rmst(tau=365, format="polars")  # restricted mean survival time up to 365 days
 km.predict(times=[180, 365], format="polars")  # survival probability at specific times
 
 # Statistical tests
-gw.logrank_test("Surv(time, status) ~ sex", data=df)          # standard log-rank test
-gw.logrank_test("Surv(time, status) ~ sex", data=df, rho=1)   # Peto-Peto (G-rho) test
+gw.logrank_test("Surv(time, status) ~ sex", data=df)  # standard log-rank test
+gw.logrank_test("Surv(time, status) ~ sex", data=df, rho=1)  # Peto-Peto (G-rho) test
 
 # Visualization with risk tables
 gw.plot_survival(km, risk_table=True)
@@ -134,15 +134,15 @@ gw.plot_survival(km, risk_table=True)
 # Cox proportional hazards regression
 cox = gw.CoxPH().fit("Surv(time, status) ~ age + sex", data=df)
 gw.tidy(cox, exponentiate=True, format="polars")  # hazard ratios with confidence intervals
-gw.glance(cox, format="polars")              # model-level stats (loglik, AIC, concordance)
-cox.cox_zph()                                # proportional-hazards test
-cox.concordance()                            # C-statistic
+gw.glance(cox, format="polars")  # model-level stats (loglik, AIC, concordance)
+cox.cox_zph()  # proportional-hazards test
+cox.concordance()  # C-statistic
 cox.predict(df.head(), type="survival", times=[180, 365], format="polars")
 
 # Penalized Cox: elastic-net with cross-validated lambda (rows with missing values are dropped)
 coxnet = gw.CoxNet(l1_ratio=1.0).fit("Surv(time, status) ~ age + sex + ph.ecog + wt.loss", data=df)
 cv_result = gw.cv_coxnet("Surv(time, status) ~ age + sex + ph.ecog + wt.loss", data=df)
-cv_result.best_penalizer_   # penalty with the best cross-validated score
+cv_result.best_penalizer_  # penalty with the best cross-validated score
 
 # Flexible parametric model (spline-based, proportional hazards)
 rp = gw.RoystonParmar(df=3).fit("Surv(time, status) ~ age + sex", data=df)
@@ -150,7 +150,7 @@ gw.tidy(rp, format="polars")
 
 # Parametric accelerated failure time models
 aft = gw.AFT(dist="weibull").fit("Surv(time, status) ~ age + sex", data=df)
-gw.tidy(aft, format="polars")           # coefficients on the log-time scale
+gw.tidy(aft, format="polars")  # coefficients on the log-time scale
 
 # Univariate distribution fitting and comparison
 gw.compare_distributions(
@@ -158,7 +158,7 @@ gw.compare_distributions(
 )  # rank Weibull / exponential / lognormal / loglogistic by AIC
 
 # Study design: events and sample size for an 80% powered log-rank test
-gw.logrank_n_events(hazard_ratio=0.7)          # events needed
+gw.logrank_n_events(hazard_ratio=0.7)  # events needed
 gw.logrank_sample_size(hazard_ratio=0.7, prob_event=0.6)  # total enrollment
 
 # Competing risks: cumulative incidence per cause, where the first observed endpoint wins
