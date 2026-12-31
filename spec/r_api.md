@@ -21,6 +21,7 @@ and the places where the R package differs from the Python one on purpose.
 | `CoxPH.baseline_hazard()` | `baseline_hazard(fit)` | `cox_basehaz_ci`, `cox_diag_*` |
 | `CoxPH.cox_zph()` | `cox_zph(fit)` | `cox_zph_windowed` |
 | `anova()` | `anova(fit, ...)`, a method for the `anova()` generic | `cox_anova` |
+| `CoxPH.adjusted_survival()` | `adjusted_survival(fit, ...)` | `cox_adjusted_survival` |
 | `CoxPH.fit(frailty=, frailty_cluster=)`, `CoxPH.frailty_test()` | `cox_ph()` with a `frailty()` term or the same arguments, `frailty_test(fit)` | checked against the Python values (lung by `inst`, and simulated clusters) |
 | `RoystonParmar` | `royston_parmar()` | `rp_weibull_anchor`, `rp_loglogistic_anchor`, and the Python values for larger `df` |
 | `AalenAdditive`, `AalenAdditive.cumulative_coefficients()` | `aalen_additive()`, `cumulative_coefficients(fit)` | `aalen_lung_age_sex`, `aalen_veteran`, and `aareg()` for weighted and counting-process fits |
@@ -54,6 +55,7 @@ and the places where the R package differs from the Python one on purpose.
 | `time_dependent_auc()`, `integrated_auc()`, `calibration()` | same names | `td_auc_lung` |
 | `*_incidence()` metrics, `accuracy_in_time()` | same names | `calibration_incidence_mgus2`, otherwise checked against the Python values |
 | `concordance_index_ci()`, `concordance_index_compare()` | same names | `concordance_ci_ij` |
+| `d_statistic()` | same name | `d_statistic` |
 | `score_cr()` | same name | checked against the Python values |
 | `logrank_n_events()`, `logrank_power()`, `logrank_sample_size()` | same names | checked against the Python values |
 | `simulate_competing_risks()` | same name | the latent times checked against the data, and the parameters recovered by `cox_ph()` and `aft()` |
