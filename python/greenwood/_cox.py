@@ -1425,6 +1425,16 @@ class CoxPH:
                     f"Shared {frailty} frailty does not currently combine with "
                     "robust/cluster variance."
                 )
+        has_offset = bound.designs["offset"] is not None
+        if has_offset and frailty is not None:
+            raise NotImplementedError("An offset can't be combined with a shared frailty.")
+        if self.ties == "exact":
+            _check_exact_weights(bound.labels["weights"])
+            if robust or cluster is not None:
+                raise ValueError(
+                    'ties="exact" doesn\'t support a robust or cluster variance, which needs '
+                    "the score residuals."
+                )
 
         x, names, self._design_spec = _design_matrix_spec(covariates, data)
         if x.shape[0] != surv.n:
