@@ -35,6 +35,7 @@ from ._backends import to_dataframe
 from ._cox import _design_matrix_spec
 from ._outcome import bind_fit_inputs
 from ._repr import dropped_note
+from ._simulate import draw_uniforms, simulation_frame
 
 if TYPE_CHECKING:
     from ._outcome import Outcome
@@ -2217,6 +2218,83 @@ class AFT:
                 columns[f"subject_{i + 1}"] = np.array([rmst_vals[i]])
 
         return to_dataframe(columns, format=format)
+
+    def _inverse_times(self, x: Array, p: Array) -> Array:
+        """Survival times at failure probabilities `p` (one row per replicate) for design `x`."""
+        mu = x @ self.coef_
+        w = _error_quantile(self.dist, p, Q=self._q)
+        return self.threshold_ + np.exp(mu[None, :] + self.scale_ * w)
+
+    def simulate(
+        self,
+        newdata: Any = None,
+        *,
+        n_sim: int = 1,
+        censor_time: Any = None,
+        seed: int | None = None,
+        format: str | None = None,
+    ) -> Any:
+        r"""Simulate survival times from the fitted model.
+
+        Each subject's time is drawn from its fitted distribution by the inverse transform. A
+        draw $u$ from the uniform distribution on $(0, 1)$ gives the time $\hat{t}_u$, the
+        quantile of the subject's distribution at failure probability $u$. That's
+        $\hat{t}_u = \hat{\gamma} + \exp(x^\top \hat{\beta} + \hat{\sigma} w_u)$, with $w_u$ the
+        $u$-th quantile of the standardized error distribution and $\hat{\gamma}$ the threshold
+        (0 unless one was fitted). The draws use the estimates as if they were the true values,
+        so the times vary through the draws alone.
+
+        Parameters
+        ----------
+        newdata
+            Covariate values of the subjects to simulate, one per row. A DataFrame (Pandas or
+            Polars), 2-D array, or `None` (the default). If `None`, the rows the model was fit on
+            are used, so each replicate has the size and covariates of the training data.
+        n_sim
+            The number of replicates. Default is `1`.
+        censor_time
+            A censoring time, as one number for every subject or one per subject. A simulated
+            time beyond it is cut back to it and censored (status 0). Default is `None`, which
+            leaves every time observed.
+        seed
+            Seed for the random number generator, so that the draws can be repeated.
+        format
+            Output format: `None` (auto-detect), `"pandas"`, `"polars"`, or `"pyarrow"`.
+
+        Returns
+        -------
+        DataFrame
+            One row per subject in each replicate, ordered by replicate: `sim` (the replicate,
+            from 1), `subject` (the row of `newdata`, from 1), `time`, and `status` (1 for an
+            event and 0 for a censored time).
+
+        Examples
+        --------
+        Draw two survival times for each of three patients:
+
+        ```{python}
+        import greenwood as gw
+
+        lung = gw.load_dataset("lung", backend="polars")
+        aft = gw.AFT(dist="weibull").fit("Surv(time, status) ~ age + sex", data=lung)
+
+        aft.simulate(lung[:3], n_sim=2, seed=1, format="polars")
+        ```
+
+        A whole new study with the same patients, followed for at most two years, can be fit
+        again to see how well the model recovers its own coefficients:
+
+        ```{python}
+        sim = aft.simulate(censor_time=730, seed=2, format="polars")
+        study = lung.select("age", "sex").with_columns(sim.select("time", "status"))
+
+        gw.AFT(dist="weibull").fit("Surv(time, status) ~ age + sex", data=study)
+        ```
+        """
+        x = self._design(newdata)
+        p = draw_uniforms(n_sim, x.shape[0], seed)
+        time = self._inverse_times(x, p)
+        return simulation_frame(time, np.ones(time.shape), censor_time=censor_time, format=format)
 
     def test_distributions(self, *, format: str | None = None) -> Any:
         r"""Compare the generalized gamma fit against the distributions nested in it.
