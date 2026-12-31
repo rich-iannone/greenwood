@@ -16,6 +16,7 @@
 \alias{tidy.rmst_regression}
 \alias{tidy.parametric}
 \alias{tidy.piecewise_exponential}
+\alias{tidy.discrete_time}
 \alias{tidy.royston_parmar}
 \alias{tidy.aalen_additive}
 \alias{tidy.buckley_james}
@@ -60,6 +61,8 @@
 \method{tidy}{parametric}(x, ...)
 
 \method{tidy}{piecewise_exponential}(x, ...)
+
+\method{tidy}{discrete_time}(x, ...)
 
 \method{tidy}{royston_parmar}(x, ...)
 
@@ -109,8 +112,8 @@ go to that method (such as \code{exponentiate} and \code{conf_level} for \code{\
 What a row holds depends on the model:
 \itemize{
 \item Regression models (\code{\link[=cox_ph]{cox_ph()}}, \code{\link[=cause_specific_cox]{cause_specific_cox()}}, \code{\link[=fine_gray]{fine_gray()}}, \code{\link[=aft]{aft()}}, \code{\link[=tobit]{tobit()}},
-\code{\link[=rmst_regression]{rmst_regression()}}, \code{\link[=royston_parmar]{royston_parmar()}}, \code{\link[=piecewise_exponential]{piecewise_exponential()}}, \code{\link[=aalen_additive]{aalen_additive()}},
-\code{\link[=buckley_james]{buckley_james()}}, \code{\link[=mixture_cure]{mixture_cure()}}): one row per coefficient, with \code{term}, \code{estimate}, \code{std_error},
+\code{\link[=rmst_regression]{rmst_regression()}}, \code{\link[=royston_parmar]{royston_parmar()}}, \code{\link[=piecewise_exponential]{piecewise_exponential()}}, \code{\link[=discrete_time]{discrete_time()}},
+\code{\link[=aalen_additive]{aalen_additive()}}, \code{\link[=buckley_james]{buckley_james()}}, \code{\link[=mixture_cure]{mixture_cure()}}): one row per coefficient, with \code{term}, \code{estimate}, \code{std_error},
 \code{statistic}, \code{p_value}, \code{conf_low}, and \code{conf_high}.
 \item Penalized models (\code{\link[=cox_net]{cox_net()}}, \code{\link[=penalized_fine_gray]{penalized_fine_gray()}}, \code{\link[=ipc_ridge]{ipc_ridge()}}): one row per
 coefficient, with \code{term} and \code{estimate} (and \code{hazard_ratio} for the Cox models).
