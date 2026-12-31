@@ -60,6 +60,7 @@ trend scores (0, 1, 2, ... in group order). Two-group differences (`rmst_test()`
 | Aalen-Johansen | follows these rules | follows these rules |
 | Event table | follows these rules (`event_table()`) | follows these rules (`event_table()`) |
 | Cox baseline hazard | follows these rules (`baseline_hazard()`) | follows these rules (`baseline_hazard()`) |
+| Cox adjusted survival | follows these rules (`adjusted_survival()`), one curve per value set | follows these rules (`CoxPH.adjusted_survival()`), one curve per value set |
 | Multi-state occupancy | follows these rules, one row per state and time | one row per time and one column per state, without `strata` |
 
 Group comparisons (log-rank tests, RMST comparisons) report the groups they compare rather than one
