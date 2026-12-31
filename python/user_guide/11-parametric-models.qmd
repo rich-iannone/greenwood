@@ -552,6 +552,67 @@ survival curve that makes no assumption about its shape, `gw.Turnbull()` fits th
 estimate to the same response.
 :::
 
+## Delayed entry
+
+Patients often come under observation some time after the clock starts. A study that measures
+survival from diagnosis but enrolls patients at referral never sees those who died before they were
+referred. The patients it does see were selected for surviving that long, so fitting their times as
+if everyone were followed from diagnosis makes survival look better than it is. This is left
+truncation, or delayed entry.
+
+A counting-process response, `Surv(entry, time, status)`, gives each row's entry time. `AFT` and
+`Parametric` then condition each row's likelihood on surviving to its entry, dividing it by
+$S(\text{entry})$. To see the effect, suppose the `lung` patients had been referred some days after
+diagnosis, and that those who died first were never enrolled:
+
+```{python}
+# A referral time for each patient, and only those still alive at referral enrolled
+referred = (
+    lung.with_row_index("row")
+    .with_columns(entry=(pl.col("row") * 37) % 200)
+    .filter(pl.col("time") > pl.col("entry"))
+)
+
+# Ignoring the entry times, and conditioning on them
+naive = gw.AFT(dist="weibull").fit("Surv(time, status) ~ age + sex", data=referred)
+delayed = gw.AFT(dist="weibull").fit("Surv(entry, time, status) ~ age + sex", data=referred)
+delayed
+```
+
+The median survival time of a 60-year-old man shows the bias. The fit to every patient, followed
+from diagnosis, is the benchmark. Ignoring the entry times overstates the median by more than two
+months, and the delayed-entry fit brings it back:
+
+```{python}
+# Median survival time for a 60-year-old man from each fit
+subject = pl.DataFrame({"age": [60], "sex": [1]})
+
+pl.DataFrame(
+    {
+        "fit": ["every patient", "enrolled, ignoring entry", "enrolled, with entry"],
+        "median": [
+            float(fit.predict_median(subject, format="polars")["subject_1"][0])
+            for fit in (aft_exact, naive, delayed)
+        ],
+    }
+)
+```
+
+A subject can also be followed over several rows, with each row's covariates holding from its start
+to its stop. Each row is then conditioned on reaching its start, so splitting one subject's
+follow-up into pieces gives the same fit as the single row. The Cox-Snell residual becomes the
+cumulative hazard since entry, $\log S(\text{entry}) - \log S(t)$, and a subject's martingale
+residual is the sum over its rows.
+
+::: {.callout-note}
+## What delayed entry rules out
+
+Deviance residuals aren't available with delayed entry, since a row's largest possible
+log-likelihood depends on its entry time. `method="mps"` doesn't take entry times either, because
+its spacings don't condition on them. With a threshold, an entry time at or before the threshold is
+the same as no delay.
+:::
+
 ## Tobit regression for values at a limit
 
 Censoring isn't only about time. A lab assay can't measure below its limit of detection, so a
