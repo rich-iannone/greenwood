@@ -24,6 +24,7 @@ and the places where the R package differs from the Python one on purpose.
 | `CoxPH.cox_zph()` | `cox_zph(fit)` | `cox_zph_windowed` |
 | `anova()` | `anova(fit, ...)`, a method for the `anova()` generic | `cox_anova` |
 | `CoxPH.adjusted_survival()` | `adjusted_survival(fit, ...)` | `cox_adjusted_survival` |
+| `CoxPH(ties="exact")`, `CoxPH.fit(offset=)` and `offset()` terms | `cox_ph(ties = "exact")`, `offset()` terms or `offset =` | `cox_offset_exact`. The baseline hazard of an offset fit is at an offset of 0 in both packages, where `basehaz(centered = FALSE)` is at the mean offset |
 | `CoxPH.fit(frailty=, frailty_cluster=)`, `CoxPH.frailty_test()` | `cox_ph()` with a `frailty()` term or the same arguments, `frailty_test(fit)` | checked against the Python values (lung by `inst`, and simulated clusters) |
 | `RoystonParmar` | `royston_parmar()` | `rp_weibull_anchor`, `rp_loglogistic_anchor`, and the Python values for larger `df` |
 | `AalenAdditive`, `AalenAdditive.cumulative_coefficients()` | `aalen_additive()`, `cumulative_coefficients(fit)` | `aalen_lung_age_sex`, `aalen_veteran`, and `aareg()` for weighted and counting-process fits |
@@ -89,6 +90,7 @@ The `Outcome` layer, which R's formulas cover (see the adaptations below).
 | `CoxPH.cox_zph(transform="identity")` by default | `cox_zph(fit, transform = "km")` by default | The Kaplan-Meier transform is the usual default in R and is less sensitive to outlying times. |
 | `frailty_effect_`, `frailty_levels_`, `frailty_theta_`, `frailty_lrt_stat_`, `frailty_lrt_p_value_` | `fit$frailty`: `distribution`, `cluster`, `theta`, `effects` (named by cluster), `test` (`statistic`, `df`, `p_value`), `iterations`, `converged` | One list for the frailty, with the test laid out as the other `cox_ph()` tests. |
 | `frailty_test()` gives a dict (`theta`, `lr_statistic`, `df`, `p_value`) | a one-row data frame: `distribution`, `theta`, `statistic`, `df`, `p_value` | One set of names across every R table. |
+| `CoxPH.fit(offset=)` with a column name, an expression string such as `"log(dose)"`, or values | `cox_ph(offset = log(dose))` evaluated in `data`, as for `weights`, or `offset()` terms | R's model-frame conventions. In both, an offset given as values can't be found for `newdata`, and giving the offset both ways is an error. |
 | `strata=` argument when predicting from a stratified Cox model | strata read from the `strata()` variables in `newdata` | The formula already names them. |
 | `baseline_hazard()` columns `strata`, `time`, `cumhaz`, `survival` | `strata`, `time`, `n_risk`, `n_event`, `estimate` (the cumulative hazard), `std_error`, `conf_low`, `conf_high` | The same columns as `nelson_aalen()`. |
 | `predict(type="lp")` | a plain numeric vector for `cox_ph()`, `aft()`, and `fine_gray()`. Other types give data frames | As `predict.lm()` and the base generics do. |
