@@ -1523,6 +1523,11 @@ class AFT:
         if type == "martingale":
             return self._response.exact.astype(float) - self._cox_snell_residuals()
         if type == "deviance":
+            if self._response.truncated.any():
+                raise ValueError(
+                    "Deviance residuals aren't available with delayed entry, since a row's "
+                    "saturated fit depends on its entry time."
+                )
             g, g1, g2 = self._pieces()[:3]
             best = self._saturated()[0]
             # Signed by the change in location that would raise the row's log-likelihood. The
@@ -1552,6 +1557,14 @@ class AFT:
         q = self._q if Q is None else Q
         g, g1, g2 = _row_pieces(self.dist, z1, z2, self._response.code, Q=q)[:3]
         return g, g1, g2, z1, z2
+
+    def _entry(self, *, Q: float | None = None) -> tuple[Array, Array, Array]:
+        """Each row's left-truncation term `G` at the estimates, with `G1` and `z0` (see
+        `_entry_pieces`). `Q` overrides the fitted shape."""
+        eta = self._x @ self.coef_
+        q = self._q if Q is None else Q
+        G, G1, _, z0 = _entry_pieces(self.dist, self._response.log_t0, eta, self.scale_, Q=q)
+        return G, G1, z0
 
     def _saturated(self) -> tuple[Array, Array]:
         r"""Each row's saturated log-likelihood on the `z` scale, and the log-time where it's
