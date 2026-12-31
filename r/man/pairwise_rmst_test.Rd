@@ -12,7 +12,9 @@ pairwise_rmst_test(
   na.action = stats::na.omit,
   estimand = c("difference", "ratio", "percentage_difference"),
   correction = c("holm", "bh", "bonferroni", "none"),
-  conf_level = 0.95
+  conf_level = 0.95,
+  hypothesis = c("equality", "noninferiority", "equivalence"),
+  margin = NULL
 )
 }
 \arguments{
@@ -34,6 +36,9 @@ right, such as \code{Surv(time, status) ~ celltype}. A \code{strata()} term stra
 (Benjamini-Hochberg), \code{"bonferroni"}, or \code{"none"}.}
 
 \item{conf_level}{The confidence level, between 0 and 1. The default is \code{0.95}.}
+
+\item{hypothesis, margin}{The hypothesis of each comparison and its margin, as in \code{\link[=rmst_test]{rmst_test()}}.
+With \code{"noninferiority"}, each pair tests the first group of the pair against the second.}
 }
 \value{
 A data frame with one row per pair of groups, in the order of the groups: \code{group1},
