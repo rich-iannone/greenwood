@@ -341,7 +341,55 @@ class SmoothHRResult:
         return to_dataframe(self._table_columns(scale=scale), format=format)
 
 
-_TIES = frozenset({"efron", "breslow"})
+_TIES = frozenset({"efron", "breslow", "exact"})
+
+# The residuals that come from the score of each row. The exact partial likelihood has no
+# per-row decomposition of its score, so a fit with `ties="exact"` doesn't have them.
+_SCORE_RESIDUALS = frozenset({"score", "schoenfeld", "scaledsch", "dfbeta", "dfbetas", "leverage"})
+
+
+def _check_exact_weights(weight: Array | None) -> None:
+    if weight is not None and np.any(weight != 1.0):
+        raise ValueError(
+            'ties="exact" doesn\'t support case weights. Use ties="efron" or ties="breslow".'
+        )
+
+
+def _quote_dotted(formula: str, columns: Iterable[str]) -> str:
+    """Quote dotted column names such as `meal.cal` in a formula, so formulaic can evaluate them.
+
+    Inside an expression, formulaic reads `meal.cal` as attribute access on `meal`. A quoted
+    name is looked up as a column.
+    """
+    for name in sorted((c for c in columns if "." in c), key=len, reverse=True):
+        formula = re.sub(rf"(?<![\w.`]){re.escape(name)}(?![\w.`])", f"`{name}`", formula)
+    return formula
+
+
+def _offset_values(offset: Any, data: Any, n: int) -> tuple[Array, DesignSpec | None]:
+    """Each row's offset, and the spec that rebuilds it for new rows.
+
+    `offset` is a formula of `I()` terms (from `offset()` terms or a string given as `offset=`),
+    whose columns are summed, or the values themselves, which can't be rebuilt (the spec is
+    `None`).
+    """
+    from ._ingest import as_1d
+
+    if isinstance(offset, str):
+        if data is None:
+            raise ValueError("An offset given as an expression needs `data=`.")
+        frame = _to_pandas(data)
+        formula = _quote_dotted(offset, [str(c) for c in frame.columns])
+        x, names, spec = _formula_design_spec(formula, frame)
+        # A repeated term counts once (formulaic drops the duplicate), and a categorical term
+        # shows up as `I(g)[T.level]` columns.
+        if not names or any(not name.endswith(")") for name in names):
+            raise ValueError(f"The offset `{offset}` must be numeric.")
+        return x.sum(axis=1), spec
+    values = np.asarray(as_1d(offset), dtype=float)
+    if values.shape[0] != n:
+        raise ValueError(f"`offset` has {values.shape[0]} values, but the response has {n} rows.")
+    return values, None
 
 
 def _missing_mask(labels: Array) -> Array:
