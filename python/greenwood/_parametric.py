@@ -163,6 +163,8 @@ class _Response:
     and 3 for interval-censored. `log_t` is the log of the observed time, the censoring time, or
     the interval's lower bound, except for a left-censored row, where it's the log of the upper
     bound. `log_t2` is the log of an interval's upper bound, and equals `log_t` on the other rows.
+    `log_t0` is the log of the time a row entered follow-up (its left truncation time), and is
+    `-inf` on the rows followed from the start.
     """
 
     __slots__ = ("code", "log_t", "log_t2")
