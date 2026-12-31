@@ -39,6 +39,19 @@ metric_scores <- function(x, n, name) {
   as.numeric(x)
 }
 
+# Case weights, one per subject, held to the same rule as a model's `weights`.
+metric_weights <- function(x, n) {
+  if (!is.numeric(x) || length(x) != n || anyNA(x)) {
+    stop(sprintf("`weights` must be %d numbers, one per subject, with no missing values.", n),
+      call. = FALSE
+    )
+  }
+  if (any(!is.finite(x)) || any(x < 0)) {
+    stop("`weights` must be non-negative numbers.", call. = FALSE)
+  }
+  as.numeric(x)
+}
+
 # A subjects-by-times matrix of predicted probabilities.
 metric_probs <- function(x, n, times, name) {
   if (is.data.frame(x)) {
@@ -121,6 +134,9 @@ check_metric_times <- function(times, at_least = 1L) {
 #' @param response A right-censored [Surv()] object.
 #' @param risk A risk score for each subject, such as a Cox model's linear predictor. Higher
 #'   scores mean earlier events.
+#' @param weights Optional case weights for `concordance_index()`, one per subject. A pair of
+#'   subjects counts as the product of their two weights, so a subject with a weight of 2 counts as
+#'   two copies of that subject. Only the relative sizes of the weights matter.
 #' @param tau The truncation time for `concordance_index_ipcw()`. The default is the last event
 #'   time.
 #'
@@ -138,11 +154,12 @@ check_metric_times <- function(times, at_least = 1L) {
 #' concordance_index(death, risk = predict(fit))
 #' concordance_index_ipcw(death, risk = predict(fit), tau = 700)
 #' @export
-concordance_index <- function(response, risk) {
+concordance_index <- function(response, risk, weights = NULL) {
   y <- metric_response(response, "concordance_index()")
-  risk <- metric_scores(risk, length(y$time), "risk")
   n <- length(y$time)
-  counts <- harrell_pairs(score_ranks(risk), rep(-Inf, n), y$time, y$status, rep(1, n))$counts
+  risk <- metric_scores(risk, n, "risk")
+  w <- if (is.null(weights)) rep(1, n) else metric_weights(weights, n)
+  counts <- harrell_pairs(score_ranks(risk), rep(-Inf, n), y$time, y$status, w)$counts
   comparable <- sum(counts)
   if (comparable == 0) {
     stop("There are no comparable pairs.", call. = FALSE)
