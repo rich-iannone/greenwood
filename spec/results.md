@@ -59,6 +59,8 @@ trend scores (0, 1, 2, ... in group order). Two-group differences (`rmst_test()`
 | Turnbull | follows these rules | follows these rules |
 | Aalen-Johansen | follows these rules | follows these rules |
 | Event table | follows these rules (`event_table()`) | follows these rules (`event_table()`) |
+| Life table | follows these rules (`life_table()`), one row per group and interval | follows these rules (`life_table()`), one row per group and interval |
+| Person-years | follows these rules (`person_years()`), one row per group and cell | follows these rules (`person_years()`), one row per group and cell |
 | Cox baseline hazard | follows these rules (`baseline_hazard()`) | follows these rules (`baseline_hazard()`) |
 | Cox adjusted survival | follows these rules (`adjusted_survival()`), one curve per value set | follows these rules (`CoxPH.adjusted_survival()`), one curve per value set |
 | Multi-state occupancy | follows these rules, one row per state and time | one row per time and one column per state, without `strata` |
