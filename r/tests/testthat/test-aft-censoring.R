@@ -288,11 +288,12 @@ test_that("each row gets its bounds and code", {
   expect_identical(parts$time2, c(2, 2, 3, 3, 4, 5))
 })
 
-test_that("counting-process responses are rejected", {
-  data <- data.frame(start = c(0, 1, 2), stop = c(1, 2, 3), event = c(1, 0, 1), x = c(1, 2, 3))
+test_that("multi-state responses are rejected", {
+  states <- c("censor", "a", "b")
+  data <- data.frame(time = c(1, 2, 3), state = factor(states, levels = states), x = c(1, 2, 3))
   expect_error(
-    aft(Surv(start, stop, event) ~ x, data = data),
-    "needs right-, left-, or interval-censored data"
+    aft(Surv(time, state) ~ x, data = data),
+    "needs right-, left-, interval-censored, or counting-process data, not \"mright\""
   )
 })
 
