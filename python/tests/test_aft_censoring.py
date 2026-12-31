@@ -237,7 +237,7 @@ def test_saturated_fit_is_the_best_location(
     sigma = model.scale_
     interval = np.array([3.0])
     for i in rows:
-        y = np.array([response.log_t[i], response.log_t2[i]])
+        y = np.array([response.y[i], response.y2[i]])
 
         def row(eta: float, _y: Any = y) -> float:
             z = (_y - eta) / sigma
