@@ -167,16 +167,24 @@ class _Response:
     `-inf` on the rows followed from the start.
     """
 
-    __slots__ = ("code", "log_t", "log_t2")
+    __slots__ = ("code", "log_t", "log_t0", "log_t2")
 
-    def __init__(self, log_t: Array, log_t2: Array, code: Array) -> None:
+    def __init__(
+        self, log_t: Array, log_t2: Array, code: Array, log_t0: Array | None = None
+    ) -> None:
         self.log_t = log_t
         self.log_t2 = log_t2
         self.code = code
+        self.log_t0 = np.full_like(log_t, -np.inf) if log_t0 is None else log_t0
 
     @property
     def exact(self) -> Array:
         return self.code == 1
+
+    @property
+    def truncated(self) -> Array:
+        """Which rows entered follow-up late."""
+        return np.isfinite(self.log_t0)
 
     @property
     def is_right(self) -> bool:
