@@ -41,6 +41,7 @@ from ._cox import DesignSpec, _design_matrix_spec
 from ._outcome import bind_fit_inputs
 from ._parametric import _num_hessian
 from ._repr import dropped_note
+from ._simulate import draw_uniforms, simulation_frame
 
 if TYPE_CHECKING:
     from ._outcome import Outcome
@@ -409,6 +410,7 @@ class RoystonParmar:
         vcov = np.linalg.inv(_num_hessian(neg_loglik, theta))
 
         self._knots = knots
+        self._x = design
         self.term_names_ = [f"gamma{i}" for i in range(n_spline)] + cov_names
         self.coef_ = theta
         self.vcov_ = vcov
@@ -903,6 +905,108 @@ class RoystonParmar:
                 columns[f"subject_{i + 1}"] = np.array([rmst[i]])
 
         return to_dataframe(columns, format=format)
+
+    def _inverse_times(self, x: Array, p: Array) -> Array:
+        r"""Survival times at failure probabilities `p` (one row per replicate) for design `x`.
+
+        Each time solves $s(\log t; \gamma) = g^{-1}(1 - p) - x^\top \beta$, found by bisection
+        on all the draws at once. The spline increases in $\\log t$ and is linear beyond the
+        boundary knots, so the bracket is widened until it holds every root.
+        """
+        gamma = self.coef_[: self._n_spline]
+        beta = self.coef_[self._n_spline :]
+        knots = self._knots
+        lp = x @ beta if beta.size else np.zeros(x.shape[0])
+        hazard = self.scale == "hazard"
+        target = np.log(-np.log1p(-p)) if hazard else np.log(p) - np.log1p(-p)
+        target = target - lp[None, :]
+
+        def above(u: Array) -> Array:
+            basis, _ = _rcs_basis(u.ravel(), knots)
+            return (basis @ gamma).reshape(u.shape) > target
+
+        width = float(knots[-1] - knots[0]) + 10.0
+        lo = np.full(p.shape, float(knots[0]) - 5.0)
+        hi = np.full(p.shape, float(knots[-1]) + 5.0)
+        for _ in range(60):
+            low_high = above(lo)
+            high_low = ~above(hi)
+            if not (low_high.any() or high_low.any()):
+                break
+            lo = np.where(low_high, lo - width, lo)
+            hi = np.where(high_low, hi + width, hi)
+            width *= 2.0
+        else:
+            raise ValueError("The fitted spline doesn't reach every draw, so it can't be inverted.")
+        for _ in range(200):
+            mid = 0.5 * (lo + hi)
+            up = above(mid)
+            hi = np.where(up, mid, hi)
+            lo = np.where(up, lo, mid)
+            if np.all(hi - lo <= 1e-13 * np.maximum(np.abs(mid), 1.0)):
+                break
+        return np.exp(0.5 * (lo + hi))
+
+    def simulate(
+        self,
+        newdata: Any = None,
+        *,
+        n_sim: int = 1,
+        censor_time: Any = None,
+        seed: int | None = None,
+        format: str | None = None,
+    ) -> Any:
+        r"""Simulate survival times from the fitted model.
+
+        Each subject's time is drawn from its fitted distribution by the inverse transform. A
+        draw $u$ from the uniform distribution on $(0, 1)$ gives the time $\hat{t}_u$ at which
+        the subject's survival curve falls to $1 - u$, the quantile at failure probability $u$
+        (see `predict_quantile()`). The spline is linear in $\log t$ beyond its boundary knots,
+        so a draw in either tail extrapolates the curve. The draws use the estimates as if they
+        were the true values, so the times vary through the draws alone.
+
+        Parameters
+        ----------
+        newdata
+            Covariate values of the subjects to simulate, one per row. A DataFrame (Pandas or
+            Polars), 2-D array, or `None` (the default). If `None`, the rows the model was fit on
+            are used, so each replicate has the size and covariates of the training data. (This
+            differs from `predict()`, where `None` gives a baseline subject.)
+        n_sim
+            The number of replicates. Default is `1`.
+        censor_time
+            A censoring time, as one number for every subject or one per subject. A simulated
+            time beyond it is cut back to it and censored (status 0). Default is `None`, which
+            leaves every time observed.
+        seed
+            Seed for the random number generator, so that the draws can be repeated.
+        format
+            Output format: `None` (auto-detect), `"pandas"`, `"polars"`, or `"pyarrow"`.
+
+        Returns
+        -------
+        DataFrame
+            One row per subject in each replicate, ordered by replicate: `sim` (the replicate,
+            from 1), `subject` (the row of `newdata`, from 1), `time`, and `status` (1 for an
+            event and 0 for a censored time).
+
+        Examples
+        --------
+        Draw two survival times for each of three patients, with censoring at two years:
+
+        ```{python}
+        import greenwood as gw
+
+        lung = gw.load_dataset("lung", backend="polars")
+        rp = gw.RoystonParmar(df=3).fit("Surv(time, status) ~ age + sex", data=lung)
+
+        rp.simulate(lung[:3], n_sim=2, censor_time=730, seed=1, format="polars")
+        ```
+        """
+        x = self._x if newdata is None else self._design_spec.transform(newdata)
+        p = draw_uniforms(n_sim, x.shape[0], seed)
+        time = self._inverse_times(x, p)
+        return simulation_frame(time, np.ones(time.shape), censor_time=censor_time, format=format)
 
     def _coefficient_columns(self) -> dict[str, Any]:
         return {
