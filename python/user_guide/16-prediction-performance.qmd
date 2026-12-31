@@ -248,6 +248,23 @@ data. Use cross-validation when you want to estimate how much better one model w
 subjects.
 :::
 
+## Prognostic separation: the D statistic
+
+The concordance index counts how often a score orders pairs of subjects correctly. Royston and
+Sauerbrei's D statistic asks a related question on the hazard scale: how far apart are the
+survival curves of subjects with low and high scores? `d_statistic()` replaces the scores by their
+normal scores and fits a Cox model to them. If the score is roughly normal, D is the log hazard
+ratio between the halves split at the median score. A D of 0 means no separation.
+
+```{python}
+# The separation given by the full model's linear predictor
+gw.d_statistic(death, risk=lp_full, data=lung)
+```
+
+D comes with a standard error and a confidence interval, and with `r_squared`, a measure of
+explained variation ($R^2_D$) between 0 and 1. Like the concordance index, D uses only the ranks of
+the scores, so it can be computed for any model's predictions on new data.
+
 ## The censoring distribution
 
 The IPCW concordance index above works because it knows how likely each subject was to be censored.
