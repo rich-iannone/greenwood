@@ -31,14 +31,16 @@ matrix with one row per row of the data and one column per parameter.
 \item \code{"response"}: the observed time minus the time predicted by the location,
 \eqn{t - \gamma - \exp(\eta)}. For an interval-censored row, the observed time is the one
 whose location fits the row best (see Details).
-\item \code{"cox_snell"}: \eqn{-\log S(t)}, the fitted cumulative hazard at the observed time. Needs a
-right-censored response.
-\item \code{"martingale"}: the event indicator minus the Cox-Snell residual. Needs a right-censored
-response.
+\item \code{"cox_snell"}: \eqn{-\log S(t)}, the fitted cumulative hazard at the observed time. With
+delayed entry it's \eqn{\log S(\mathrm{start}) - \log S(t)}, the cumulative hazard since the
+row came under observation. Needs a right-censored or counting-process response.
+\item \code{"martingale"}: the event indicator minus the Cox-Snell residual. Needs a right-censored or
+counting-process response.
 \item \code{"deviance"}: the signed square root of twice the gap between the row's log-likelihood and
 its largest possible value. It's positive for a right-censored row and negative for a
 left-censored one, and an exact or interval-censored row is positive when its best-fitting
-time lies above the fitted one.
+time lies above the fitted one. Not available with delayed entry, since a row's largest
+possible log-likelihood depends on its entry time.
 \item \code{"score"}: each row's contribution to the gradient of the log-likelihood in the parameters,
 one column per parameter (the coefficients, the log scale, the generalized gamma's \eqn{Q},
 and the threshold).
