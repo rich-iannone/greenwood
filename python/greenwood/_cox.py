@@ -31,7 +31,7 @@ from scipy.special import gammaln
 from scipy.stats import chi2, norm
 
 from ._backends import to_dataframe
-from ._outcome import bind_fit_inputs
+from ._outcome import bind_fit_inputs, offset_formula, split_terms
 from ._pairs import harrell_pairs, score_ranks
 from ._repr import dropped_note
 from ._strata import category_levels, group_order, resolve_strata
