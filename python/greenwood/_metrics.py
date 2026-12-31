@@ -6,6 +6,8 @@
   censoring than Harrell's C.
 - `brier_score` / `integrated_brier_score`: the inverse-probability-of-censoring-weighted (Graf)
   Brier score at fixed times and its time integral, validated against R's `survival:::brier`.
+- `d_statistic`: Royston and Sauerbrei's D statistic of prognostic separation, with its explained
+  variation R^2_D.
 
 The concordance, AUC, and Brier scores need right-censored responses, and their competing-risks
 versions need multi-state right-censored ones. They don't account for delayed entry or for left or
@@ -32,6 +34,7 @@ __all__ = [
     "concordance_index_incidence",
     "concordance_index_ci",
     "concordance_index_compare",
+    "d_statistic",
     "brier_score",
     "brier_score_incidence",
     "integrated_brier_score",
@@ -2239,6 +2242,149 @@ def concordance_index_compare(
         z=float(z_stat),
         pvalue=float(pvalue),
         conf_level=conf_level,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Explained variation
+# ---------------------------------------------------------------------------
+
+
+def d_statistic(
+    surv: Surv | Outcome | str,
+    risk: Any,
+    *,
+    data: Any = None,
+    conf_level: float = 0.95,
+    format: str | None = None,
+) -> Any:
+    r"""Royston and Sauerbrei's D statistic and explained variation.
+
+    D measures how well a risk score separates subjects with good and poor survival. The scores
+    are replaced by their normal scores, Blom's approximation
+    $\Phi^{-1}((r_i - 3/8) / (n + 1/4))$ for the rank $r_i$ (averaged over tied scores), and
+    divided by $\kappa = \sqrt{8 / \pi}$. D is the coefficient of these scaled scores as the only
+    covariate of a Cox model (with Efron's handling of ties). If the score is normally
+    distributed, D is the log hazard ratio between the two groups split at the median score.
+    Larger is better, and 0 is no separation. A negative D means higher scores go with later
+    events.
+
+    D depends on the scores only through their ranks, so it can be computed on new data from any
+    model's predictions, such as a Cox model's linear predictor for a test set.
+
+    D gives a measure of explained variation on the scale of the log hazard,
+
+    $$
+    R^2_D = \frac{D^2 / \kappa^2}{\sigma^2 + D^2 / \kappa^2},
+    $$
+
+    where $\sigma^2 = \pi^2 / 6$ is the variance of the extreme-value distribution behind a
+    proportional hazards model. It's between 0 and 1.
+
+    Parameters
+    ----------
+    surv
+        A right-censored `Surv` response. An `Outcome` or a formula response such as
+        `'Surv(time, status == 2)'` is also accepted, with its columns read from `data`.
+    risk
+        A risk score for each subject, such as a Cox model's linear predictor. Higher scores mean
+        earlier events.
+    data
+        A data frame (pandas, Polars, PyArrow, DuckDB, a lazy frame, ...) holding the columns named
+        by the response and `risk`. When `surv`{.gd-no-link} is an `Outcome` or a formula, rows with
+        a missing value in any column used are dropped first, along with the matching rows of any
+        arrays passed alongside.
+    conf_level
+        The confidence level for the interval around D (default 0.95).
+    format
+        The output DataFrame backend: `"pandas"`, `"polars"`, or `"pyarrow"`. `None` picks the
+        first one installed.
+
+    Returns
+    -------
+    DataFrame
+        One row with `estimate` (D), `std_error`, `conf_low`, `conf_high`, `r_squared` ($R^2_D$),
+        `n` (the number of subjects), and `n_event`.
+
+    Details
+    -------
+    The standard error and the confidence interval come from the Cox model's information. They
+    hold the normal scores fixed, as is usual for D.
+
+    Royston, P. and Sauerbrei, W. (2004). A new measure of prognostic separation in survival data.
+    *Statistics in Medicine*, 23, 723-748.
+
+    Examples
+    --------
+    The separation given by a Cox model's linear predictor on the data it was fit to:
+
+    ```{python}
+    import greenwood as gw
+
+    lung = gw.load_dataset("lung", backend="polars").drop_nulls("ph.ecog")
+    death = gw.Outcome.surv(time="time", event="status")
+    cox = gw.CoxPH().fit(death, covariates=["age", "sex", "ph.ecog"], data=lung)
+
+    gw.d_statistic(death, risk=cox.predict(type="lp"), data=lung, format="polars")
+    ```
+
+    On a test set, from a model fit to the rest of the data:
+
+    ```{python}
+    train, test = lung[:150], lung[150:]
+    cox = gw.CoxPH().fit(death, covariates=["age", "sex", "ph.ecog"], data=train)
+
+    gw.d_statistic(death, risk=cox.predict(test, type="lp"), data=test, format="polars")
+    ```
+    """
+    from scipy.stats import norm as sp_norm
+
+    from ._backends import to_dataframe
+    from ._cox import CoxPH
+    from ._ingest import to_1d_array as _to_1d_array
+
+    if not 0.0 < conf_level < 1.0:
+        raise ValueError(f"`conf_level` must be between 0 and 1, got {conf_level!r}.")
+    bound = bind_fit_inputs(surv, data=data, labels={"risk": risk}, estimator="d_statistic()")
+    surv = bound.surv
+    _check_metric_response(surv, "d_statistic()")
+    scores = _to_1d_array(bound.labels["risk"]).astype(float)
+    n = surv.n
+    if scores.shape[0] != n:
+        raise ValueError("`risk` must have the same length as the response.")
+    if not np.isfinite(scores).all():
+        raise ValueError("`risk` must be finite numbers, with no missing values.")
+    n_event = int(surv.event.astype(bool).sum())
+    if n_event == 0:
+        raise ValueError("d_statistic() needs at least one event.")
+    levels, tied = np.unique(scores, return_inverse=True)
+    if levels.shape[0] < 2:
+        raise ValueError("`risk` must take at least two values.")
+
+    # Blom's normal scores of the ranks, averaged over tied scores and scaled by kappa.
+    kappa2 = 8.0 / np.pi
+    blom = np.empty(n)
+    blom[np.argsort(scores, kind="stable")] = sp_norm.ppf(
+        (np.arange(1, n + 1) - 0.375) / (n + 0.25)
+    )
+    z = (np.bincount(tied, weights=blom) / np.bincount(tied))[tied] / np.sqrt(kappa2)
+    cox = CoxPH(ties="efron").fit(surv, (z - z.mean())[:, None])
+    assert cox.coef_ is not None and cox.std_error_ is not None
+    estimate = float(cox.coef_[0])
+    std_error = float(cox.std_error_[0])
+    half = float(sp_norm.ppf((1 + conf_level) / 2)) * std_error
+    explained = estimate**2 / kappa2
+    return to_dataframe(
+        {
+            "estimate": [estimate],
+            "std_error": [std_error],
+            "conf_low": [estimate - half],
+            "conf_high": [estimate + half],
+            "r_squared": [explained / (np.pi**2 / 6 + explained)],
+            "n": [n],
+            "n_event": [n_event],
+        },
+        format=format,
     )
 
 
