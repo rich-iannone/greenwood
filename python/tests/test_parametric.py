@@ -53,9 +53,11 @@ def test_length_mismatch(lung_surv) -> None:  # type: ignore[no-untyped-def]
         AFT().fit(y, df[["age"]].iloc[:-1])
 
 
-def test_counting_process_not_supported() -> None:
-    y = Surv(time=[0, 1, 2], time2=[1, 2, 3], event=[1, 0, 1])
-    with pytest.raises(NotImplementedError, match="right-, left-, and interval-censored"):
+def test_multistate_not_supported() -> None:
+    pl = pytest.importorskip("polars")
+    states = ["censor", "a", "b"]
+    y = Surv(time=[1, 2, 3], event=pl.Series(states, dtype=pl.Enum(states)))
+    with pytest.raises(NotImplementedError, match="counting-process responses, not 'mright'"):
         AFT().fit(y, np.zeros((3, 1)))
 
 
