@@ -782,6 +782,78 @@ Use the log-rank test when you need a significance test under proportional hazar
 RMST when you want an interpretable effect size that does not require that assumption.
 :::
 
+### Non-inferiority and equivalence
+
+A trial of a new treatment that is cheaper or easier to take doesn't need to show that it is
+better than the standard one. It needs to show that it is not much worse. A large p-value from the
+equality test doesn't show that, since it can come from too little data as easily as from a small
+difference. A non-inferiority test turns the question around. You fix a margin $m$, the largest
+loss you'd accept, and test the null hypothesis that the new treatment is worse by at least $m$.
+A small p-value then supports non-inferiority.
+
+The RMST suits this well, because the margin reads directly as time: "the new treatment costs no
+more than 20 days of survival over the first year". Pass `hypothesis="noninferiority"` and a
+`margin` to `rmst_test()`. The first group is treated as the new treatment, and higher RMST is
+better. Here, the question is whether men lose no more than 60 days of one-year RMST compared with
+women:
+
+```{python}
+gw.rmst_test(
+    "Surv(time, status) ~ sex", tau=365, hypothesis="noninferiority", margin=60, data=lung
+)
+```
+
+Men's RMST is about 56 days shorter, close to the margin, so the one-sided p-value is large and
+non-inferiority isn't shown. To make the other group the first, reorder the group levels. A Polars
+`Enum` (or a pandas `Categorical`) sets the order:
+
+```{python}
+import polars as pl
+
+# Put women (sex=2) first
+lung_women_first = lung.with_columns(pl.col("sex").cast(pl.String).cast(pl.Enum(["2", "1"])))
+
+gw.rmst_test(
+    "Surv(time, status) ~ sex",
+    tau=365,
+    hypothesis="noninferiority",
+    margin=20,
+    data=lung_women_first,
+)
+```
+
+Women's RMST is about 56 days longer, so non-inferiority with a 20-day margin is clear.
+
+An equivalence test asks whether the two groups differ by less than the margin in either
+direction. With `hypothesis="equivalence"`, `rmst_test()` runs the two one-sided tests (TOST),
+one against each bound, and reports the larger p-value. That's the same as checking whether the
+$1 - 2\alpha$ confidence interval (90% for $\alpha = 0.05$) lies within $\pm m$:
+
+```{python}
+for margin in (60, 100):
+    result = gw.rmst_test(
+        "Surv(time, status) ~ sex", tau=365, hypothesis="equivalence", margin=margin, data=lung
+    )
+    print(f"margin {margin}: p = {result.p_value:.4f}")
+```
+
+The 90% interval of the difference runs from about -81 to -31 days. It lies within $\pm 100$ days
+but not within $\pm 60$.
+
+With `estimand="ratio"`, the margin is a ratio between 0 and 1. Non-inferiority tests whether
+$\text{RMST}_1 / \text{RMST}_2$ is above the margin, and equivalence whether it lies between the
+margin and its inverse (0.8 and 1.25 for a margin of 0.8). With `estimand="percentage_difference"`,
+the margin is in percent. A `strata()` term and `pairwise_rmst_test()` take the same two
+arguments.
+
+::: {.callout-important}
+## Fix the margin in advance
+
+The margin is a clinical judgment, not a statistical one. Choose it before looking at the data,
+often as a fraction of the benefit the reference treatment showed over placebo. A margin picked
+after seeing the interval can make any result look non-inferior.
+:::
+
 ### Adjusting for covariates with RMST regression
 
 Stratification handles one categorical confounder. To adjust for several covariates at once,
