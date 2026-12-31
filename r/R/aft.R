@@ -17,6 +17,15 @@
 #' is the inverse of the observed information on that scale. The log-likelihood is on the time
 #' scale, so it's comparable across distributions and with other parametric models.
 #'
+#' The location-scale distributions model the time itself rather than its log:
+#' \eqn{T = x^\top \beta + \sigma \varepsilon}, with an extreme-value (`"extreme"`), logistic
+#' (`"logistic"`), or normal (`"gaussian"`) error. They're the Weibull, log-logistic, and
+#' log-normal models with the log taken out, so the times can be 0 or negative, as with a
+#' difference from a reference date. A coefficient is then a difference in time rather than the
+#' log of a time ratio. An interval's lower bound can be 0 or negative too, so only a missing one
+#' makes the row left-censored, and every row of a counting-process response is conditioned on
+#' surviving past its start, whatever its value.
+#'
 #' The generalized gamma (Prentice's parameterization) has a third parameter, the shape \eqn{Q}.
 #' With \eqn{k = Q^{-2}}, its error has the density
 #' \eqn{|Q| k^k \exp(k (Q \varepsilon - e^{Q \varepsilon})) / \Gamma(k)}. It's the Weibull at
@@ -58,9 +67,10 @@
 #' @param subset An optional expression selecting the rows of `data` to use.
 #' @param na.action What to do with rows that have missing values. The default drops them.
 #' @param dist The error distribution: `"weibull"` (the default), `"exponential"`, `"lognormal"`,
-#'   `"loglogistic"`, or `"gengamma"` (the generalized gamma).
+#'   `"loglogistic"`, or `"gengamma"` (the generalized gamma) for the log of the time, or
+#'   `"extreme"`, `"logistic"`, or `"gaussian"` for the time itself.
 #' @param threshold Estimate a threshold (a third, location parameter). Not available for the
-#'   generalized gamma. The default is `FALSE`.
+#'   generalized gamma or the location-scale distributions. The default is `FALSE`.
 #' @param conf_level The confidence level, between 0 and 1. The default is `0.95`.
 #' @param max_iter The largest number of Newton-Raphson iterations. The default is `50`.
 #' @param tol The convergence tolerance: iterations stop once the log-likelihood changes by less
@@ -109,13 +119,20 @@
 #' # Subjects who came under observation some days after diagnosis
 #' lung$entry <- c(0, 30, 120, 0, 60, 200, 0, 90, 0, 45, 0, 100, 300, 0, 150)
 #' aft(Surv(entry, time, status) ~ age + sex, data = lung)
+#'
+#' # Days from a target date of one year, which are negative before it
+#' lung$days <- lung$time - 365
+#' aft(Surv(days, status) ~ age + sex, data = lung, dist = "gaussian")
 #' @export
 aft <- function(formula,
                 data,
                 weights,
                 subset,
                 na.action = stats::na.omit,
-                dist = c("weibull", "exponential", "lognormal", "loglogistic", "gengamma"),
+                dist = c(
+                  "weibull", "exponential", "lognormal", "loglogistic", "gengamma", "extreme",
+                  "logistic", "gaussian"
+                ),
                 threshold = FALSE,
                 conf_level = 0.95,
                 max_iter = 50,
@@ -124,6 +141,15 @@ aft <- function(formula,
   check_flag(threshold, "threshold")
   if (threshold && dist == "gengamma") {
     stop("`threshold = TRUE` isn't available for `dist = \"gengamma\"`.", call. = FALSE)
+  }
+  if (threshold && dist %in% names(AFT_LOCATION_ERRORS)) {
+    stop(
+      sprintf(
+        "`threshold = TRUE` isn't available for `dist = \"%s\"`, %s",
+        dist, "whose location already shifts the time."
+      ),
+      call. = FALSE
+    )
   }
   check_conf_level(conf_level)
   check_number(max_iter, "max_iter", min = 1)
@@ -206,6 +232,14 @@ aft_family <- function(dist, Q = 0) {
   if (dist == "gengamma") {
     return(gengamma_family(Q))
   }
+  if (dist %in% names(AFT_LOCATION_ERRORS)) {
+    family <- aft_family(AFT_LOCATION_ERRORS[[dist]])
+    family$log_time <- FALSE
+    # E[W], in place of the log-time families' E[exp(sigma W)].
+    family$mean <- NULL
+    family$error_mean <- if (dist == "extreme") digamma(1) else 0
+    return(family)
+  }
   switch(dist,
     weibull = ,
     exponential = list(
@@ -255,6 +289,21 @@ aft_family <- function(dist, Q = 0) {
       mean = function(sigma) if (sigma < 1) pi * sigma / sin(pi * sigma) else Inf
     )
   )
+}
+
+# The location-scale distributions model the time itself, T = x'beta + sigma W, with the error W of
+# a log-time family: the minimum extreme value, the logistic, and the normal.
+AFT_LOCATION_ERRORS <- c(extreme = "weibull", logistic = "loglogistic", gaussian = "lognormal")
+
+# The log-time distribution whose error a model uses (`dist` itself, except for a location-scale
+# distribution).
+aft_error <- function(dist) {
+  if (dist %in% names(AFT_LOCATION_ERRORS)) AFT_LOCATION_ERRORS[[dist]] else dist
+}
+
+# Whether a family models the log of the time, rather than the time itself.
+aft_log_time <- function(family) {
+  !isFALSE(family$log_time)
 }
 
 # The family of a fitted model, at its estimated Q for the generalized gamma.
@@ -331,7 +380,10 @@ dist_label <- function(dist) {
     exponential = "Exponential",
     lognormal = "Log-normal",
     loglogistic = "Log-logistic",
-    gengamma = "Generalized gamma"
+    gengamma = "Generalized gamma",
+    extreme = "Extreme value",
+    logistic = "Logistic",
+    gaussian = "Gaussian"
   )
 }
 
@@ -341,18 +393,19 @@ dist_label <- function(dist) {
 # parametric() share. `response` is a right-, left-, or interval-censored Surv() response, or a
 # counting-process one whose start times are the entry times.
 aft_engine <- function(x, response, w, dist, threshold, max_iter, tol, fn) {
-  parts <- aft_response(response, fn)
+  family <- aft_family(dist)
+  log_time <- aft_log_time(family)
+  parts <- aft_response(response, fn, positive = log_time)
   time <- parts$time
   time2 <- parts$time2
   code <- parts$code
   entry <- parts$entry
-  if (any(time <= 0)) {
+  if (log_time && any(time <= 0)) {
     stop(sprintf("`%s` needs positive times.", fn), call. = FALSE)
   }
   if (sum((code != 0) * w) == 0) {
     stop(sprintf("`%s` needs at least one event.", fn), call. = FALSE)
   }
-  family <- aft_family(dist)
   fixed_scale <- dist == "exponential"
   gengamma <- dist == "gengamma"
 
@@ -450,11 +503,13 @@ aft_engine <- function(x, response, w, dist, threshold, max_iter, tol, fn) {
 # the rows that aren't interval-censored. An interval with a lower bound of 0 or less says only
 # that the event came before its upper bound, so it's left-censored there, and an interval whose
 # two bounds are equal is an exact time. `entry` is the time each row came under observation: the
-# start of a counting-process row, and 0 on the other types.
-aft_response <- function(response, fn) {
+# start of a counting-process row, and 0 on the other types. For a time that can be 0 or negative
+# (`positive = FALSE`), an interval's lower bound is kept as it is, and the rows that aren't
+# counting-process ones have no entry time (-Inf).
+aft_response <- function(response, fn, positive = TRUE) {
   type <- attr(response, "type")
   y <- unclass(response)
-  entry <- numeric(nrow(y))
+  entry <- rep(if (positive) 0 else -Inf, nrow(y))
   if (type == "counting") {
     time <- y[, "stop"]
     code <- y[, "status"]
@@ -472,7 +527,7 @@ aft_response <- function(response, fn) {
     lower <- y[, "time1"]
     upper <- y[, "time2"]
     code <- y[, "status"]
-    open_below <- code == 3 & lower <= 0
+    open_below <- code == 3 & lower <= 0 & positive
     point <- code == 3 & lower == upper
     time <- ifelse(open_below, upper, lower)
     code <- ifelse(open_below, 2, ifelse(point, 1, code))
@@ -495,7 +550,8 @@ aft_response <- function(response, fn) {
 
 # The log-likelihood of a location-scale model for log(time - gamma), with its gradient and
 # Hessian in theta = (beta, log sigma) (beta only when the scale is fixed at 1). The density is
-# on the time scale, so exact rows carry the Jacobian -log(sigma) - log(time - gamma). `time2` is
+# on the time scale, so exact rows carry the Jacobian -log(sigma) - log(time - gamma). A family
+# for the time itself (see aft_log_time()) has no log or threshold, and the Jacobian -log(sigma). `time2` is
 # the upper bound of an interval-censored row (see aft_response()). With `gamma_gradient`, the
 # gradient also has the derivative in gamma as its last element. A row whose `entry` time is past
 # gamma adds its left-truncation term (see aft_entry_pieces()).
@@ -504,19 +560,20 @@ aft_terms <- function(theta, x, time, time2, code, w, family, fixed_scale, gamma
   p <- ncol(x)
   s <- if (fixed_scale) 0 else theta[p + 1L]
   sigma <- exp(s)
+  log_time <- aft_log_time(family)
   shifted <- time - gamma
-  if (any(shifted <= 0)) {
+  if (log_time && any(shifted <= 0)) {
     return(list(loglik = -Inf))
   }
   shifted2 <- time2 - gamma
-  y <- log(shifted)
+  y <- if (log_time) log(shifted) else time
   eta <- drop(x %*% theta[seq_len(p)])
   z <- (y - eta) / sigma
-  z2 <- (log(shifted2) - eta) / sigma
+  z2 <- ((if (log_time) log(shifted2) else time2) - eta) / sigma
   is_event <- code == 1
   pieces <- aft_pieces(family, z, z2, code)
   late <- aft_entry_pieces(family, entry, gamma, eta, sigma)
-  loglik <- sum(w * (pieces$g + late$g - is_event * (s + y)))
+  loglik <- sum(w * (pieces$g + late$g - is_event * (s + if (log_time) y else 0)))
   if (!is.finite(loglik)) {
     return(list(loglik = -Inf))
   }
@@ -547,14 +604,22 @@ aft_terms <- function(theta, x, time, time2, code, w, family, fixed_scale, gamma
 # Each row's left-truncation term, -log S(z0) at its entry time past the threshold gamma, with its
 # first two derivatives in z0. Conditioning on survival to the entry time divides the row's
 # likelihood by S(z0), with no Jacobian. `d_gamma` is the derivative of log(entry - gamma) in gamma.
-# All of these are 0 on the rows followed from the start (an entry time at or before gamma).
+# All of these are 0 on the rows followed from the start (an entry time at or before gamma). For a
+# family on the time itself, every finite entry time counts, 0 or negative included.
 aft_entry_pieces <- function(family, entry, gamma, eta, sigma) {
   n <- length(eta)
   g <- g1 <- g11 <- z <- d_gamma <- numeric(n)
-  late <- if (is.null(entry)) logical(n) else entry - gamma > 0
+  log_time <- aft_log_time(family)
+  late <- if (is.null(entry)) {
+    logical(n)
+  } else if (log_time) {
+    entry - gamma > 0
+  } else {
+    is.finite(entry)
+  }
   if (any(late)) {
     shifted <- entry[late] - gamma
-    z[late] <- (log(shifted) - eta[late]) / sigma
+    z[late] <- ((if (log_time) log(shifted) else entry[late]) - eta[late]) / sigma
     pieces <- family$censor(z[late])
     g[late] <- -pieces$g
     g1[late] <- -pieces$d1
@@ -631,14 +696,17 @@ aft_log_between <- function(family, z1, z2) {
   out
 }
 
-# Newton-Raphson for the location-scale model of log(time), with the times already shifted by any
-# threshold. Starts from least squares on all the rows, taking each interval at the midpoint of its
-# log bounds, and halves the step whenever it lowers the log-likelihood. When the observed
-# information isn't positive definite, a ridge is added until it is.
+# Newton-Raphson for the location-scale model of log(time) (or of the time itself, for a family on
+# that scale), with the times already shifted by any threshold. Starts from least squares on all
+# the rows, taking each interval at the midpoint of its bounds on the model's scale, and halves the
+# step whenever it lowers the log-likelihood. When the observed information isn't positive
+# definite, a ridge is added until it is.
 aft_newton <- function(x, time, time2, code, w, family, fixed_scale, max_iter, tol,
                        entry = NULL) {
-  y <- log(time)
-  center <- ifelse(code == 3, (y + log(time2)) / 2, y)
+  log_time <- aft_log_time(family)
+  y <- if (log_time) log(time) else time
+  y2 <- if (log_time) log(time2) else time2
+  center <- ifelse(code == 3, (y + y2) / 2, y)
   start <- stats::lm.wfit(x, center, w)
   theta <- start$coefficients
   theta[is.na(theta)] <- 0
@@ -791,7 +859,9 @@ logLik.aft <- function(object, ...) {
 #'
 #' `as.data.frame()` gives one row per coefficient, including the intercept: the estimate (on the
 #' log-time scale, or a time ratio with `exponentiate = TRUE`), its standard error, the Wald
-#' statistic, the two-sided p-value, and the confidence limits.
+#' statistic, the two-sided p-value, and the confidence limits. For a location-scale distribution
+#' (`"extreme"`, `"logistic"`, or `"gaussian"`), the estimate is a difference in time, and
+#' `exponentiate = TRUE` gives an error.
 #'
 #' @param x An [aft()] fit.
 #' @param row.names,optional Unused, for compatibility with the generic.
@@ -824,6 +894,15 @@ as.data.frame.aft <- function(x,
                               conf_level = x$conf_level) {
   check_flag(exponentiate, "exponentiate")
   check_conf_level(conf_level)
+  if (exponentiate && x$dist %in% names(AFT_LOCATION_ERRORS)) {
+    stop(
+      sprintf(
+        "`exponentiate = TRUE` gives time ratios, which `dist = \"%s\"` doesn't have. %s",
+        x$dist, "Its coefficients are differences in time."
+      ),
+      call. = FALSE
+    )
+  }
   p <- length(x$coefficients)
   estimate <- x$coefficients
   std_error <- sqrt(diag(x$var))[seq_len(p)]
@@ -863,6 +942,10 @@ print.aft <- function(x, digits = getOption("digits"), ...) {
     statistic = table$statistic,
     p_value = table$p_value
   )
+  if (x$dist %in% names(AFT_LOCATION_ERRORS)) {
+    # A coefficient is a difference in time, with no time ratio.
+    coefs$time_ratio <- NULL
+  }
   rownames(coefs) <- table$term
   print(coefs, digits = max(3L, digits - 3L))
   short <- max(3L, digits - 4L)
@@ -915,6 +998,12 @@ print.aft <- function(x, digits = getOption("digits"), ...) {
 #' \eqn{\gamma + \exp(\eta + \sigma w_p)}, with \eqn{\gamma = 0} unless the model has a threshold.
 #' The mean is \eqn{\gamma + \int_0^\infty S(t) dt}, and the restricted mean is the same integral
 #' up to `tau`.
+#'
+#' For a location-scale distribution, \eqn{\eta} is the location of \eqn{T} itself. Survival is
+#' \eqn{S_0((t - \eta) / \sigma)}, the \eqn{p} quantile is \eqn{\eta + \sigma w_p}, and the mean
+#' is \eqn{\eta + \sigma E[\varepsilon]}. The restricted mean is still the area under the survival
+#' curve from 0 to `tau`. Quantiles and means can be 0 or negative there, so their confidence
+#' limits are plain Wald ones.
 #'
 #' Standard errors use the delta method with the full variance of the parameters (the
 #' coefficients, the log scale, the generalized gamma's \eqn{Q}, and the threshold). Confidence
@@ -1021,9 +1110,11 @@ aft_unpack <- function(object, theta) {
 }
 
 # Quantiles: log(q - gamma) = eta + sigma * w_p, with the delta method on that scale. A threshold
-# adds its own (time-scale) term to the variance of q.
+# adds its own (time-scale) term to the variance of q. For a family on the time itself,
+# q = eta + sigma * w_p, which can be 0 or negative, so its limits are plain Wald ones.
 aft_quantiles <- function(object, x, p, z) {
   family <- aft_fit_family(object)
+  log_time <- aft_log_time(family)
   v <- object$var
   k <- nrow(v)
   n_coef <- length(object$coefficients)
@@ -1034,6 +1125,18 @@ aft_quantiles <- function(object, x, p, z) {
   rows <- lapply(seq_len(nrow(x)), function(i) {
     eta <- sum(x[i, ] * object$coefficients)
     log_q <- eta + object$scale * w_p
+    if (!log_time) {
+      grad <- cbind(outer(rep(1, length(p)), x[i, ]), object$scale * w_p)
+      std_error <- sqrt(pmax(rowSums((grad %*% v) * grad), 0))
+      return(data.frame(
+        subject = i,
+        p = p,
+        estimate = log_q,
+        std_error = std_error,
+        conf_low = log_q - z * std_error,
+        conf_high = log_q + z * std_error
+      ))
+    }
     q <- exp(log_q)
     # Gradient of q itself in the parameters.
     grad <- matrix(0, length(p), k)
@@ -1067,6 +1170,7 @@ aft_quantiles <- function(object, x, p, z) {
 # so the uncertainty in Q moves it too.
 aft_curves <- function(object, x, times, type, z_alpha) {
   family <- aft_fit_family(object)
+  log_time <- aft_log_time(family)
   v <- object$var
   k <- nrow(v)
   n_coef <- length(object$coefficients)
@@ -1074,8 +1178,12 @@ aft_curves <- function(object, x, times, type, z_alpha) {
   rows <- lapply(seq_len(nrow(x)), function(i) {
     eta <- sum(x[i, ] * object$coefficients)
     shifted <- times - object$threshold
-    live <- shifted > 0
-    zs <- ifelse(live, (log(pmax(shifted, .Machine$double.xmin)) - eta) / sigma, -Inf)
+    live <- if (log_time) shifted > 0 else rep(TRUE, length(times))
+    zs <- if (log_time) {
+      ifelse(live, (log(pmax(shifted, .Machine$double.xmin)) - eta) / sigma, -Inf)
+    } else {
+      (times - eta) / sigma
+    }
     grad <- matrix(0, length(times), k)
     grad[, seq_len(n_coef)] <- -outer(rep(1 / sigma, length(times)), x[i, ])
     if (object$dist != "exponential") {
@@ -1121,14 +1229,26 @@ aft_curves <- function(object, x, times, type, z_alpha) {
 }
 
 # Means restricted to tau (tau = Inf gives the mean), with the delta method through a numerical
-# gradient in the parameters.
+# gradient in the parameters. For a family on the time itself, the mean is eta + sigma E[W] and
+# its limits are plain Wald ones, since it can be 0 or negative. The restricted mean is still the
+# area under the survival curve from 0 to tau.
 aft_means <- function(object, x, tau, z) {
   theta <- aft_theta(object)
   v <- object$var
+  log_time <- aft_log_time(aft_fit_family(object))
   mean_at <- function(theta, xi) {
     par <- aft_unpack(object, theta)
     family <- aft_family(object$dist, par$Q)
     eta <- sum(xi * par$beta)
+    if (!log_time) {
+      if (!is.finite(tau)) {
+        return(eta + par$sigma * family$error_mean)
+      }
+      s_at <- function(t) family$survival((t - eta) / par$sigma)
+      return(stats::integrate(
+        s_at, 0, tau, rel.tol = 1e-12, abs.tol = 0, subdivisions = 1000L
+      )$value)
+    }
     if (!is.finite(tau)) {
       return(par$gamma + exp(eta) * family$mean(par$sigma))
     }
@@ -1154,13 +1274,14 @@ aft_means <- function(object, x, tau, z) {
     }, numeric(1))
     std_error <- sqrt(max(drop(grad %*% v %*% grad), 0))
     se_log <- std_error / estimate
+    plain <- !log_time && !is.finite(tau)
     data.frame(
       subject = i,
       tau = tau,
       estimate = estimate,
       std_error = std_error,
-      conf_low = estimate * exp(-z * se_log),
-      conf_high = estimate * exp(z * se_log)
+      conf_low = if (plain) estimate - z * std_error else estimate * exp(-z * se_log),
+      conf_high = if (plain) estimate + z * std_error else estimate * exp(z * se_log)
     )
   })
   do.call(rbind, rows)
@@ -1173,8 +1294,9 @@ aft_means <- function(object, x, tau, z) {
 #' `residuals()` gives one of several kinds of residuals for each row the model was fit to.
 #'
 #' - `"response"`: the observed time minus the time predicted by the location,
-#'   \eqn{t - \gamma - \exp(\eta)}. For an interval-censored row, the observed time is the one
-#'   whose location fits the row best (see Details).
+#'   \eqn{t - \gamma - \exp(\eta)}, or \eqn{t - \eta} for a location-scale distribution. For an
+#'   interval-censored row, the observed time is the one whose location fits the row best (see
+#'   Details).
 #' - `"cox_snell"`: \eqn{-\log S(t)}, the fitted cumulative hazard at the observed time. With
 #'   delayed entry it's \eqn{\log S(\mathrm{start}) - \log S(t)}, the cumulative hazard since the
 #'   row came under observation. Needs a right-censored or counting-process response.
@@ -1236,11 +1358,15 @@ residuals.aft <- function(object,
   eta <- object$linear_predictors
   sigma <- object$scale
   code <- object$code
+  log_time <- aft_log_time(family)
   shifted <- object$time - object$threshold
   shifted2 <- object$time2 - object$threshold
-  y1 <- log(shifted)
-  y2 <- log(shifted2)
+  y1 <- if (log_time) log(shifted) else object$time
+  y2 <- if (log_time) log(shifted2) else object$time2
   if (type == "response") {
+    if (!log_time) {
+      return(aft_saturated(object, y1, y2, family)$center - eta)
+    }
     if (!any(code == 3)) {
       return(shifted - exp(eta))
     }
@@ -1318,7 +1444,8 @@ residuals.aft <- function(object,
 }
 
 # Each row's saturated log-likelihood on the z scale, the largest it can reach when the row gets
-# its own location, and the log time where it's reached. An exact row puts its time at the error's
+# its own location, and the log time (or the time, for a location-scale distribution) where it's
+# reached. An exact row puts its time at the error's
 # mode, z = 0, and a right- or left-censored row reaches probability 1 as its location runs off to
 # infinity. An interval-censored row puts the most probability it can between its bounds. With
 # w = (y2 - y1) / sigma, that's tanh(w / 4) for the logistic and 2 Phi(w / 2) - 1 for the normal
@@ -1328,6 +1455,7 @@ residuals.aft <- function(object,
 aft_saturated <- function(object, y1, y2, family) {
   code <- object$code
   sigma <- object$scale
+  error <- aft_error(object$dist)
   best <- ifelse(code == 1, family$event(0)$g, 0)
   center <- y1
   rows <- which(code == 3)
@@ -1337,13 +1465,13 @@ aft_saturated <- function(object, y1, y2, family) {
   a <- y1[rows]
   b <- y2[rows]
   w <- (b - a) / sigma
-  if (object$dist == "loglogistic") {
+  if (error == "loglogistic") {
     best[rows] <- log(tanh(w / 4))
     center[rows] <- (a + b) / 2
-  } else if (object$dist == "lognormal") {
+  } else if (error == "lognormal") {
     best[rows] <- stats::pchisq(w^2 / 4, 1, log.p = TRUE)
     center[rows] <- (a + b) / 2
-  } else if (object$dist %in% c("weibull", "exponential")) {
+  } else if (error %in% c("weibull", "exponential")) {
     c <- w / expm1(w)
     best[rows] <- -c + log(-expm1(-w))
     center[rows] <- a - sigma * log(c)
