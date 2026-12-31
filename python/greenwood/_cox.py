@@ -1363,7 +1363,7 @@ class CoxPH:
         bound = bind_fit_inputs(
             surv,
             data=data,
-            designs={"covariates": covariates},
+            designs={"covariates": covariates, "offset": offset},
             labels={
                 "weights": weights,
                 "strata": strata,
