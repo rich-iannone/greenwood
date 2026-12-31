@@ -11,22 +11,192 @@ import great_docs as gd
 gd.enable_tbl_preview(n_head=8, n_tail=3)
 ```
 
+```{=html}
+<style>
+.gw-fig { --gw-event: #2a78d6; --gw-window: #eb6834; --gw-entry: #1baf7a;
+  --gw-surface: #fcfeff; --gw-muted: rgba(0, 0, 0, 0.62); --gw-faint: rgba(0, 0, 0, 0.16);
+  --gw-box: rgba(0, 0, 0, 0.035);
+  margin: 1.5rem 0; }
+body.quarto-dark .gw-fig { --gw-surface: #1a1a1a; --gw-event: #3987e5; --gw-window: #d95926;
+  --gw-entry: #199e70;
+  --gw-muted: rgba(255, 255, 255, 0.66); --gw-faint: rgba(255, 255, 255, 0.2);
+  --gw-box: rgba(255, 255, 255, 0.05); }
+.gw-fig svg { display: block; width: 100%; height: auto; overflow: visible; }
+.gw-fig text { fill: currentColor; font-family: inherit; }
+.gw-fig .t-muted { fill: var(--gw-muted); }
+.gw-fig .t-mono {
+  font-family: var(--bs-font-monospace, ui-monospace, SFMono-Regular, Menlo, monospace); }
+.gw-fig .t-bold { font-weight: 600; }
+.gw-fig .ink { stroke: currentColor; fill: none; }
+.gw-fig .muted { stroke: var(--gw-muted); fill: none; }
+.gw-fig .faint { stroke: var(--gw-faint); fill: none; }
+.gw-fig .event { fill: var(--gw-event); stroke: none; }
+.gw-fig .event-line { stroke: var(--gw-event); fill: none; }
+.gw-fig .censor { fill: var(--gw-surface, Canvas); stroke: currentColor; }
+.gw-fig .window { fill: var(--gw-window); stroke: none; opacity: 0.45; }
+.gw-fig .window-line { stroke: var(--gw-window); fill: none; }
+.gw-fig .entry-line { stroke: var(--gw-entry); fill: none; }
+.gw-fig .box { fill: var(--gw-box); stroke: var(--gw-faint); }
+.gw-fig .arrowhead { fill: var(--gw-muted); }
+.gw-fig .arrowhead-window { fill: var(--gw-window); }
+body.quarto-dark .gw-fig .window { opacity: 0.75; }
+.gw-fig .group { fill: none; stroke: var(--gw-faint); stroke-dasharray: 5 5; }
+.gw-fig .solid-event { fill: var(--gw-event); stroke: none; }
+.gw-fig .solid-window { fill: var(--gw-window); stroke: none; }
+.gw-fig .solid-ink { fill: currentColor; stroke: none; }
+.gw-fig .area-event { fill: var(--gw-event); stroke: none; opacity: 0.3; }
+.gw-fig .area-window { fill: var(--gw-window); stroke: none; opacity: 0.32; }
+body.quarto-dark .gw-fig .area-event { opacity: 0.42; }
+body.quarto-dark .gw-fig .area-window { opacity: 0.45; }
+.gw-fig .chip { fill: var(--gw-box); stroke: var(--gw-muted); }
+.gw-fig .node { fill: var(--gw-surface, Canvas); stroke: var(--gw-muted); }
+.gw-fig .hit { fill: transparent; stroke: none; pointer-events: all; }
+.gw-fig .hit-line { stroke: transparent; fill: none; pointer-events: stroke; }
+.gw-fig [data-hk] { cursor: pointer; outline: none; }
+.gw-fig [data-hk]:focus-visible .chip, .gw-fig [data-hk]:focus-visible .box {
+  stroke: var(--gw-event); stroke-width: 2.5; }
+.gw-fig [data-k] { transition: opacity 0.2s ease; }
+.gw-fig svg.gw-hl [data-k]:not(.gw-on) { opacity: 0.14; }
+.gw-fig .reveal { opacity: 0; }
+.gw-fig svg.gw-hl .reveal:not(.gw-on) { opacity: 0; }
+.gw-fig svg.gw-hl .reveal.gw-on { opacity: 1; }
+@media screen and (prefers-reduced-motion: no-preference) {
+  .gw-fig.gw-armed .gw-draw { stroke-dasharray: 1 2; stroke-dashoffset: 1.01; }
+  .gw-fig.gw-armed .gw-rise, .gw-fig.gw-armed .gw-fade { opacity: 0; }
+  .gw-fig.gw-play .gw-draw {
+    animation: gw-draw var(--d, 0.7s) cubic-bezier(0.65, 0, 0.35, 1) var(--t, 0s) both; }
+  .gw-fig.gw-play .gw-rise {
+    animation: gw-rise var(--d, 0.6s) cubic-bezier(0.2, 0.8, 0.2, 1) var(--t, 0s) both; }
+  .gw-fig.gw-play .gw-fade { animation: gw-fade var(--d, 0.6s) ease-out var(--t, 0s) both; }
+}
+@keyframes gw-draw { from { stroke-dashoffset: 1.01; } to { stroke-dashoffset: 0; } }
+@keyframes gw-rise { from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; } }
+@keyframes gw-fade { from { opacity: 0; } to { opacity: 1; } }
+</style>
+<script>
+(function () {
+  if (window.gwFigures) { return; }
+  window.gwFigures = true;
+  var still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var lengths = { "gw-draw": 0.7, "gw-rise": 0.6, "gw-fade": 0.6 };
+  function seconds(el, name, fallback) {
+    var v = parseFloat(getComputedStyle(el).getPropertyValue(name));
+    return isNaN(v) ? fallback : v;
+  }
+  function play(fig) {
+    var end = 0;
+    fig.querySelectorAll(".gw-draw, .gw-rise, .gw-fade").forEach(function (el) {
+      var kind = ["gw-draw", "gw-rise", "gw-fade"].filter(function (c) {
+        return el.classList.contains(c);
+      })[0];
+      end = Math.max(end, seconds(el, "--t", 0) + seconds(el, "--d", lengths[kind]));
+    });
+    fig.classList.add("gw-play");
+    setTimeout(function () { fig.classList.remove("gw-armed", "gw-play"); }, 1000 * end + 200);
+  }
+  function link(fig) {
+    var svg = fig.querySelector("svg");
+    var keyed = fig.querySelectorAll("[data-k]");
+    function show(key) {
+      svg.classList.add("gw-hl");
+      keyed.forEach(function (el) {
+        el.classList.toggle("gw-on", el.getAttribute("data-k").split(" ").indexOf(key) !== -1);
+      });
+    }
+    function clear() {
+      svg.classList.remove("gw-hl");
+      keyed.forEach(function (el) { el.classList.remove("gw-on"); });
+    }
+    fig.querySelectorAll("[data-hk]").forEach(function (el) {
+      var key = el.getAttribute("data-hk");
+      el.addEventListener("mouseenter", function () { show(key); });
+      el.addEventListener("mouseleave", clear);
+      el.addEventListener("focus", function () { show(key); });
+      el.addEventListener("blur", clear);
+    });
+  }
+  function init() {
+    var seen = null;
+    if (!still && "IntersectionObserver" in window) {
+      seen = new IntersectionObserver(function (entries) {
+        entries.forEach(function (entry) {
+          if (entry.isIntersecting) { seen.unobserve(entry.target); play(entry.target); }
+        });
+      }, { threshold: 0.3 });
+    }
+    document.querySelectorAll(".gw-fig").forEach(function (fig) {
+      if (!fig.querySelector("svg")) { return; }
+      link(fig);
+      if (seen && fig.querySelector(".gw-draw, .gw-rise, .gw-fade")) {
+        fig.classList.add("gw-armed");
+        seen.observe(fig);
+      }
+    });
+  }
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init);
+  } else {
+    init();
+  }
+})();
+</script>
+```
+
 Competing risks describe a single transition from an initial state to one of several
 end states. Multi-state models generalize this to processes where subjects move through
 several states over time, possibly passing through intermediate ones. The classic example is
 the illness-death model: a subject starts healthy, may become ill, and may die either
 directly or after becoming ill. Greenwood estimates the transition and occupancy
 probabilities for such models with the Aalen-Johansen estimator. This page shows how to
-prepare multi-state data and interpret the results.
+prepare multi-state data and interpret the results. @fig-illness-death draws the model used
+here.
 
-```{mermaid}
-%%| label: fig-illness-death
-%%| fig-cap: "The illness-death model. Subjects can move from health to illness, and reach death from either state."
-flowchart LR
-    H[Healthy] --> I[Ill]
-    H --> D[Death]
-    I --> D
+::: {#fig-illness-death}
+```{=html}
+<div class="gw-fig">
+<svg viewBox="0 0 720 370" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="The illness-death model: healthy to ill, and death from either state">
+<defs><marker id="gw-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="arrowhead" d="M0,0 L10,5 L0,10 z"/></marker><marker id="gw-arrow-window" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path class="arrowhead-window" d="M0,0 L10,5 L0,10 z"/></marker></defs>
+<g class="gw-rise" style="--t:0.1s" data-k="hi hd">
+<rect x="30" y="40" width="190" height="64" rx="10" class="box" stroke-width="1.5"/>
+<text x="125.0" y="67.0" font-size="14" text-anchor="middle" class="t-bold">Healthy</text>
+<text x="125.0" y="87.0" font-size="12.5" text-anchor="middle" class="t-muted">state mgus</text>
+</g>
+<g class="gw-rise" style="--t:0.4s" data-k="hi id">
+<rect x="500" y="40" width="190" height="64" rx="10" class="box" stroke-width="1.5"/>
+<text x="595.0" y="67.0" font-size="14" text-anchor="middle" class="t-bold">Ill</text>
+<text x="595.0" y="87.0" font-size="12.5" text-anchor="middle" class="t-muted">state pcm</text>
+</g>
+<g class="gw-rise" style="--t:0.7s" data-k="hd id">
+<rect x="265" y="226" width="190" height="64" rx="10" class="box" stroke-width="1.5"/>
+<text x="360.0" y="253.0" font-size="14" text-anchor="middle" class="t-bold">Death</text>
+<text x="360.0" y="273.0" font-size="12.5" text-anchor="middle" class="t-muted">absorbing</text>
+</g>
+<g class="gw-fade" style="--t:0.25s" data-k="hi" data-hk="hi" tabindex="0">
+<line x1="222.0" y1="72.0" x2="498.0" y2="72.0" class="hit-line" stroke-width="18" stroke-linecap="round"/>
+<line x1="222.0" y1="72.0" x2="498.0" y2="72.0" class="muted" stroke-width="1.8" stroke-linecap="round" marker-end="url(#gw-arrow)"/>
+<text x="360.0" y="62.0" font-size="12.5" text-anchor="middle" class="t-muted" transform="rotate(0.0 360.0 62.0)">progression</text>
+</g>
+<g class="gw-fade" style="--t:0.55s" data-k="hd" data-hk="hd" tabindex="0">
+<line x1="140.0" y1="106.0" x2="300.0" y2="224.0" class="hit-line" stroke-width="18" stroke-linecap="round"/>
+<line x1="140.0" y1="106.0" x2="300.0" y2="224.0" class="muted" stroke-width="1.8" stroke-linecap="round" marker-end="url(#gw-arrow)"/>
+<text x="225.9" y="157.0" font-size="12.5" text-anchor="middle" class="t-muted" transform="rotate(36.4 225.9 157.0)">death without progression</text>
+</g>
+<g class="gw-fade" style="--t:0.85s" data-k="id" data-hk="id" tabindex="0">
+<line x1="580.0" y1="106.0" x2="420.0" y2="224.0" class="hit-line" stroke-width="18" stroke-linecap="round"/>
+<line x1="580.0" y1="106.0" x2="420.0" y2="224.0" class="muted" stroke-width="1.8" stroke-linecap="round" marker-end="url(#gw-arrow)"/>
+<text x="494.1" y="157.0" font-size="12.5" text-anchor="middle" class="t-muted" transform="rotate(-36.4 494.1 157.0)">death after progression</text>
+</g>
+<text x="20.0" y="318.0" font-size="12.5" text-anchor="start" class="t-muted">At each time, the occupancy probabilities give the chance of being in each state,</text>
+<text x="20.0" y="336.0" font-size="12.5" text-anchor="start" class="t-muted">and the three always sum to 1.</text>
+<text x="20.0" y="360.0" font-size="12" text-anchor="start" class="t-muted">Hover a transition to trace it.</text>
+</svg>
+</div>
 ```
+
+The illness-death model. Subjects can move from health to illness, and reach death from either
+state.
+:::
 
 ## Preparing multi-state data
 
@@ -34,7 +204,147 @@ A multi-state analysis needs one row per period a subject spends in a state. Eac
 the interval `(start, stop]`, the state occupied during it, and the state transitioned to at
 the end, or a censoring marker if none. A subject who becomes ill and then dies contributes
 two rows: one for the healthy period ending in the illness transition, and one for the ill
-period ending in death.
+period ending in death. @fig-ms-rows shows the rows for four kinds of subject.
+
+::: {#fig-ms-rows}
+```{=html}
+<div class="gw-fig">
+<svg viewBox="0 0 720 388" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Four subjects' paths through the illness-death model and the rows they contribute">
+<defs><marker id="gw-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="arrowhead" d="M0,0 L10,5 L0,10 z"/></marker><marker id="gw-arrow-window" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path class="arrowhead-window" d="M0,0 L10,5 L0,10 z"/></marker></defs>
+<text x="470.0" y="48.0" font-size="13" text-anchor="middle" class="t-muted">start</text>
+<text x="520.0" y="48.0" font-size="13" text-anchor="middle" class="t-muted">stop</text>
+<text x="580.0" y="48.0" font-size="13" text-anchor="middle" class="t-muted">state</text>
+<text x="650.0" y="48.0" font-size="13" text-anchor="middle" class="t-muted">event</text>
+<line x1="440.0" y1="57.0" x2="712.0" y2="57.0" class="faint" stroke-width="1.2" stroke-linecap="round"/>
+<text x="96.0" y="95.0" font-size="13.5" text-anchor="end">Subject A</text>
+<g data-k="r0" data-hk="r0" tabindex="0">
+<rect x="110.0" y="79.0" width="100.0" height="22.0" class="hit"/>
+<line x1="110.0" y1="90.0" x2="210.0" y2="90.0" class="ink gw-draw" stroke-width="4" stroke-linecap="round" pathLength="1" style="--t:0.1s;--d:0.45s"/>
+<line x1="210.0" y1="81.0" x2="210.0" y2="99.0" class="ink" stroke-width="2.5" stroke-linecap="round"/>
+</g>
+<g data-k="r0" data-hk="r0" tabindex="0">
+<g class="gw-rise" style="--t:1.2s">
+<rect x="440.0" y="62.0" width="272.0" height="22.0" class="hit"/>
+<text x="470.0" y="78.0" font-size="13" text-anchor="middle" class="t-mono">0</text>
+<text x="520.0" y="78.0" font-size="13" text-anchor="middle" class="t-mono">40</text>
+<text x="580.0" y="78.0" font-size="13" text-anchor="middle" class="t-mono">"mgus"</text>
+<text x="650.0" y="78.0" font-size="13" text-anchor="middle" class="t-mono">"pcm"</text>
+</g>
+</g>
+<g data-k="r1" data-hk="r1" tabindex="0">
+<rect x="210.0" y="79.0" width="75.0" height="22.0" class="hit"/>
+<line x1="210.0" y1="90.0" x2="285.0" y2="90.0" class="window-line gw-draw" stroke-width="4" stroke-linecap="round" pathLength="1" style="--t:0.6s;--d:0.45s"/>
+<g class="gw-fade" style="--t:1.1s">
+<circle cx="285.0" cy="90.0" r="7" class="event"/>
+</g>
+</g>
+<g data-k="r1" data-hk="r1" tabindex="0">
+<g class="gw-rise" style="--t:1.28s">
+<rect x="440.0" y="86.0" width="272.0" height="22.0" class="hit"/>
+<text x="470.0" y="102.0" font-size="13" text-anchor="middle" class="t-mono">40</text>
+<text x="520.0" y="102.0" font-size="13" text-anchor="middle" class="t-mono">70</text>
+<text x="580.0" y="102.0" font-size="13" text-anchor="middle" class="t-mono">"pcm"</text>
+<text x="650.0" y="102.0" font-size="13" text-anchor="middle" class="t-mono">"death"</text>
+</g>
+</g>
+<text x="96.0" y="145.0" font-size="13.5" text-anchor="end">Subject B</text>
+<g data-k="r2" data-hk="r2" tabindex="0">
+<rect x="110.0" y="129.0" width="225.0" height="22.0" class="hit"/>
+<line x1="110.0" y1="140.0" x2="335.0" y2="140.0" class="ink gw-draw" stroke-width="4" stroke-linecap="round" pathLength="1" style="--t:0.1s;--d:0.45s"/>
+<g class="gw-fade" style="--t:0.6s">
+<circle cx="335.0" cy="140.0" r="7" class="event"/>
+</g>
+</g>
+<g data-k="r2" data-hk="r2" tabindex="0">
+<g class="gw-rise" style="--t:1.36s">
+<rect x="440.0" y="124.0" width="272.0" height="22.0" class="hit"/>
+<text x="470.0" y="140.0" font-size="13" text-anchor="middle" class="t-mono">0</text>
+<text x="520.0" y="140.0" font-size="13" text-anchor="middle" class="t-mono">90</text>
+<text x="580.0" y="140.0" font-size="13" text-anchor="middle" class="t-mono">"mgus"</text>
+<text x="650.0" y="140.0" font-size="13" text-anchor="middle" class="t-mono">"death"</text>
+</g>
+</g>
+<text x="96.0" y="195.0" font-size="13.5" text-anchor="end">Subject C</text>
+<g data-k="r3" data-hk="r3" tabindex="0">
+<rect x="110.0" y="179.0" width="137.5" height="22.0" class="hit"/>
+<line x1="110.0" y1="190.0" x2="247.5" y2="190.0" class="ink gw-draw" stroke-width="4" stroke-linecap="round" pathLength="1" style="--t:0.1s;--d:0.45s"/>
+<line x1="247.5" y1="181.0" x2="247.5" y2="199.0" class="ink" stroke-width="2.5" stroke-linecap="round"/>
+</g>
+<g data-k="r3" data-hk="r3" tabindex="0">
+<g class="gw-rise" style="--t:1.44s">
+<rect x="440.0" y="162.0" width="272.0" height="22.0" class="hit"/>
+<text x="470.0" y="178.0" font-size="13" text-anchor="middle" class="t-mono">0</text>
+<text x="520.0" y="178.0" font-size="13" text-anchor="middle" class="t-mono">55</text>
+<text x="580.0" y="178.0" font-size="13" text-anchor="middle" class="t-mono">"mgus"</text>
+<text x="650.0" y="178.0" font-size="13" text-anchor="middle" class="t-mono">"pcm"</text>
+</g>
+</g>
+<g data-k="r4" data-hk="r4" tabindex="0">
+<rect x="247.5" y="179.0" width="112.5" height="22.0" class="hit"/>
+<line x1="247.5" y1="190.0" x2="360.0" y2="190.0" class="window-line gw-draw" stroke-width="4" stroke-linecap="round" pathLength="1" style="--t:0.6s;--d:0.45s"/>
+<g class="gw-fade" style="--t:1.1s">
+<circle cx="360.0" cy="190.0" r="7" class="censor" stroke-width="2.5"/>
+</g>
+</g>
+<g data-k="r4" data-hk="r4" tabindex="0">
+<g class="gw-rise" style="--t:1.52s">
+<rect x="440.0" y="186.0" width="272.0" height="22.0" class="hit"/>
+<text x="470.0" y="202.0" font-size="13" text-anchor="middle" class="t-mono">55</text>
+<text x="520.0" y="202.0" font-size="13" text-anchor="middle" class="t-mono">100</text>
+<text x="580.0" y="202.0" font-size="13" text-anchor="middle" class="t-mono">"pcm"</text>
+<text x="650.0" y="202.0" font-size="13" text-anchor="middle" class="t-mono t-muted">None</text>
+</g>
+</g>
+<text x="96.0" y="245.0" font-size="13.5" text-anchor="end">Subject D</text>
+<g data-k="r5" data-hk="r5" tabindex="0">
+<rect x="110.0" y="229.0" width="300.0" height="22.0" class="hit"/>
+<line x1="110.0" y1="240.0" x2="410.0" y2="240.0" class="ink gw-draw" stroke-width="4" stroke-linecap="round" pathLength="1" style="--t:0.1s;--d:0.45s"/>
+<g class="gw-fade" style="--t:0.6s">
+<circle cx="410.0" cy="240.0" r="7" class="censor" stroke-width="2.5"/>
+</g>
+</g>
+<g data-k="r5" data-hk="r5" tabindex="0">
+<g class="gw-rise" style="--t:1.6s">
+<rect x="440.0" y="224.0" width="272.0" height="22.0" class="hit"/>
+<text x="470.0" y="240.0" font-size="13" text-anchor="middle" class="t-mono">0</text>
+<text x="520.0" y="240.0" font-size="13" text-anchor="middle" class="t-mono">120</text>
+<text x="580.0" y="240.0" font-size="13" text-anchor="middle" class="t-mono">"mgus"</text>
+<text x="650.0" y="240.0" font-size="13" text-anchor="middle" class="t-mono t-muted">None</text>
+</g>
+</g>
+<line x1="110.0" y1="284.0" x2="410.0" y2="284.0" class="muted" stroke-width="1.5" stroke-linecap="round"/>
+<line x1="110.0" y1="284.0" x2="110.0" y2="290.0" class="muted" stroke-width="1.5" stroke-linecap="round"/>
+<text x="110.0" y="306.0" font-size="13" text-anchor="middle" class="t-muted">0</text>
+<line x1="160.0" y1="284.0" x2="160.0" y2="290.0" class="muted" stroke-width="1.5" stroke-linecap="round"/>
+<text x="160.0" y="306.0" font-size="13" text-anchor="middle" class="t-muted">20</text>
+<line x1="210.0" y1="284.0" x2="210.0" y2="290.0" class="muted" stroke-width="1.5" stroke-linecap="round"/>
+<text x="210.0" y="306.0" font-size="13" text-anchor="middle" class="t-muted">40</text>
+<line x1="260.0" y1="284.0" x2="260.0" y2="290.0" class="muted" stroke-width="1.5" stroke-linecap="round"/>
+<text x="260.0" y="306.0" font-size="13" text-anchor="middle" class="t-muted">60</text>
+<line x1="310.0" y1="284.0" x2="310.0" y2="290.0" class="muted" stroke-width="1.5" stroke-linecap="round"/>
+<text x="310.0" y="306.0" font-size="13" text-anchor="middle" class="t-muted">80</text>
+<line x1="360.0" y1="284.0" x2="360.0" y2="290.0" class="muted" stroke-width="1.5" stroke-linecap="round"/>
+<text x="360.0" y="306.0" font-size="13" text-anchor="middle" class="t-muted">100</text>
+<line x1="410.0" y1="284.0" x2="410.0" y2="290.0" class="muted" stroke-width="1.5" stroke-linecap="round"/>
+<text x="410.0" y="306.0" font-size="13" text-anchor="middle" class="t-muted">120</text>
+<text x="260.0" y="322.0" font-size="13" text-anchor="middle" class="t-muted">Months</text>
+<line x1="20.0" y1="349.0" x2="38.0" y2="349.0" class="ink" stroke-width="3" stroke-linecap="round"/>
+<text x="46.0" y="354.0" font-size="13" text-anchor="start">In mgus</text>
+<line x1="123.8" y1="349.0" x2="141.8" y2="349.0" class="window-line" stroke-width="3" stroke-linecap="round"/>
+<text x="149.8" y="354.0" font-size="13" text-anchor="start">In pcm</text>
+<circle cx="227.2" cy="349.0" r="6" class="event"/>
+<text x="246.2" y="354.0" font-size="13" text-anchor="start">Death</text>
+<circle cx="316.2" cy="349.0" r="6" class="censor" stroke-width="2.5"/>
+<text x="335.2" y="354.0" font-size="13" text-anchor="start">Censored</text>
+<text x="20.0" y="378.0" font-size="12" text-anchor="start" class="t-muted">Hover a row or a stretch of follow-up.</text>
+</svg>
+</div>
+```
+
+Multi-state rows for four subjects. A subject who progresses has a row in `"mgus"` that ends
+with the `"pcm"` transition, and a row in `"pcm"` that ends in death or censoring. A subject
+who never progresses has a single row. `None` marks a row that ends without a transition.
+:::
 
 We build this from `mgus2`, treating progression as the intermediate "pcm" state and death
 as the absorbing state.
