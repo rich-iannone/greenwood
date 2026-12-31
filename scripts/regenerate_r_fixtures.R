@@ -526,6 +526,98 @@ cox_diag_fixture <- function(ties) {
 write_json_fixture(cox_diag_fixture("breslow"), "cox_diag_breslow")
 write_json_fixture(cox_diag_fixture("efron"), "cox_diag_efron")
 
+# An offset() term and the exact partial likelihood. The offset model is fit to the 181 lung rows
+# with meal.cal, and predicts for the first five rows of lung (the third has no meal.cal) and two
+# new subjects. The exact fits use lung's days, its follow-up in weeks (up to 8 deaths a week),
+# weeks within ph.ecog strata, and the days split at day 200 into (start, stop] rows. survfit()'s
+# std.err is the survival's, the curve times the cumulative hazard's.
+# The counting-process exact fit comes back without its class, so the pieces are read directly.
+cox_offset_exact_fixture <- function() {
+  fit_summary <- function(cm) {
+    list(
+      coef = unname(cm$coefficients),
+      se = unname(sqrt(diag(cm$var))),
+      loglik_null = cm$loglik[1],
+      loglik = cm$loglik[2],
+      score = unname(cm$score),
+      wald = unname(cm$wald.test)
+    )
+  }
+  curves <- function(cm, newdata, times) {
+    sf <- summary(survfit(cm, newdata = newdata), times = times)
+    list(
+      times = times,
+      surv = lapply(seq_len(nrow(newdata)), function(i) unname(as.matrix(sf$surv)[, i])),
+      std_err = lapply(seq_len(nrow(newdata)), function(i) unname(as.matrix(sf$std.err)[, i]))
+    )
+  }
+  zph <- function(cm, transform) {
+    z <- cox.zph(cm, transform = transform, global = TRUE)
+    list(chisq = unname(z$table[, "chisq"]), p = unname(z$table[, "p"]))
+  }
+
+  offset_fit <- coxph(Surv(time, status) ~ age + offset(log(meal.cal)), data = lung)
+  new_subjects <- data.frame(age = c(60, 70), meal.cal = c(1000, 500))
+  conc <- summary(offset_fit)$concordance
+  offset_part <- c(
+    fit_summary(offset_fit),
+    list(
+      means = unname(offset_fit$means),
+      lp = unname(predict(offset_fit, type = "lp")),
+      martingale = unname(residuals(offset_fit, "martingale")),
+      concordance = unname(conc["C"]),
+      concordance_se = unname(conc["se(C)"]),
+      newdata_lp = unname(predict(offset_fit, newdata = lung[1:5, ], type = "lp")),
+      newdata_risk = unname(predict(offset_fit, newdata = lung[1:5, ], type = "risk")),
+      curves = curves(offset_fit, new_subjects, c(100, 300, 500))
+    )
+  )
+  strata_fit <- coxph(
+    Surv(time, status) ~ age + sex + offset(log(meal.cal)) + strata(inst), data = lung,
+    ties = "breslow"
+  )
+
+  weeks <- lung
+  weeks$week <- ceiling(weeks$time / 7)
+  exact_fit <- coxph(Surv(time, status) ~ age + sex, data = lung, ties = "exact")
+  bh <- basehaz(exact_fit, centered = FALSE)
+  conc <- summary(exact_fit)$concordance
+  exact <- c(
+    fit_summary(exact_fit),
+    list(
+      basehaz_time = bh$time,
+      basehaz_cumhaz = bh$hazard,
+      martingale = unname(residuals(exact_fit, "martingale")),
+      deviance = unname(residuals(exact_fit, "deviance")),
+      concordance = unname(conc["C"]),
+      concordance_se = unname(conc["se(C)"]),
+      zph_km = zph(exact_fit, "km"),
+      zph_identity = zph(exact_fit, "identity"),
+      curves = curves(exact_fit, data.frame(age = c(50, 70), sex = c(1, 2)), c(100, 300, 500))
+    )
+  )
+  week_fit <- coxph(Surv(week, status) ~ age + sex, data = weeks, ties = "exact")
+  week_strata_fit <- coxph(
+    Surv(week, status) ~ age + sex + strata(ph.ecog), data = weeks, ties = "exact"
+  )
+  split <- survSplit(Surv(time, status) ~ ., data = lung, cut = 200, episode = "episode")
+  counting_fit <- coxph(Surv(tstart, time, status) ~ age + sex, data = split, ties = "exact")
+
+  list(
+    offset = offset_part,
+    offset_strata = fit_summary(strata_fit),
+    exact = exact,
+    exact_weeks = c(
+      fit_summary(week_fit),
+      list(curves = curves(week_fit, data.frame(age = 60, sex = 1), c(20, 40, 60)))
+    ),
+    exact_weeks_strata = fit_summary(week_strata_fit),
+    exact_counting = fit_summary(counting_fit)
+  )
+}
+
+write_json_fixture(cox_offset_exact_fixture(), "cox_offset_exact")
+
 # The proportional-hazards test within windows of follow-up (cox_zph(breaks=)). cox.zph() has no
 # windows, so this applies its score test to coxph.detail()'s contributions at the event times in
 # each window, with time centred over the window's deaths. Over all of follow-up it's cox.zph()'s
