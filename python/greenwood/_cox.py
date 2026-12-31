@@ -1715,6 +1715,15 @@ class CoxPH:
         self._event = event
         self._weight = weight
         self._risk_multiplier = risk_multiplier
+        self._offset = offset_values
+        self._has_offset = has_offset
+        self._offset_label = (
+            None
+            if not has_offset
+            else "given as values"
+            if self._offset_spec is None
+            else " + ".join(t[2:-1] for t in split_terms(bound.designs["offset"]))
+        )
         self._strata_groups = strata_groups
         self._strata_labels = strata_labels
         self._strata_display = strata_display
