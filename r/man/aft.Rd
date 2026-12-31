@@ -18,10 +18,11 @@ aft(
 )
 }
 \arguments{
-\item{formula}{A formula with a right-, left-, or interval-censored \code{\link[=Surv]{Surv()}} response on the left
-and the covariates on the right, such as \code{Surv(time, status) ~ age + sex} or
-\code{Surv(lower, upper, type = "interval2") ~ age + sex}. Factors are coded with treatment
-contrasts, and an intercept is always included.}
+\item{formula}{A formula with a right-, left-, or interval-censored or counting-process \code{\link[=Surv]{Surv()}}
+response on the left and the covariates on the right, such as \code{Surv(time, status) ~ age + sex},
+\code{Surv(lower, upper, type = "interval2") ~ age + sex}, or
+\code{Surv(entry, time, status) ~ age + sex}. Factors are coded with treatment contrasts, and an
+intercept is always included.}
 
 \item{data}{A data frame holding the variables in \code{formula}.}
 
@@ -95,6 +96,13 @@ its bounds. An interval with a lower bound of 0 or less is left-censored at its 
 one whose bounds are equal is an exact time. With \code{type = "interval2"}, a missing upper bound
 makes the row right-censored and a missing lower bound makes it left-censored. With a threshold,
 \eqn{t_{(1)}} is the smallest lower bound (or upper bound, for a left-censored row).
+
+A counting-process response, \code{Surv(start, stop, event)}, has delayed entry (left truncation): a
+row comes under observation at its \code{start} time, so only subjects who survived that long could
+be seen. Its likelihood is that of a right-censored row at \code{stop}, divided by the survival
+\eqn{S(\mathrm{start})}. A subject followed over several rows, as with covariates that change
+over time, gets the same fit as one row from its first start to its last stop. With a
+threshold, a start time at or before \eqn{\gamma} is the same as no delay.
 }
 \examples{
 lung <- data.frame(
@@ -123,4 +131,8 @@ visit <- ifelse(lung$status == 2, floor((lung$time - 1) / 90) * 90, lung$time)
 lung$lower <- visit
 lung$upper <- ifelse(lung$status == 2, visit + 90, NA)
 aft(Surv(lower, upper, type = "interval2") ~ age + sex, data = lung)
+
+# Subjects who came under observation some days after diagnosis
+lung$entry <- c(0, 30, 120, 0, 60, 200, 0, 90, 0, 45, 0, 100, 300, 0, 150)
+aft(Surv(entry, time, status) ~ age + sex, data = lung)
 }
