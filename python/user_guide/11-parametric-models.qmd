@@ -20,6 +20,138 @@ fit more efficiently. Greenwood provides these as accelerated failure time model
 how covariates stretch or compress the time scale. This page shows how to fit them and how to read
 their coefficients.
 
+```{=html}
+<style>
+.gw-fig { --gw-event: #2a78d6; --gw-window: #eb6834; --gw-entry: #1baf7a;
+  --gw-surface: #fcfeff; --gw-muted: rgba(0, 0, 0, 0.62); --gw-faint: rgba(0, 0, 0, 0.16);
+  --gw-box: rgba(0, 0, 0, 0.035);
+  margin: 1.5rem 0; }
+body.quarto-dark .gw-fig { --gw-surface: #1a1a1a; --gw-event: #3987e5; --gw-window: #d95926;
+  --gw-entry: #199e70;
+  --gw-muted: rgba(255, 255, 255, 0.66); --gw-faint: rgba(255, 255, 255, 0.2);
+  --gw-box: rgba(255, 255, 255, 0.05); }
+.gw-fig svg { display: block; width: 100%; height: auto; overflow: visible; }
+.gw-fig text { fill: currentColor; font-family: inherit; }
+.gw-fig .t-muted { fill: var(--gw-muted); }
+.gw-fig .t-mono {
+  font-family: var(--bs-font-monospace, ui-monospace, SFMono-Regular, Menlo, monospace); }
+.gw-fig .t-bold { font-weight: 600; }
+.gw-fig .ink { stroke: currentColor; fill: none; }
+.gw-fig .muted { stroke: var(--gw-muted); fill: none; }
+.gw-fig .faint { stroke: var(--gw-faint); fill: none; }
+.gw-fig .event { fill: var(--gw-event); stroke: none; }
+.gw-fig .event-line { stroke: var(--gw-event); fill: none; }
+.gw-fig .censor { fill: var(--gw-surface, Canvas); stroke: currentColor; }
+.gw-fig .window { fill: var(--gw-window); stroke: none; opacity: 0.45; }
+.gw-fig .window-line { stroke: var(--gw-window); fill: none; }
+.gw-fig .entry-line { stroke: var(--gw-entry); fill: none; }
+.gw-fig .box { fill: var(--gw-box); stroke: var(--gw-faint); }
+.gw-fig .arrowhead { fill: var(--gw-muted); }
+.gw-fig .arrowhead-window { fill: var(--gw-window); }
+body.quarto-dark .gw-fig .window { opacity: 0.75; }
+.gw-fig .group { fill: none; stroke: var(--gw-faint); stroke-dasharray: 5 5; }
+.gw-fig .solid-event { fill: var(--gw-event); stroke: none; }
+.gw-fig .solid-window { fill: var(--gw-window); stroke: none; }
+.gw-fig .solid-ink { fill: currentColor; stroke: none; }
+.gw-fig .area-event { fill: var(--gw-event); stroke: none; opacity: 0.3; }
+.gw-fig .area-window { fill: var(--gw-window); stroke: none; opacity: 0.32; }
+body.quarto-dark .gw-fig .area-event { opacity: 0.42; }
+body.quarto-dark .gw-fig .area-window { opacity: 0.45; }
+.gw-fig .chip { fill: var(--gw-box); stroke: var(--gw-muted); }
+.gw-fig .node { fill: var(--gw-surface, Canvas); stroke: var(--gw-muted); }
+.gw-fig .hit { fill: transparent; stroke: none; pointer-events: all; }
+.gw-fig .hit-line { stroke: transparent; fill: none; pointer-events: stroke; }
+.gw-fig [data-hk] { cursor: pointer; outline: none; }
+.gw-fig [data-hk]:focus-visible .chip, .gw-fig [data-hk]:focus-visible .box {
+  stroke: var(--gw-event); stroke-width: 2.5; }
+.gw-fig [data-k] { transition: opacity 0.2s ease; }
+.gw-fig svg.gw-hl [data-k]:not(.gw-on) { opacity: 0.14; }
+.gw-fig .reveal { opacity: 0; }
+.gw-fig svg.gw-hl .reveal:not(.gw-on) { opacity: 0; }
+.gw-fig svg.gw-hl .reveal.gw-on { opacity: 1; }
+@media screen and (prefers-reduced-motion: no-preference) {
+  .gw-fig.gw-armed .gw-draw { stroke-dasharray: 1 2; stroke-dashoffset: 1.01; }
+  .gw-fig.gw-armed .gw-rise, .gw-fig.gw-armed .gw-fade { opacity: 0; }
+  .gw-fig.gw-play .gw-draw {
+    animation: gw-draw var(--d, 0.7s) cubic-bezier(0.65, 0, 0.35, 1) var(--t, 0s) both; }
+  .gw-fig.gw-play .gw-rise {
+    animation: gw-rise var(--d, 0.6s) cubic-bezier(0.2, 0.8, 0.2, 1) var(--t, 0s) both; }
+  .gw-fig.gw-play .gw-fade { animation: gw-fade var(--d, 0.6s) ease-out var(--t, 0s) both; }
+}
+@keyframes gw-draw { from { stroke-dashoffset: 1.01; } to { stroke-dashoffset: 0; } }
+@keyframes gw-rise { from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; } }
+@keyframes gw-fade { from { opacity: 0; } to { opacity: 1; } }
+</style>
+<script>
+(function () {
+  if (window.gwFigures) { return; }
+  window.gwFigures = true;
+  var still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var lengths = { "gw-draw": 0.7, "gw-rise": 0.6, "gw-fade": 0.6 };
+  function seconds(el, name, fallback) {
+    var v = parseFloat(getComputedStyle(el).getPropertyValue(name));
+    return isNaN(v) ? fallback : v;
+  }
+  function play(fig) {
+    var end = 0;
+    fig.querySelectorAll(".gw-draw, .gw-rise, .gw-fade").forEach(function (el) {
+      var kind = ["gw-draw", "gw-rise", "gw-fade"].filter(function (c) {
+        return el.classList.contains(c);
+      })[0];
+      end = Math.max(end, seconds(el, "--t", 0) + seconds(el, "--d", lengths[kind]));
+    });
+    fig.classList.add("gw-play");
+    setTimeout(function () { fig.classList.remove("gw-armed", "gw-play"); }, 1000 * end + 200);
+  }
+  function link(fig) {
+    var svg = fig.querySelector("svg");
+    var keyed = fig.querySelectorAll("[data-k]");
+    function show(key) {
+      svg.classList.add("gw-hl");
+      keyed.forEach(function (el) {
+        el.classList.toggle("gw-on", el.getAttribute("data-k").split(" ").indexOf(key) !== -1);
+      });
+    }
+    function clear() {
+      svg.classList.remove("gw-hl");
+      keyed.forEach(function (el) { el.classList.remove("gw-on"); });
+    }
+    fig.querySelectorAll("[data-hk]").forEach(function (el) {
+      var key = el.getAttribute("data-hk");
+      el.addEventListener("mouseenter", function () { show(key); });
+      el.addEventListener("mouseleave", clear);
+      el.addEventListener("focus", function () { show(key); });
+      el.addEventListener("blur", clear);
+    });
+  }
+  function init() {
+    var seen = null;
+    if (!still && "IntersectionObserver" in window) {
+      seen = new IntersectionObserver(function (entries) {
+        entries.forEach(function (entry) {
+          if (entry.isIntersecting) { seen.unobserve(entry.target); play(entry.target); }
+        });
+      }, { threshold: 0.3 });
+    }
+    document.querySelectorAll(".gw-fig").forEach(function (fig) {
+      if (!fig.querySelector("svg")) { return; }
+      link(fig);
+      if (seen && fig.querySelector(".gw-draw, .gw-rise, .gw-fade")) {
+        fig.classList.add("gw-armed");
+        seen.observe(fig);
+      }
+    });
+  }
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init);
+  } else {
+    init();
+  }
+})();
+</script>
+```
+
 We work from the `lung` outcomes. The response `death` is an `Outcome` that names the follow-up
 time column and the event indicator column. Every model on this page reads those columns from the
 data passed as `data=` at fit time. Models with covariates use the equivalent formula
@@ -122,7 +254,59 @@ that covariates act by multiplying the time scale: a covariate might make time p
 halving survival, or twice as slowly, doubling it. This is a different and often more intuitive
 framing than the Cox model's multiplication of hazards. The model is fit by maximum likelihood, and
 it includes an intercept because it estimates the actual location of the survival distribution, not
-just relative effects.
+just relative effects. @fig-aft-ph sets the two framings side by side.
+
+::: {#fig-aft-ph}
+```{=html}
+<div class="gw-fig">
+<svg viewBox="0 0 720 298" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="An AFT effect stretches the time axis, while a proportional-hazards effect scales the hazard">
+<defs><marker id="gw-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="arrowhead" d="M0,0 L10,5 L0,10 z"/></marker><marker id="gw-arrow-window" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path class="arrowhead-window" d="M0,0 L10,5 L0,10 z"/></marker></defs>
+<text x="200.0" y="24.0" font-size="14" text-anchor="middle" class="t-bold">Accelerated failure time</text>
+<text x="200.0" y="42.0" font-size="12.5" text-anchor="middle" class="t-muted">every time is multiplied by 2</text>
+<text x="560.0" y="24.0" font-size="14" text-anchor="middle" class="t-bold">Proportional hazards</text>
+<text x="560.0" y="42.0" font-size="12.5" text-anchor="middle" class="t-muted">the hazard is halved at every time</text>
+<line x1="70.0" y1="230.0" x2="330.0" y2="230.0" class="muted" stroke-width="1.5" stroke-linecap="round"/>
+<line x1="70.0" y1="60.0" x2="70.0" y2="230.0" class="muted" stroke-width="1.5" stroke-linecap="round"/>
+<line x1="65.0" y1="230.0" x2="70.0" y2="230.0" class="muted" stroke-width="1.5" stroke-linecap="round"/><text x="61.0" y="234.0" font-size="12.5" text-anchor="end" class="t-muted">0</text>
+<line x1="65.0" y1="145.0" x2="70.0" y2="145.0" class="muted" stroke-width="1.5" stroke-linecap="round"/><text x="61.0" y="149.0" font-size="12.5" text-anchor="end" class="t-muted">0.5</text>
+<line x1="65.0" y1="60.0" x2="70.0" y2="60.0" class="muted" stroke-width="1.5" stroke-linecap="round"/><text x="61.0" y="64.0" font-size="12.5" text-anchor="end" class="t-muted">1</text>
+<path d="M70.0,60.0 L71.7,60.2 L73.5,60.8 L75.2,61.7 L76.9,63.0 L78.7,64.6 L80.4,66.5 L82.1,68.8 L83.9,71.3 L85.6,74.0 L87.3,77.0 L89.1,80.1 L90.8,83.4 L92.5,86.9 L94.3,90.4 L96.0,94.0 L97.7,97.6 L99.5,101.3 L101.2,105.0 L102.9,108.7 L104.7,112.3 L106.4,115.9 L108.1,119.5 L109.9,122.9 L111.6,126.3 L113.3,129.7 L115.1,132.9 L116.8,136.1 L118.5,139.1 L120.3,142.1 L122.0,145.0 L123.7,147.8 L125.5,150.5 L127.2,153.1 L128.9,155.6 L130.7,158.0 L132.4,160.3 L134.1,162.6 L135.9,164.7 L137.6,166.8 L139.3,168.8 L141.1,170.7 L142.8,172.6 L144.5,174.3 L146.3,176.1 L148.0,177.7 L149.7,179.3 L151.5,180.8 L153.2,182.2 L154.9,183.7 L156.7,185.0 L158.4,186.3 L160.1,187.5 L161.9,188.7 L163.6,189.9 L165.3,191.0 L167.1,192.1 L168.8,193.1 L170.5,194.1 L172.3,195.1 L174.0,196.0 L175.7,196.9 L177.5,197.7 L179.2,198.6 L180.9,199.4 L182.7,200.1 L184.4,200.9 L186.1,201.6 L187.9,202.3 L189.6,203.0 L191.3,203.6 L193.1,204.2 L194.8,204.9 L196.5,205.4 L198.3,206.0 L200.0,206.6 L201.7,207.1 L203.5,207.6 L205.2,208.1 L206.9,208.6 L208.7,209.0 L210.4,209.5 L212.1,209.9 L213.9,210.4 L215.6,210.8 L217.3,211.2 L219.1,211.6 L220.8,211.9 L222.5,212.3 L224.3,212.7 L226.0,213.0 L227.7,213.3 L229.5,213.7 L231.2,214.0 L232.9,214.3 L234.7,214.6 L236.4,214.9 L238.1,215.2 L239.9,215.4 L241.6,215.7 L243.3,216.0 L245.1,216.2 L246.8,216.5 L248.5,216.7 L250.3,216.9 L252.0,217.2 L253.7,217.4 L255.5,217.6 L257.2,217.8 L258.9,218.0 L260.7,218.2 L262.4,218.4 L264.1,218.6 L265.9,218.8 L267.6,219.0 L269.3,219.2 L271.1,219.3 L272.8,219.5 L274.5,219.7 L276.3,219.8 L278.0,220.0 L279.7,220.2 L281.5,220.3 L283.2,220.5 L284.9,220.6 L286.7,220.7 L288.4,220.9 L290.1,221.0 L291.9,221.1 L293.6,221.3 L295.3,221.4 L297.1,221.5 L298.8,221.7 L300.5,221.8 L302.3,221.9 L304.0,222.0 L305.7,222.1 L307.5,222.2 L309.2,222.3 L310.9,222.4 L312.7,222.5 L314.4,222.6 L316.1,222.7 L317.9,222.8 L319.6,222.9 L321.3,223.0 L323.1,223.1 L324.8,223.2 L326.5,223.3 L328.3,223.4 L330.0,223.5" class="ink gw-draw" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" pathLength="1" style="--t:0.1s;--d:0.9s"/>
+<path d="M70.0,60.0 L71.7,60.0 L73.5,60.2 L75.2,60.4 L76.9,60.8 L78.7,61.2 L80.4,61.7 L82.1,62.3 L83.9,63.0 L85.6,63.7 L87.3,64.6 L89.1,65.5 L90.8,66.5 L92.5,67.6 L94.3,68.8 L96.0,70.0 L97.7,71.3 L99.5,72.6 L101.2,74.0 L102.9,75.5 L104.7,77.0 L106.4,78.6 L108.1,80.1 L109.9,81.8 L111.6,83.4 L113.3,85.1 L115.1,86.9 L116.8,88.6 L118.5,90.4 L120.3,92.2 L122.0,94.0 L123.7,95.8 L125.5,97.6 L127.2,99.5 L128.9,101.3 L130.7,103.2 L132.4,105.0 L134.1,106.8 L135.9,108.7 L137.6,110.5 L139.3,112.3 L141.1,114.1 L142.8,115.9 L144.5,117.7 L146.3,119.5 L148.0,121.2 L149.7,122.9 L151.5,124.6 L153.2,126.3 L154.9,128.0 L156.7,129.7 L158.4,131.3 L160.1,132.9 L161.9,134.5 L163.6,136.1 L165.3,137.6 L167.1,139.1 L168.8,140.6 L170.5,142.1 L172.3,143.6 L174.0,145.0 L175.7,146.4 L177.5,147.8 L179.2,149.1 L180.9,150.5 L182.7,151.8 L184.4,153.1 L186.1,154.3 L187.9,155.6 L189.6,156.8 L191.3,158.0 L193.1,159.2 L194.8,160.3 L196.5,161.5 L198.3,162.6 L200.0,163.7 L201.7,164.7 L203.5,165.8 L205.2,166.8 L206.9,167.8 L208.7,168.8 L210.4,169.8 L212.1,170.7 L213.9,171.7 L215.6,172.6 L217.3,173.5 L219.1,174.3 L220.8,175.2 L222.5,176.1 L224.3,176.9 L226.0,177.7 L227.7,178.5 L229.5,179.3 L231.2,180.0 L232.9,180.8 L234.7,181.5 L236.4,182.2 L238.1,183.0 L239.9,183.7 L241.6,184.3 L243.3,185.0 L245.1,185.7 L246.8,186.3 L248.5,186.9 L250.3,187.5 L252.0,188.2 L253.7,188.7 L255.5,189.3 L257.2,189.9 L258.9,190.5 L260.7,191.0 L262.4,191.6 L264.1,192.1 L265.9,192.6 L267.6,193.1 L269.3,193.6 L271.1,194.1 L272.8,194.6 L274.5,195.1 L276.3,195.5 L278.0,196.0 L279.7,196.4 L281.5,196.9 L283.2,197.3 L284.9,197.7 L286.7,198.2 L288.4,198.6 L290.1,199.0 L291.9,199.4 L293.6,199.8 L295.3,200.1 L297.1,200.5 L298.8,200.9 L300.5,201.3 L302.3,201.6 L304.0,202.0 L305.7,202.3 L307.5,202.6 L309.2,203.0 L310.9,203.3 L312.7,203.6 L314.4,203.9 L316.1,204.2 L317.9,204.6 L319.6,204.9 L321.3,205.1 L323.1,205.4 L324.8,205.7 L326.5,206.0 L328.3,206.3 L330.0,206.6" class="event-line gw-draw" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" pathLength="1" style="--t:0.4s;--d:0.9s"/>
+<text x="200.0" y="252.0" font-size="12.5" text-anchor="middle" class="t-muted">Time</text>
+<line x1="430.0" y1="230.0" x2="690.0" y2="230.0" class="muted" stroke-width="1.5" stroke-linecap="round"/>
+<line x1="430.0" y1="60.0" x2="430.0" y2="230.0" class="muted" stroke-width="1.5" stroke-linecap="round"/>
+<line x1="425.0" y1="230.0" x2="430.0" y2="230.0" class="muted" stroke-width="1.5" stroke-linecap="round"/><text x="421.0" y="234.0" font-size="12.5" text-anchor="end" class="t-muted">0</text>
+<line x1="425.0" y1="145.0" x2="430.0" y2="145.0" class="muted" stroke-width="1.5" stroke-linecap="round"/><text x="421.0" y="149.0" font-size="12.5" text-anchor="end" class="t-muted">0.5</text>
+<line x1="425.0" y1="60.0" x2="430.0" y2="60.0" class="muted" stroke-width="1.5" stroke-linecap="round"/><text x="421.0" y="64.0" font-size="12.5" text-anchor="end" class="t-muted">1</text>
+<path d="M430.0,60.0 L431.7,60.2 L433.5,60.8 L435.2,61.7 L436.9,63.0 L438.7,64.6 L440.4,66.5 L442.1,68.8 L443.9,71.3 L445.6,74.0 L447.3,77.0 L449.1,80.1 L450.8,83.4 L452.5,86.9 L454.3,90.4 L456.0,94.0 L457.7,97.6 L459.5,101.3 L461.2,105.0 L462.9,108.7 L464.7,112.3 L466.4,115.9 L468.1,119.5 L469.9,122.9 L471.6,126.3 L473.3,129.7 L475.1,132.9 L476.8,136.1 L478.5,139.1 L480.3,142.1 L482.0,145.0 L483.7,147.8 L485.5,150.5 L487.2,153.1 L488.9,155.6 L490.7,158.0 L492.4,160.3 L494.1,162.6 L495.9,164.7 L497.6,166.8 L499.3,168.8 L501.1,170.7 L502.8,172.6 L504.5,174.3 L506.3,176.1 L508.0,177.7 L509.7,179.3 L511.5,180.8 L513.2,182.2 L514.9,183.7 L516.7,185.0 L518.4,186.3 L520.1,187.5 L521.9,188.7 L523.6,189.9 L525.3,191.0 L527.1,192.1 L528.8,193.1 L530.5,194.1 L532.3,195.1 L534.0,196.0 L535.7,196.9 L537.5,197.7 L539.2,198.6 L540.9,199.4 L542.7,200.1 L544.4,200.9 L546.1,201.6 L547.9,202.3 L549.6,203.0 L551.3,203.6 L553.1,204.2 L554.8,204.9 L556.5,205.4 L558.3,206.0 L560.0,206.6 L561.7,207.1 L563.5,207.6 L565.2,208.1 L566.9,208.6 L568.7,209.0 L570.4,209.5 L572.1,209.9 L573.9,210.4 L575.6,210.8 L577.3,211.2 L579.1,211.6 L580.8,211.9 L582.5,212.3 L584.3,212.7 L586.0,213.0 L587.7,213.3 L589.5,213.7 L591.2,214.0 L592.9,214.3 L594.7,214.6 L596.4,214.9 L598.1,215.2 L599.9,215.4 L601.6,215.7 L603.3,216.0 L605.1,216.2 L606.8,216.5 L608.5,216.7 L610.3,216.9 L612.0,217.2 L613.7,217.4 L615.5,217.6 L617.2,217.8 L618.9,218.0 L620.7,218.2 L622.4,218.4 L624.1,218.6 L625.9,218.8 L627.6,219.0 L629.3,219.2 L631.1,219.3 L632.8,219.5 L634.5,219.7 L636.3,219.8 L638.0,220.0 L639.7,220.2 L641.5,220.3 L643.2,220.5 L644.9,220.6 L646.7,220.7 L648.4,220.9 L650.1,221.0 L651.9,221.1 L653.6,221.3 L655.3,221.4 L657.1,221.5 L658.8,221.7 L660.5,221.8 L662.3,221.9 L664.0,222.0 L665.7,222.1 L667.5,222.2 L669.2,222.3 L670.9,222.4 L672.7,222.5 L674.4,222.6 L676.1,222.7 L677.9,222.8 L679.6,222.9 L681.3,223.0 L683.1,223.1 L684.8,223.2 L686.5,223.3 L688.3,223.4 L690.0,223.5" class="ink gw-draw" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" pathLength="1" style="--t:0.1s;--d:0.9s"/>
+<path d="M430.0,60.0 L431.7,60.1 L433.5,60.4 L435.2,60.8 L436.9,61.5 L438.7,62.3 L440.4,63.3 L442.1,64.4 L443.9,65.7 L445.6,67.2 L447.3,68.7 L449.1,70.4 L450.8,72.2 L452.5,74.0 L454.3,75.9 L456.0,77.9 L457.7,80.0 L459.5,82.1 L461.2,84.2 L462.9,86.4 L464.7,88.6 L466.4,90.7 L468.1,92.9 L469.9,95.1 L471.6,97.3 L473.3,99.4 L475.1,101.5 L476.8,103.6 L478.5,105.7 L480.3,107.8 L482.0,109.8 L483.7,111.8 L485.5,113.7 L487.2,115.6 L488.9,117.5 L490.7,119.4 L492.4,121.2 L494.1,122.9 L495.9,124.7 L497.6,126.3 L499.3,128.0 L501.1,129.6 L502.8,131.2 L504.5,132.7 L506.3,134.2 L508.0,135.7 L509.7,137.1 L511.5,138.5 L513.2,139.9 L514.9,141.2 L516.7,142.5 L518.4,143.8 L520.1,145.0 L521.9,146.3 L523.6,147.4 L525.3,148.6 L527.1,149.7 L528.8,150.8 L530.5,151.9 L532.3,152.9 L534.0,154.0 L535.7,155.0 L537.5,156.0 L539.2,156.9 L540.9,157.8 L542.7,158.8 L544.4,159.7 L546.1,160.5 L547.9,161.4 L549.6,162.2 L551.3,163.0 L553.1,163.8 L554.8,164.6 L556.5,165.4 L558.3,166.1 L560.0,166.9 L561.7,167.6 L563.5,168.3 L565.2,169.0 L566.9,169.6 L568.7,170.3 L570.4,171.0 L572.1,171.6 L573.9,172.2 L575.6,172.8 L577.3,173.4 L579.1,174.0 L580.8,174.6 L582.5,175.1 L584.3,175.7 L586.0,176.2 L587.7,176.8 L589.5,177.3 L591.2,177.8 L592.9,178.3 L594.7,178.8 L596.4,179.3 L598.1,179.8 L599.9,180.2 L601.6,180.7 L603.3,181.2 L605.1,181.6 L606.8,182.0 L608.5,182.5 L610.3,182.9 L612.0,183.3 L613.7,183.7 L615.5,184.1 L617.2,184.5 L618.9,184.9 L620.7,185.3 L622.4,185.6 L624.1,186.0 L625.9,186.4 L627.6,186.7 L629.3,187.1 L631.1,187.4 L632.8,187.8 L634.5,188.1 L636.3,188.4 L638.0,188.8 L639.7,189.1 L641.5,189.4 L643.2,189.7 L644.9,190.0 L646.7,190.3 L648.4,190.6 L650.1,190.9 L651.9,191.2 L653.6,191.5 L655.3,191.8 L657.1,192.1 L658.8,192.3 L660.5,192.6 L662.3,192.9 L664.0,193.1 L665.7,193.4 L667.5,193.6 L669.2,193.9 L670.9,194.1 L672.7,194.4 L674.4,194.6 L676.1,194.9 L677.9,195.1 L679.6,195.3 L681.3,195.6 L683.1,195.8 L684.8,196.0 L686.5,196.2 L688.3,196.4 L690.0,196.7" class="event-line gw-draw" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" pathLength="1" style="--t:0.4s;--d:0.9s"/>
+<text x="560.0" y="252.0" font-size="12.5" text-anchor="middle" class="t-muted">Time</text>
+<g class="gw-fade" style="--t:1.3s">
+<line x1="103.0" y1="102.5" x2="127.0" y2="102.5" class="muted" stroke-width="1.8" stroke-linecap="round" marker-end="url(#gw-arrow)"/>
+<text x="138.0" y="106.5" font-size="12" text-anchor="start">× 2</text>
+<line x1="125.0" y1="145.0" x2="171.0" y2="145.0" class="muted" stroke-width="1.8" stroke-linecap="round" marker-end="url(#gw-arrow)"/>
+<text x="182.0" y="149.0" font-size="12" text-anchor="start">× 2</text>
+<line x1="163.1" y1="187.5" x2="247.1" y2="187.5" class="muted" stroke-width="1.8" stroke-linecap="round" marker-end="url(#gw-arrow)"/>
+<text x="258.1" y="191.5" font-size="12" text-anchor="start">× 2</text>
+<line x1="471.6" y1="123.3" x2="471.6" y2="101.3" class="muted" stroke-width="1.8" stroke-linecap="round" marker-end="url(#gw-arrow)"/>
+<line x1="513.2" y1="179.2" x2="513.2" y2="143.9" class="muted" stroke-width="1.8" stroke-linecap="round" marker-end="url(#gw-arrow)"/>
+<line x1="575.6" y1="207.8" x2="575.6" y2="176.8" class="muted" stroke-width="1.8" stroke-linecap="round" marker-end="url(#gw-arrow)"/>
+</g>
+<text x="30.0" y="145.0" font-size="13" text-anchor="middle" class="t-muted" transform="rotate(-90 30.0 145.0)">Survival</text>
+<line x1="70.0" y1="281.0" x2="88.0" y2="281.0" class="ink" stroke-width="3" stroke-linecap="round"/>
+<text x="96.0" y="286.0" font-size="13" text-anchor="start">Baseline S₀(t)</text>
+<line x1="225.6" y1="281.0" x2="243.6" y2="281.0" class="event-line" stroke-width="3" stroke-linecap="round"/>
+<text x="251.6" y="286.0" font-size="13" text-anchor="start">With the covariate</text>
+</svg>
+</div>
+```
+
+Two ways a covariate can act. In an accelerated failure time model it stretches the time axis, so
+every survival time is multiplied by the same factor. In a proportional hazards model it scales
+the hazard, which moves the curve up by a different amount at each time. With a Weibull baseline,
+stretching time is the same as scaling the hazard by another factor, so a Weibull AFT model is
+also a proportional hazards model.
+:::
 
 You fit one by naming a distribution. The Weibull is the default and the most common choice.
 
@@ -159,6 +343,70 @@ Greenwood supports four parametric distributions, each giving a different hazard
 remaining parsimonious.
 - log-normal: hazard rises then falls (many peak early). Good for disease incidence.
 - log-logistic: similar to log-normal but with heavier tails.
+
+@fig-hazard-shapes draws the hazard of each one.
+
+::: {#fig-hazard-shapes}
+```{=html}
+<div class="gw-fig">
+<svg viewBox="0 0 720 210" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="The hazard shapes of the four AFT distributions">
+<defs><marker id="gw-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="arrowhead" d="M0,0 L10,5 L0,10 z"/></marker><marker id="gw-arrow-window" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path class="arrowhead-window" d="M0,0 L10,5 L0,10 z"/></marker></defs>
+<text x="12.0" y="120.0" font-size="13" text-anchor="middle" class="t-muted" transform="rotate(-90 12.0 120.0)">Hazard</text>
+<clipPath id="gw-clip-hazard-0"><rect x="30.0" y="56.0" width="150.0" height="126.0" class="" stroke-width="0"/></clipPath>
+<text x="105.0" y="22.0" font-size="14" text-anchor="middle" class="t-bold">Exponential</text>
+<text x="105.0" y="40.0" font-size="12.5" text-anchor="middle" class="t-muted">constant</text>
+<line x1="30.0" y1="180.0" x2="180.0" y2="180.0" class="muted" stroke-width="1.5" stroke-linecap="round"/>
+<line x1="30.0" y1="60.0" x2="30.0" y2="180.0" class="muted" stroke-width="1.5" stroke-linecap="round"/>
+<text x="105.0" y="200.0" font-size="12.5" text-anchor="middle" class="t-muted">Time</text>
+<g clip-path="url(#gw-clip-hazard-0)">
+<path d="M31.0,120.0 L31.9,120.0 L32.9,120.0 L33.8,120.0 L34.7,120.0 L35.7,120.0 L36.6,120.0 L37.5,120.0 L38.5,120.0 L39.4,120.0 L40.3,120.0 L41.2,120.0 L42.2,120.0 L43.1,120.0 L44.0,120.0 L45.0,120.0 L45.9,120.0 L46.8,120.0 L47.8,120.0 L48.7,120.0 L49.6,120.0 L50.6,120.0 L51.5,120.0 L52.4,120.0 L53.3,120.0 L54.3,120.0 L55.2,120.0 L56.1,120.0 L57.1,120.0 L58.0,120.0 L58.9,120.0 L59.9,120.0 L60.8,120.0 L61.7,120.0 L62.7,120.0 L63.6,120.0 L64.5,120.0 L65.5,120.0 L66.4,120.0 L67.3,120.0 L68.2,120.0 L69.2,120.0 L70.1,120.0 L71.0,120.0 L72.0,120.0 L72.9,120.0 L73.8,120.0 L74.8,120.0 L75.7,120.0 L76.6,120.0 L77.6,120.0 L78.5,120.0 L79.4,120.0 L80.4,120.0 L81.3,120.0 L82.2,120.0 L83.2,120.0 L84.1,120.0 L85.0,120.0 L85.9,120.0 L86.9,120.0 L87.8,120.0 L88.7,120.0 L89.7,120.0 L90.6,120.0 L91.5,120.0 L92.5,120.0 L93.4,120.0 L94.3,120.0 L95.3,120.0 L96.2,120.0 L97.1,120.0 L98.0,120.0 L99.0,120.0 L99.9,120.0 L100.8,120.0 L101.8,120.0 L102.7,120.0 L103.6,120.0 L104.6,120.0 L105.5,120.0 L106.4,120.0 L107.4,120.0 L108.3,120.0 L109.2,120.0 L110.2,120.0 L111.1,120.0 L112.0,120.0 L113.0,120.0 L113.9,120.0 L114.8,120.0 L115.7,120.0 L116.7,120.0 L117.6,120.0 L118.5,120.0 L119.5,120.0 L120.4,120.0 L121.3,120.0 L122.3,120.0 L123.2,120.0 L124.1,120.0 L125.1,120.0 L126.0,120.0 L126.9,120.0 L127.9,120.0 L128.8,120.0 L129.7,120.0 L130.6,120.0 L131.6,120.0 L132.5,120.0 L133.4,120.0 L134.4,120.0 L135.3,120.0 L136.2,120.0 L137.2,120.0 L138.1,120.0 L139.0,120.0 L140.0,120.0 L140.9,120.0 L141.8,120.0 L142.8,120.0 L143.7,120.0 L144.6,120.0 L145.5,120.0 L146.5,120.0 L147.4,120.0 L148.3,120.0 L149.3,120.0 L150.2,120.0 L151.1,120.0 L152.1,120.0 L153.0,120.0 L153.9,120.0 L154.9,120.0 L155.8,120.0 L156.7,120.0 L157.6,120.0 L158.6,120.0 L159.5,120.0 L160.4,120.0 L161.4,120.0 L162.3,120.0 L163.2,120.0 L164.2,120.0 L165.1,120.0 L166.0,120.0 L167.0,120.0 L167.9,120.0 L168.8,120.0 L169.8,120.0 L170.7,120.0 L171.6,120.0 L172.6,120.0 L173.5,120.0 L174.4,120.0 L175.3,120.0 L176.3,120.0 L177.2,120.0 L178.1,120.0 L179.1,120.0 L180.0,120.0" class="event-line gw-draw" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" pathLength="1" style="--t:0.15s;--d:0.8s"/>
+</g>
+<clipPath id="gw-clip-hazard-1"><rect x="210.0" y="56.0" width="150.0" height="126.0" class="" stroke-width="0"/></clipPath>
+<text x="285.0" y="22.0" font-size="14" text-anchor="middle" class="t-bold">Weibull</text>
+<text x="285.0" y="40.0" font-size="12.5" text-anchor="middle" class="t-muted">falls or rises</text>
+<line x1="210.0" y1="180.0" x2="360.0" y2="180.0" class="muted" stroke-width="1.5" stroke-linecap="round"/>
+<line x1="210.0" y1="60.0" x2="210.0" y2="180.0" class="muted" stroke-width="1.5" stroke-linecap="round"/>
+<text x="285.0" y="200.0" font-size="12.5" text-anchor="middle" class="t-muted">Time</text>
+<g clip-path="url(#gw-clip-hazard-1)">
+<path d="M211.0,93.9 L211.9,113.9 L212.9,123.5 L213.8,129.5 L214.7,133.8 L215.7,137.0 L216.6,139.5 L217.5,141.6 L218.4,143.3 L219.4,144.8 L220.3,146.2 L221.2,147.3 L222.2,148.3 L223.1,149.2 L224.0,150.1 L225.0,150.8 L225.9,151.5 L226.8,152.2 L227.8,152.8 L228.7,153.3 L229.6,153.8 L230.6,154.3 L231.5,154.8 L232.4,155.2 L233.3,155.6 L234.3,156.0 L235.2,156.3 L236.1,156.7 L237.1,157.0 L238.0,157.3 L238.9,157.6 L239.9,157.9 L240.8,158.2 L241.7,158.4 L242.7,158.7 L243.6,158.9 L244.5,159.1 L245.5,159.3 L246.4,159.6 L247.3,159.8 L248.2,160.0 L249.2,160.2 L250.1,160.3 L251.0,160.5 L252.0,160.7 L252.9,160.9 L253.8,161.0 L254.8,161.2 L255.7,161.3 L256.6,161.5 L257.6,161.6 L258.5,161.8 L259.4,161.9 L260.4,162.1 L261.3,162.2 L262.2,162.3 L263.1,162.4 L264.1,162.6 L265.0,162.7 L265.9,162.8 L266.9,162.9 L267.8,163.0 L268.7,163.1 L269.7,163.2 L270.6,163.3 L271.5,163.4 L272.5,163.5 L273.4,163.6 L274.3,163.7 L275.3,163.8 L276.2,163.9 L277.1,164.0 L278.1,164.1 L279.0,164.2 L279.9,164.3 L280.8,164.3 L281.8,164.4 L282.7,164.5 L283.6,164.6 L284.6,164.7 L285.5,164.7 L286.4,164.8 L287.4,164.9 L288.3,165.0 L289.2,165.0 L290.2,165.1 L291.1,165.2 L292.0,165.2 L292.9,165.3 L293.9,165.4 L294.8,165.4 L295.7,165.5 L296.7,165.6 L297.6,165.6 L298.5,165.7 L299.5,165.7 L300.4,165.8 L301.3,165.9 L302.3,165.9 L303.2,166.0 L304.1,166.0 L305.1,166.1 L306.0,166.1 L306.9,166.2 L307.9,166.2 L308.8,166.3 L309.7,166.3 L310.6,166.4 L311.6,166.4 L312.5,166.5 L313.4,166.5 L314.4,166.6 L315.3,166.6 L316.2,166.7 L317.2,166.7 L318.1,166.8 L319.0,166.8 L320.0,166.9 L320.9,166.9 L321.8,167.0 L322.8,167.0 L323.7,167.0 L324.6,167.1 L325.5,167.1 L326.5,167.2 L327.4,167.2 L328.3,167.2 L329.3,167.3 L330.2,167.3 L331.1,167.4 L332.1,167.4 L333.0,167.4 L333.9,167.5 L334.9,167.5 L335.8,167.6 L336.7,167.6 L337.6,167.6 L338.6,167.7 L339.5,167.7 L340.4,167.7 L341.4,167.8 L342.3,167.8 L343.2,167.8 L344.2,167.9 L345.1,167.9 L346.0,167.9 L347.0,168.0 L347.9,168.0 L348.8,168.0 L349.8,168.1 L350.7,168.1 L351.6,168.1 L352.6,168.2 L353.5,168.2 L354.4,168.2 L355.3,168.3 L356.3,168.3 L357.2,168.3 L358.1,168.3 L359.1,168.4 L360.0,168.4" class="event-line gw-draw" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" pathLength="1" style="--t:0.4s;--d:0.8s"/>
+</g>
+<text x="320.0" y="154.5" font-size="12" text-anchor="middle" class="t-muted">shape 0.6</text>
+<g clip-path="url(#gw-clip-hazard-1)">
+<path d="M211.0,177.6 L211.9,176.0 L212.9,174.5 L213.8,173.1 L214.7,171.8 L215.7,170.6 L216.6,169.3 L217.5,168.1 L218.4,167.0 L219.4,165.8 L220.3,164.7 L221.2,163.6 L222.2,162.6 L223.1,161.5 L224.0,160.5 L225.0,159.4 L225.9,158.4 L226.8,157.4 L227.8,156.4 L228.7,155.4 L229.6,154.4 L230.6,153.5 L231.5,152.5 L232.4,151.6 L233.3,150.6 L234.3,149.7 L235.2,148.8 L236.1,147.9 L237.1,146.9 L238.0,146.0 L238.9,145.1 L239.9,144.2 L240.8,143.4 L241.7,142.5 L242.7,141.6 L243.6,140.7 L244.5,139.8 L245.5,139.0 L246.4,138.1 L247.3,137.3 L248.2,136.4 L249.2,135.6 L250.1,134.7 L251.0,133.9 L252.0,133.1 L252.9,132.2 L253.8,131.4 L254.8,130.6 L255.7,129.7 L256.6,128.9 L257.6,128.1 L258.5,127.3 L259.4,126.5 L260.4,125.7 L261.3,124.9 L262.2,124.1 L263.1,123.3 L264.1,122.5 L265.0,121.7 L265.9,120.9 L266.9,120.1 L267.8,119.4 L268.7,118.6 L269.7,117.8 L270.6,117.0 L271.5,116.2 L272.5,115.5 L273.4,114.7 L274.3,113.9 L275.3,113.2 L276.2,112.4 L277.1,111.7 L278.1,110.9 L279.0,110.1 L279.9,109.4 L280.8,108.6 L281.8,107.9 L282.7,107.1 L283.6,106.4 L284.6,105.7 L285.5,104.9 L286.4,104.2 L287.4,103.4 L288.3,102.7 L289.2,102.0 L290.2,101.2 L291.1,100.5 L292.0,99.8 L292.9,99.0 L293.9,98.3 L294.8,97.6 L295.7,96.9 L296.7,96.1 L297.6,95.4 L298.5,94.7 L299.5,94.0 L300.4,93.3 L301.3,92.6 L302.3,91.8 L303.2,91.1 L304.1,90.4 L305.1,89.7 L306.0,89.0 L306.9,88.3 L307.9,87.6 L308.8,86.9 L309.7,86.2 L310.6,85.5 L311.6,84.8 L312.5,84.1 L313.4,83.4 L314.4,82.7 L315.3,82.0 L316.2,81.3 L317.2,80.6 L318.1,79.9 L319.0,79.3 L320.0,78.6 L320.9,77.9 L321.8,77.2 L322.8,76.5 L323.7,75.8 L324.6,75.1 L325.5,74.5 L326.5,73.8 L327.4,73.1 L328.3,72.4 L329.3,71.7 L330.2,71.1 L331.1,70.4 L332.1,69.7 L333.0,69.1 L333.9,68.4 L334.9,67.7 L335.8,67.0 L336.7,66.4 L337.6,65.7 L338.6,65.0 L339.5,64.4 L340.4,63.7 L341.4,63.0 L342.3,62.4 L343.2,61.7 L344.2,61.1 L345.1,60.4 L346.0,59.7 L347.0,59.1 L347.9,58.4 L348.8,57.8 L349.8,57.1 L350.7,56.5 L351.6,55.8 L352.6,55.1 L353.5,54.5 L354.4,53.8 L355.3,53.2 L356.3,52.5 L357.2,51.9 L358.1,51.2 L359.1,50.6 L360.0,50.0" class="window-line gw-draw" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" pathLength="1" style="--t:0.55s;--d:0.8s"/>
+</g>
+<text x="317.5" y="99.0" font-size="12" text-anchor="start" class="t-muted">shape 1.8</text>
+<clipPath id="gw-clip-hazard-2"><rect x="390.0" y="56.0" width="150.0" height="126.0" class="" stroke-width="0"/></clipPath>
+<text x="465.0" y="22.0" font-size="14" text-anchor="middle" class="t-bold">Log-normal</text>
+<text x="465.0" y="40.0" font-size="12.5" text-anchor="middle" class="t-muted">rises, then falls</text>
+<line x1="390.0" y1="180.0" x2="540.0" y2="180.0" class="muted" stroke-width="1.5" stroke-linecap="round"/>
+<line x1="390.0" y1="60.0" x2="390.0" y2="180.0" class="muted" stroke-width="1.5" stroke-linecap="round"/>
+<text x="465.0" y="200.0" font-size="12.5" text-anchor="middle" class="t-muted">Time</text>
+<g clip-path="url(#gw-clip-hazard-2)">
+<path d="M391.0,180.0 L391.9,180.0 L392.9,180.0 L393.8,180.0 L394.7,180.0 L395.7,180.0 L396.6,179.9 L397.5,179.8 L398.4,179.5 L399.4,179.1 L400.3,178.6 L401.2,177.7 L402.2,176.7 L403.1,175.4 L404.0,173.8 L405.0,172.0 L405.9,170.0 L406.8,167.7 L407.8,165.3 L408.7,162.8 L409.6,160.1 L410.6,157.3 L411.5,154.5 L412.4,151.7 L413.4,148.8 L414.3,145.9 L415.2,143.0 L416.1,140.2 L417.1,137.5 L418.0,134.7 L418.9,132.1 L419.9,129.5 L420.8,127.0 L421.7,124.6 L422.7,122.3 L423.6,120.0 L424.5,117.8 L425.5,115.7 L426.4,113.7 L427.3,111.8 L428.2,110.0 L429.2,108.2 L430.1,106.6 L431.0,105.0 L432.0,103.4 L432.9,102.0 L433.8,100.6 L434.8,99.3 L435.7,98.0 L436.6,96.8 L437.6,95.7 L438.5,94.6 L439.4,93.6 L440.4,92.6 L441.3,91.7 L442.2,90.8 L443.1,90.0 L444.1,89.2 L445.0,88.4 L445.9,87.7 L446.9,87.1 L447.8,86.5 L448.7,85.9 L449.7,85.3 L450.6,84.8 L451.5,84.3 L452.5,83.8 L453.4,83.4 L454.3,83.0 L455.3,82.6 L456.2,82.3 L457.1,81.9 L458.1,81.6 L459.0,81.3 L459.9,81.1 L460.8,80.8 L461.8,80.6 L462.7,80.4 L463.6,80.2 L464.6,80.0 L465.5,79.9 L466.4,79.7 L467.4,79.6 L468.3,79.5 L469.2,79.4 L470.2,79.3 L471.1,79.2 L472.0,79.1 L472.9,79.1 L473.9,79.0 L474.8,79.0 L475.7,78.9 L476.7,78.9 L477.6,78.9 L478.5,78.9 L479.5,78.9 L480.4,78.9 L481.3,79.0 L482.3,79.0 L483.2,79.0 L484.1,79.1 L485.1,79.1 L486.0,79.2 L486.9,79.3 L487.9,79.3 L488.8,79.4 L489.7,79.5 L490.6,79.6 L491.6,79.6 L492.5,79.7 L493.4,79.8 L494.4,79.9 L495.3,80.0 L496.2,80.1 L497.2,80.3 L498.1,80.4 L499.0,80.5 L500.0,80.6 L500.9,80.7 L501.8,80.9 L502.8,81.0 L503.7,81.1 L504.6,81.2 L505.5,81.4 L506.5,81.5 L507.4,81.7 L508.3,81.8 L509.3,82.0 L510.2,82.1 L511.1,82.2 L512.1,82.4 L513.0,82.5 L513.9,82.7 L514.9,82.9 L515.8,83.0 L516.7,83.2 L517.6,83.3 L518.6,83.5 L519.5,83.6 L520.4,83.8 L521.4,84.0 L522.3,84.1 L523.2,84.3 L524.2,84.4 L525.1,84.6 L526.0,84.8 L527.0,84.9 L527.9,85.1 L528.8,85.3 L529.8,85.4 L530.7,85.6 L531.6,85.8 L532.5,85.9 L533.5,86.1 L534.4,86.3 L535.3,86.5 L536.3,86.6 L537.2,86.8 L538.1,87.0 L539.1,87.1 L540.0,87.3" class="event-line gw-draw" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" pathLength="1" style="--t:0.65s;--d:0.8s"/>
+</g>
+<clipPath id="gw-clip-hazard-3"><rect x="570.0" y="56.0" width="150.0" height="126.0" class="" stroke-width="0"/></clipPath>
+<text x="645.0" y="22.0" font-size="14" text-anchor="middle" class="t-bold">Log-logistic</text>
+<text x="645.0" y="40.0" font-size="12.5" text-anchor="middle" class="t-muted">rises then falls, or falls</text>
+<line x1="570.0" y1="180.0" x2="720.0" y2="180.0" class="muted" stroke-width="1.5" stroke-linecap="round"/>
+<line x1="570.0" y1="60.0" x2="570.0" y2="180.0" class="muted" stroke-width="1.5" stroke-linecap="round"/>
+<text x="645.0" y="200.0" font-size="12.5" text-anchor="middle" class="t-muted">Time</text>
+<g clip-path="url(#gw-clip-hazard-3)">
+<path d="M571.0,179.9 L571.9,179.8 L572.9,179.5 L573.8,179.1 L574.7,178.5 L575.7,177.9 L576.6,177.2 L577.5,176.3 L578.5,175.3 L579.4,174.3 L580.3,173.1 L581.2,171.8 L582.2,170.4 L583.1,169.0 L584.0,167.4 L585.0,165.7 L585.9,164.0 L586.8,162.1 L587.8,160.2 L588.7,158.3 L589.6,156.2 L590.6,154.1 L591.5,152.0 L592.4,149.8 L593.4,147.6 L594.3,145.4 L595.2,143.1 L596.1,140.9 L597.1,138.6 L598.0,136.3 L598.9,134.1 L599.9,131.9 L600.8,129.7 L601.7,127.5 L602.7,125.4 L603.6,123.3 L604.5,121.3 L605.5,119.3 L606.4,117.4 L607.3,115.6 L608.2,113.9 L609.2,112.2 L610.1,110.5 L611.0,109.0 L612.0,107.5 L612.9,106.2 L613.8,104.9 L614.8,103.6 L615.7,102.5 L616.6,101.4 L617.6,100.4 L618.5,99.5 L619.4,98.7 L620.4,97.9 L621.3,97.2 L622.2,96.6 L623.1,96.0 L624.1,95.5 L625.0,95.1 L625.9,94.7 L626.9,94.3 L627.8,94.1 L628.7,93.8 L629.7,93.7 L630.6,93.5 L631.5,93.5 L632.5,93.4 L633.4,93.4 L634.3,93.5 L635.3,93.5 L636.2,93.6 L637.1,93.8 L638.0,93.9 L639.0,94.1 L639.9,94.3 L640.8,94.6 L641.8,94.8 L642.7,95.1 L643.6,95.4 L644.6,95.7 L645.5,96.0 L646.4,96.4 L647.4,96.7 L648.3,97.1 L649.2,97.5 L650.2,97.9 L651.1,98.3 L652.0,98.7 L653.0,99.1 L653.9,99.5 L654.8,99.9 L655.7,100.4 L656.7,100.8 L657.6,101.2 L658.5,101.7 L659.5,102.1 L660.4,102.6 L661.3,103.0 L662.3,103.5 L663.2,104.0 L664.1,104.4 L665.1,104.9 L666.0,105.3 L666.9,105.8 L667.9,106.2 L668.8,106.7 L669.7,107.1 L670.6,107.6 L671.6,108.0 L672.5,108.5 L673.4,108.9 L674.4,109.4 L675.3,109.8 L676.2,110.3 L677.2,110.7 L678.1,111.1 L679.0,111.6 L680.0,112.0 L680.9,112.4 L681.8,112.8 L682.8,113.3 L683.7,113.7 L684.6,114.1 L685.5,114.5 L686.5,114.9 L687.4,115.3 L688.3,115.7 L689.3,116.1 L690.2,116.5 L691.1,116.9 L692.1,117.3 L693.0,117.7 L693.9,118.0 L694.9,118.4 L695.8,118.8 L696.7,119.2 L697.6,119.5 L698.6,119.9 L699.5,120.3 L700.4,120.6 L701.4,121.0 L702.3,121.3 L703.2,121.7 L704.2,122.0 L705.1,122.4 L706.0,122.7 L707.0,123.0 L707.9,123.4 L708.8,123.7 L709.8,124.0 L710.7,124.3 L711.6,124.7 L712.5,125.0 L713.5,125.3 L714.4,125.6 L715.3,125.9 L716.3,126.2 L717.2,126.5 L718.1,126.8 L719.1,127.1 L720.0,127.4" class="event-line gw-draw" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" pathLength="1" style="--t:0.9s;--d:0.8s"/>
+</g>
+<text x="685.0" y="91.6" font-size="12" text-anchor="middle" class="t-muted">shape 3</text>
+<g clip-path="url(#gw-clip-hazard-3)">
+<path d="M571.0,88.6 L571.9,102.1 L572.9,109.8 L573.8,115.2 L574.7,119.3 L575.7,122.6 L576.6,125.4 L577.5,127.7 L578.5,129.8 L579.4,131.7 L580.3,133.4 L581.2,134.9 L582.2,136.2 L583.1,137.5 L584.0,138.7 L585.0,139.8 L585.9,140.8 L586.8,141.8 L587.8,142.6 L588.7,143.5 L589.6,144.3 L590.6,145.0 L591.5,145.8 L592.4,146.4 L593.4,147.1 L594.3,147.7 L595.2,148.3 L596.1,148.9 L597.1,149.4 L598.0,149.9 L598.9,150.4 L599.9,150.9 L600.8,151.4 L601.7,151.8 L602.7,152.2 L603.6,152.6 L604.5,153.0 L605.5,153.4 L606.4,153.8 L607.3,154.2 L608.2,154.5 L609.2,154.9 L610.1,155.2 L611.0,155.5 L612.0,155.8 L612.9,156.1 L613.8,156.4 L614.8,156.7 L615.7,157.0 L616.6,157.3 L617.6,157.5 L618.5,157.8 L619.4,158.0 L620.4,158.3 L621.3,158.5 L622.2,158.7 L623.1,159.0 L624.1,159.2 L625.0,159.4 L625.9,159.6 L626.9,159.8 L627.8,160.0 L628.7,160.2 L629.7,160.4 L630.6,160.6 L631.5,160.8 L632.5,161.0 L633.4,161.2 L634.3,161.3 L635.3,161.5 L636.2,161.7 L637.1,161.8 L638.0,162.0 L639.0,162.2 L639.9,162.3 L640.8,162.5 L641.8,162.6 L642.7,162.8 L643.6,162.9 L644.6,163.1 L645.5,163.2 L646.4,163.3 L647.4,163.5 L648.3,163.6 L649.2,163.7 L650.2,163.9 L651.1,164.0 L652.0,164.1 L653.0,164.2 L653.9,164.3 L654.8,164.5 L655.7,164.6 L656.7,164.7 L657.6,164.8 L658.5,164.9 L659.5,165.0 L660.4,165.1 L661.3,165.2 L662.3,165.3 L663.2,165.4 L664.1,165.5 L665.1,165.6 L666.0,165.7 L666.9,165.8 L667.9,165.9 L668.8,166.0 L669.7,166.1 L670.6,166.2 L671.6,166.3 L672.5,166.4 L673.4,166.5 L674.4,166.6 L675.3,166.6 L676.2,166.7 L677.2,166.8 L678.1,166.9 L679.0,167.0 L680.0,167.1 L680.9,167.1 L681.8,167.2 L682.8,167.3 L683.7,167.4 L684.6,167.4 L685.5,167.5 L686.5,167.6 L687.4,167.7 L688.3,167.7 L689.3,167.8 L690.2,167.9 L691.1,167.9 L692.1,168.0 L693.0,168.1 L693.9,168.1 L694.9,168.2 L695.8,168.3 L696.7,168.3 L697.6,168.4 L698.6,168.5 L699.5,168.5 L700.4,168.6 L701.4,168.6 L702.3,168.7 L703.2,168.8 L704.2,168.8 L705.1,168.9 L706.0,168.9 L707.0,169.0 L707.9,169.0 L708.8,169.1 L709.8,169.2 L710.7,169.2 L711.6,169.3 L712.5,169.3 L713.5,169.4 L714.4,169.4 L715.3,169.5 L716.3,169.5 L717.2,169.6 L718.1,169.6 L719.1,169.7 L720.0,169.7" class="window-line gw-draw" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" pathLength="1" style="--t:1.05s;--d:0.8s"/>
+</g>
+<text x="685.0" y="157.1" font-size="12" text-anchor="middle" class="t-muted">shape 0.8</text>
+</svg>
+</div>
+```
+
+The hazard shapes the four distributions can take. The exponential hazard is flat. The Weibull
+hazard falls when its shape is below 1 and rises when it is above 1. The log-normal hazard rises
+to a peak and then falls. The log-logistic hazard does the same when its shape is above 1, and
+only falls otherwise.
+:::
 
 ```{python}
 # Fit each distribution to the same data and print the log-likelihood and scale
@@ -411,7 +659,40 @@ arbitrarily close to time zero. Some failure processes have a genuine minimum li
 component with a guaranteed burn-in period, or a disease with an incubation time before death is
 even possible. A three-parameter model captures this with a location (threshold) parameter $\gamma$:
 $T = \gamma + T'$, where $T'$ follows the ordinary 2-parameter distribution. Pass `threshold=True`
-to add it.
+to add it. @fig-threshold shows what the threshold does to the survival curve.
+
+::: {#fig-threshold}
+```{=html}
+<div class="gw-fig">
+<svg viewBox="0 0 720 254" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="A threshold shifts the whole distribution later by gamma">
+<defs><marker id="gw-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="arrowhead" d="M0,0 L10,5 L0,10 z"/></marker><marker id="gw-arrow-window" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path class="arrowhead-window" d="M0,0 L10,5 L0,10 z"/></marker></defs>
+<rect x="70.0" y="50.0" width="58.0" height="170.0" class="area-window" stroke-width="0"/>
+<text x="74.0" y="42.0" font-size="12" text-anchor="start" class="t-muted">before γ: no event is possible</text>
+<line x1="70.0" y1="220.0" x2="650.0" y2="220.0" class="muted" stroke-width="1.5" stroke-linecap="round"/>
+<line x1="70.0" y1="50.0" x2="70.0" y2="220.0" class="muted" stroke-width="1.5" stroke-linecap="round"/>
+<line x1="65.0" y1="220.0" x2="70.0" y2="220.0" class="muted" stroke-width="1.5" stroke-linecap="round"/><text x="61.0" y="224.0" font-size="12.5" text-anchor="end" class="t-muted">0</text>
+<line x1="65.0" y1="135.0" x2="70.0" y2="135.0" class="muted" stroke-width="1.5" stroke-linecap="round"/><text x="61.0" y="139.0" font-size="12.5" text-anchor="end" class="t-muted">0.5</text>
+<line x1="65.0" y1="50.0" x2="70.0" y2="50.0" class="muted" stroke-width="1.5" stroke-linecap="round"/><text x="61.0" y="54.0" font-size="12.5" text-anchor="end" class="t-muted">1</text>
+<path d="M70.0,50.0 L72.9,50.4 L75.8,51.0 L78.7,51.9 L81.6,52.9 L84.5,54.0 L87.4,55.3 L90.3,56.6 L93.2,58.1 L96.1,59.6 L99.0,61.2 L101.9,62.8 L104.8,64.5 L107.7,66.3 L110.6,68.1 L113.5,70.0 L116.4,71.9 L119.3,73.8 L122.2,75.8 L125.1,77.7 L128.0,79.8 L130.9,81.8 L133.8,83.8 L136.7,85.9 L139.6,88.0 L142.5,90.1 L145.4,92.2 L148.3,94.3 L151.2,96.4 L154.1,98.5 L157.0,100.6 L159.9,102.7 L162.8,104.8 L165.7,106.9 L168.6,109.0 L171.5,111.1 L174.4,113.2 L177.3,115.3 L180.2,117.3 L183.1,119.3 L186.0,121.4 L188.9,123.4 L191.8,125.4 L194.7,127.3 L197.6,129.3 L200.5,131.2 L203.4,133.1 L206.3,135.0 L209.2,136.9 L212.1,138.7 L215.0,140.6 L217.9,142.4 L220.8,144.1 L223.7,145.9 L226.6,147.6 L229.5,149.3 L232.4,151.0 L235.3,152.7 L238.2,154.3 L241.1,155.9 L244.0,157.5 L246.9,159.0 L249.8,160.5 L252.7,162.0 L255.6,163.5 L258.5,165.0 L261.4,166.4 L264.3,167.8 L267.2,169.1 L270.1,170.5 L273.0,171.8 L275.9,173.1 L278.8,174.3 L281.7,175.6 L284.6,176.8 L287.5,178.0 L290.4,179.1 L293.3,180.3 L296.2,181.4 L299.1,182.5 L302.0,183.5 L304.9,184.6 L307.8,185.6 L310.7,186.6 L313.6,187.6 L316.5,188.5 L319.4,189.4 L322.3,190.3 L325.2,191.2 L328.1,192.1 L331.0,192.9 L333.9,193.7 L336.8,194.5 L339.7,195.3 L342.6,196.1 L345.5,196.8 L348.4,197.5 L351.3,198.2 L354.2,198.9 L357.1,199.6 L360.0,200.2 L362.9,200.9 L365.8,201.5 L368.7,202.1 L371.6,202.6 L374.5,203.2 L377.4,203.8 L380.3,204.3 L383.2,204.8 L386.1,205.3 L389.0,205.8 L391.9,206.3 L394.8,206.7 L397.7,207.2 L400.6,207.6 L403.5,208.0 L406.4,208.4 L409.3,208.8 L412.2,209.2 L415.1,209.6 L418.0,210.0 L420.9,210.3 L423.8,210.6 L426.7,211.0 L429.6,211.3 L432.5,211.6 L435.4,211.9 L438.3,212.2 L441.2,212.5 L444.1,212.7 L447.0,213.0 L449.9,213.2 L452.8,213.5 L455.7,213.7 L458.6,214.0 L461.5,214.2 L464.4,214.4 L467.3,214.6 L470.2,214.8 L473.1,215.0 L476.0,215.2 L478.9,215.4 L481.8,215.5 L484.7,215.7 L487.6,215.9 L490.5,216.0 L493.4,216.2 L496.3,216.3 L499.2,216.5 L502.1,216.6 L505.0,216.7 L507.9,216.9 L510.8,217.0 L513.7,217.1 L516.6,217.2 L519.5,217.3 L522.4,217.4 L525.3,217.5 L528.2,217.6 L531.1,217.7 L534.0,217.8 L536.9,217.9 L539.8,218.0 L542.7,218.1 L545.6,218.1 L548.5,218.2 L551.4,218.3 L554.3,218.4 L557.2,218.4 L560.1,218.5 L563.0,218.6 L565.9,218.6 L568.8,218.7 L571.7,218.7 L574.6,218.8 L577.5,218.8 L580.4,218.9 L583.3,218.9 L586.2,219.0 L589.1,219.0 L592.0,219.1 L594.9,219.1 L597.8,219.1 L600.7,219.2 L603.6,219.2 L606.5,219.2 L609.4,219.3 L612.3,219.3 L615.2,219.3 L618.1,219.4 L621.0,219.4 L623.9,219.4 L626.8,219.4 L629.7,219.5 L632.6,219.5 L635.5,219.5 L638.4,219.5 L641.3,219.6 L644.2,219.6 L647.1,219.6 L650.0,219.6" class="muted" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"/>
+<path d="M70.0,50.0 L72.9,50.0 L75.8,50.0 L78.7,50.0 L81.6,50.0 L84.5,50.0 L87.4,50.0 L90.3,50.0 L93.2,50.0 L96.1,50.0 L99.0,50.0 L101.9,50.0 L104.8,50.0 L107.7,50.0 L110.6,50.0 L113.5,50.0 L116.4,50.0 L119.3,50.0 L122.2,50.0 L125.1,50.0 L128.0,50.0 L130.9,50.4 L133.8,51.0 L136.7,51.9 L139.6,52.9 L142.5,54.0 L145.4,55.3 L148.3,56.6 L151.2,58.1 L154.1,59.6 L157.0,61.2 L159.9,62.8 L162.8,64.5 L165.7,66.3 L168.6,68.1 L171.5,70.0 L174.4,71.9 L177.3,73.8 L180.2,75.8 L183.1,77.7 L186.0,79.8 L188.9,81.8 L191.8,83.8 L194.7,85.9 L197.6,88.0 L200.5,90.1 L203.4,92.2 L206.3,94.3 L209.2,96.4 L212.1,98.5 L215.0,100.6 L217.9,102.7 L220.8,104.8 L223.7,106.9 L226.6,109.0 L229.5,111.1 L232.4,113.2 L235.3,115.3 L238.2,117.3 L241.1,119.3 L244.0,121.4 L246.9,123.4 L249.8,125.4 L252.7,127.3 L255.6,129.3 L258.5,131.2 L261.4,133.1 L264.3,135.0 L267.2,136.9 L270.1,138.7 L273.0,140.6 L275.9,142.4 L278.8,144.1 L281.7,145.9 L284.6,147.6 L287.5,149.3 L290.4,151.0 L293.3,152.7 L296.2,154.3 L299.1,155.9 L302.0,157.5 L304.9,159.0 L307.8,160.5 L310.7,162.0 L313.6,163.5 L316.5,165.0 L319.4,166.4 L322.3,167.8 L325.2,169.1 L328.1,170.5 L331.0,171.8 L333.9,173.1 L336.8,174.3 L339.7,175.6 L342.6,176.8 L345.5,178.0 L348.4,179.1 L351.3,180.3 L354.2,181.4 L357.1,182.5 L360.0,183.5 L362.9,184.6 L365.8,185.6 L368.7,186.6 L371.6,187.6 L374.5,188.5 L377.4,189.4 L380.3,190.3 L383.2,191.2 L386.1,192.1 L389.0,192.9 L391.9,193.7 L394.8,194.5 L397.7,195.3 L400.6,196.1 L403.5,196.8 L406.4,197.5 L409.3,198.2 L412.2,198.9 L415.1,199.6 L418.0,200.2 L420.9,200.9 L423.8,201.5 L426.7,202.1 L429.6,202.6 L432.5,203.2 L435.4,203.8 L438.3,204.3 L441.2,204.8 L444.1,205.3 L447.0,205.8 L449.9,206.3 L452.8,206.7 L455.7,207.2 L458.6,207.6 L461.5,208.0 L464.4,208.4 L467.3,208.8 L470.2,209.2 L473.1,209.6 L476.0,210.0 L478.9,210.3 L481.8,210.6 L484.7,211.0 L487.6,211.3 L490.5,211.6 L493.4,211.9 L496.3,212.2 L499.2,212.5 L502.1,212.7 L505.0,213.0 L507.9,213.2 L510.8,213.5 L513.7,213.7 L516.6,214.0 L519.5,214.2 L522.4,214.4 L525.3,214.6 L528.2,214.8 L531.1,215.0 L534.0,215.2 L536.9,215.4 L539.8,215.5 L542.7,215.7 L545.6,215.9 L548.5,216.0 L551.4,216.2 L554.3,216.3 L557.2,216.5 L560.1,216.6 L563.0,216.7 L565.9,216.9 L568.8,217.0 L571.7,217.1 L574.6,217.2 L577.5,217.3 L580.4,217.4 L583.3,217.5 L586.2,217.6 L589.1,217.7 L592.0,217.8 L594.9,217.9 L597.8,218.0 L600.7,218.1 L603.6,218.1 L606.5,218.2 L609.4,218.3 L612.3,218.4 L615.2,218.4 L618.1,218.5 L621.0,218.6 L623.9,218.6 L626.8,218.7 L629.7,218.7 L632.6,218.8 L635.5,218.8 L638.4,218.9 L641.3,218.9 L644.2,219.0 L647.1,219.0 L650.0,219.1" class="event-line gw-draw" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" pathLength="1" style="--t:0.2s;--d:1.2s"/>
+<g class="gw-fade" style="--t:1.4s">
+<line x1="209.3" y1="135.0" x2="261.3" y2="135.0" class="muted" stroke-width="1.8" stroke-linecap="round" marker-end="url(#gw-arrow)"/>
+<text x="198.3" y="139.0" font-size="12.5" text-anchor="end">+ γ</text>
+</g>
+<text x="312.0" y="149.5" font-size="13" text-anchor="start">T = γ + T′</text>
+<text x="292.0" y="203.5" font-size="13" text-anchor="end">T′ alone</text>
+<line x1="128.0" y1="220.0" x2="128.0" y2="226.0" class="muted" stroke-width="1.5" stroke-linecap="round"/>
+<text x="70.0" y="242.0" font-size="13" text-anchor="middle" class="t-muted">0</text>
+<text x="128.0" y="242.0" font-size="13" text-anchor="middle" class="t-muted">γ</text>
+<text x="418.0" y="242.0" font-size="13" text-anchor="middle" class="t-muted">Time</text>
+<text x="36.0" y="135.0" font-size="13" text-anchor="middle" class="t-muted" transform="rotate(-90 36.0 135.0)">Survival</text>
+</svg>
+</div>
+```
+
+A threshold shifts the whole survival curve to the right by $\gamma$. Survival stays at 1 until
+$\gamma$, and after that the curve is the curve of $T'$, delayed.
+:::
 
 ```{python}
 # Fit a Weibull AFT model with a threshold parameter
@@ -558,7 +839,104 @@ Patients often come under observation some time after the clock starts. A study 
 survival from diagnosis but enrolls patients at referral never sees those who died before they were
 referred. The patients it does see were selected for surviving that long, so fitting their times as
 if everyone were followed from diagnosis makes survival look better than it is. This is left
-truncation, or delayed entry.
+truncation, or delayed entry, and @fig-delayed-entry shows how it thins out a sample.
+
+::: {#fig-delayed-entry}
+```{=html}
+<div class="gw-fig">
+<svg viewBox="0 0 720 386" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Delayed entry: patients followed from referral, and those who died before it never seen">
+<defs><marker id="gw-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="arrowhead" d="M0,0 L10,5 L0,10 z"/></marker><marker id="gw-arrow-window" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path class="arrowhead-window" d="M0,0 L10,5 L0,10 z"/></marker></defs>
+<text x="520.0" y="32.0" font-size="14" text-anchor="start" class="t-bold">In the data</text>
+<text x="520.0" y="50.0" font-size="12" text-anchor="start" class="t-mono t-muted">Surv(entry, time, status)</text>
+<text x="116.0" y="81.0" font-size="13.5" text-anchor="end">Patient 1</text>
+<line x1="130.0" y1="76.0" x2="175.0" y2="76.0" class="entry-line" stroke-width="3" stroke-linecap="round" stroke-dasharray="4 5"/>
+<line x1="175.0" y1="67.0" x2="175.0" y2="85.0" class="ink" stroke-width="2.5" stroke-linecap="round"/>
+<line x1="175.0" y1="76.0" x2="280.0" y2="76.0" class="ink gw-draw" stroke-width="3" stroke-linecap="round" pathLength="1" style="--t:0.3s;--d:0.6s"/>
+<g class="gw-fade" style="--t:0.85s">
+<circle cx="280.0" cy="76.0" r="7" class="event"/>
+</g>
+<g class="gw-rise" style="--t:1s">
+<text x="520.0" y="81.0" font-size="13.5" text-anchor="start" class="t-mono">(3, 10, 1)</text>
+</g>
+<text x="116.0" y="115.0" font-size="13.5" text-anchor="end">Patient 2</text>
+<g class="gw-fade" style="--t:0.2s">
+<line x1="130.0" y1="110.0" x2="190.0" y2="110.0" class="faint" stroke-width="3" stroke-linecap="round" stroke-dasharray="4 5"/>
+<g opacity="0.4">
+<circle cx="190.0" cy="110.0" r="7" class="event"/>
+</g>
+<text x="204.0" y="114.0" font-size="12" text-anchor="start" class="t-muted">died before referral: never seen</text>
+</g>
+<text x="520.0" y="115.0" font-size="12.5" text-anchor="start" class="t-muted">not in the data</text>
+<text x="116.0" y="149.0" font-size="13.5" text-anchor="end">Patient 3</text>
+<line x1="130.0" y1="144.0" x2="160.0" y2="144.0" class="entry-line" stroke-width="3" stroke-linecap="round" stroke-dasharray="4 5"/>
+<line x1="160.0" y1="135.0" x2="160.0" y2="153.0" class="ink" stroke-width="2.5" stroke-linecap="round"/>
+<line x1="160.0" y1="144.0" x2="400.0" y2="144.0" class="ink gw-draw" stroke-width="3" stroke-linecap="round" pathLength="1" style="--t:0.46s;--d:0.6s"/>
+<g class="gw-fade" style="--t:1.01s">
+<circle cx="400.0" cy="144.0" r="7" class="censor" stroke-width="2.5"/>
+</g>
+<g class="gw-rise" style="--t:1.16s">
+<text x="520.0" y="149.0" font-size="13.5" text-anchor="start" class="t-mono">(2, 18, 0)</text>
+</g>
+<text x="116.0" y="183.0" font-size="13.5" text-anchor="end">Patient 4</text>
+<g class="gw-fade" style="--t:0.2s">
+<line x1="130.0" y1="178.0" x2="160.0" y2="178.0" class="faint" stroke-width="3" stroke-linecap="round" stroke-dasharray="4 5"/>
+<g opacity="0.4">
+<circle cx="160.0" cy="178.0" r="7" class="event"/>
+</g>
+<text x="174.0" y="182.0" font-size="12" text-anchor="start" class="t-muted">died before referral: never seen</text>
+</g>
+<text x="520.0" y="183.0" font-size="12.5" text-anchor="start" class="t-muted">not in the data</text>
+<text x="116.0" y="217.0" font-size="13.5" text-anchor="end">Patient 5</text>
+<line x1="130.0" y1="212.0" x2="205.0" y2="212.0" class="entry-line" stroke-width="3" stroke-linecap="round" stroke-dasharray="4 5"/>
+<line x1="205.0" y1="203.0" x2="205.0" y2="221.0" class="ink" stroke-width="2.5" stroke-linecap="round"/>
+<line x1="205.0" y1="212.0" x2="445.0" y2="212.0" class="ink gw-draw" stroke-width="3" stroke-linecap="round" pathLength="1" style="--t:0.62s;--d:0.6s"/>
+<g class="gw-fade" style="--t:1.17s">
+<circle cx="445.0" cy="212.0" r="7" class="event"/>
+</g>
+<g class="gw-rise" style="--t:1.32s">
+<text x="520.0" y="217.0" font-size="13.5" text-anchor="start" class="t-mono">(5, 21, 1)</text>
+</g>
+<text x="116.0" y="251.0" font-size="13.5" text-anchor="end">Patient 6</text>
+<line x1="130.0" y1="246.0" x2="145.0" y2="246.0" class="entry-line" stroke-width="3" stroke-linecap="round" stroke-dasharray="4 5"/>
+<line x1="145.0" y1="237.0" x2="145.0" y2="255.0" class="ink" stroke-width="2.5" stroke-linecap="round"/>
+<line x1="145.0" y1="246.0" x2="490.0" y2="246.0" class="ink gw-draw" stroke-width="3" stroke-linecap="round" pathLength="1" style="--t:0.7s;--d:0.6s"/>
+<g class="gw-fade" style="--t:1.25s">
+<circle cx="490.0" cy="246.0" r="7" class="censor" stroke-width="2.5"/>
+</g>
+<g class="gw-rise" style="--t:1.4s">
+<text x="520.0" y="251.0" font-size="13.5" text-anchor="start" class="t-mono">(1, 24, 0)</text>
+</g>
+<line x1="130.0" y1="276.0" x2="490.0" y2="276.0" class="muted" stroke-width="1.5" stroke-linecap="round"/>
+<line x1="130.0" y1="276.0" x2="130.0" y2="282.0" class="muted" stroke-width="1.5" stroke-linecap="round"/>
+<text x="130.0" y="298.0" font-size="13" text-anchor="middle" class="t-muted">0</text>
+<line x1="190.0" y1="276.0" x2="190.0" y2="282.0" class="muted" stroke-width="1.5" stroke-linecap="round"/>
+<text x="190.0" y="298.0" font-size="13" text-anchor="middle" class="t-muted">4</text>
+<line x1="250.0" y1="276.0" x2="250.0" y2="282.0" class="muted" stroke-width="1.5" stroke-linecap="round"/>
+<text x="250.0" y="298.0" font-size="13" text-anchor="middle" class="t-muted">8</text>
+<line x1="310.0" y1="276.0" x2="310.0" y2="282.0" class="muted" stroke-width="1.5" stroke-linecap="round"/>
+<text x="310.0" y="298.0" font-size="13" text-anchor="middle" class="t-muted">12</text>
+<line x1="370.0" y1="276.0" x2="370.0" y2="282.0" class="muted" stroke-width="1.5" stroke-linecap="round"/>
+<text x="370.0" y="298.0" font-size="13" text-anchor="middle" class="t-muted">16</text>
+<line x1="430.0" y1="276.0" x2="430.0" y2="282.0" class="muted" stroke-width="1.5" stroke-linecap="round"/>
+<text x="430.0" y="298.0" font-size="13" text-anchor="middle" class="t-muted">20</text>
+<line x1="490.0" y1="276.0" x2="490.0" y2="282.0" class="muted" stroke-width="1.5" stroke-linecap="round"/>
+<text x="490.0" y="298.0" font-size="13" text-anchor="middle" class="t-muted">24</text>
+<text x="310.0" y="314.0" font-size="13" text-anchor="middle" class="t-muted">Months since diagnosis</text>
+<text x="20.0" y="344.0" font-size="12.5" text-anchor="start">Each row is conditioned on surviving to its entry: its likelihood is divided by S(entry).</text>
+<line x1="20.0" y1="369.0" x2="38.0" y2="369.0" class="entry-line" stroke-width="3" stroke-linecap="round" stroke-dasharray="4 4"/>
+<text x="46.0" y="374.0" font-size="13" text-anchor="start">Alive, not yet followed</text>
+<circle cx="249.2" cy="369.0" r="6" class="event"/>
+<text x="268.2" y="374.0" font-size="13" text-anchor="start">Death</text>
+<circle cx="338.2" cy="369.0" r="6" class="censor" stroke-width="2.5"/>
+<text x="357.2" y="374.0" font-size="13" text-anchor="start">Censored</text>
+</svg>
+</div>
+```
+
+Delayed entry. Each patient's clock starts at diagnosis, but follow-up starts at referral, the
+tick on each line. Patients 2 and 4 died before they were referred, so the study never sees
+them. The rest enter the data with their entry time as the first value of the response.
+:::
 
 A counting-process response, `Surv(entry, time, status)`, gives each row's entry time. `AFT` and
 `Parametric` then condition each row's likelihood on surviving to its entry, dividing it by
