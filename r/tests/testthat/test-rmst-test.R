@@ -107,3 +107,87 @@ test_that("a comparison prints", {
     rmst_test(Surv(time, status) ~ sex + strata(ecog), data = small, tau = 500, estimand = "ratio")
   })
 })
+
+test_that("the non-inferiority and equivalence tests match the fixture", {
+  skip_if_no_shared_cases()
+  skip_if_not_installed("survival")
+  expected <- read_fixture("rmst_margin_lung")
+  for (case in expected$cases) {
+    lung <- survival::lung
+    lung$sex <- factor(lung$sex, levels = c(case$first, 3 - case$first))
+    formula <- if (is.null(case$strata)) {
+      Surv(time, status) ~ sex
+    } else {
+      Surv(time, status) ~ sex + strata(ph.ecog)
+    }
+    result <- rmst_test(formula,
+      data = lung, tau = expected$tau, estimand = case$estimand,
+      hypothesis = case$hypothesis, margin = case$margin
+    )
+    expect_identical(result$group1, as.character(case$first), label = case$name)
+    expect_equal(result$estimate, case$estimate, tolerance = TOL, label = case$name)
+    expect_equal(result$statistic, case$statistic, tolerance = TOL, label = case$name)
+    expect_equal(result$p_value, case$p_value, tolerance = TOL, label = case$name)
+    if (case$hypothesis == "equivalence") {
+      expect_equal(result$p_value, max(case$p_lower, case$p_upper), tolerance = TOL)
+    }
+  }
+})
+
+test_that("equivalence holds exactly when the 1 - 2 alpha interval lies within the margin", {
+  skip_if_not_installed("survival")
+  lung <- survival::lung
+  interval <- rmst_test(Surv(time, status) ~ sex, data = lung, tau = 365, conf_level = 0.90)
+  for (margin in c(70, 80, 81, 100)) {
+    result <- rmst_test(Surv(time, status) ~ sex,
+      data = lung, tau = 365, hypothesis = "equivalence", margin = margin
+    )
+    inside <- -margin < interval$conf_low && interval$conf_high < margin
+    expect_identical(result$p_value < 0.05, inside, label = format(margin))
+  }
+})
+
+test_that("the margin tests follow their definitions", {
+  base <- rmst_test(Surv(time, status) ~ sex, data = small, tau = 300)
+  ni <- rmst_test(Surv(time, status) ~ sex,
+    data = small, tau = 300, hypothesis = "noninferiority", margin = 50
+  )
+  expect_identical(ni$estimate, base$estimate)
+  expect_identical(ni$conf_low, base$conf_low)
+  expect_equal(ni$statistic, (base$estimate + 50) / base$std_error)
+  expect_equal(ni$p_value, pnorm(ni$statistic, lower.tail = FALSE))
+  expect_identical(ni$hypothesis, "noninferiority")
+  expect_identical(ni$margin, 50)
+  expect_identical(ni$method, "RMST difference (tau = 300), non-inferiority margin 50")
+  expect_output(print(ni), "one-sided p")
+  expect_output(print(base), "z = .*, p = ")
+
+  ratio <- rmst_test(Surv(time, status) ~ sex,
+    data = small, tau = 300, estimand = "ratio", hypothesis = "equivalence", margin = 0.7
+  )
+  se_log <- sqrt((ratio$se1 / ratio$rmst1)^2 + (ratio$se2 / ratio$rmst2)^2)
+  log_r <- log(ratio$estimate)
+  expect_equal(ratio$statistic, min(log_r - log(0.7), log(1 / 0.7) - log_r) / se_log)
+
+  pairs <- pairwise_rmst_test(Surv(time, status) ~ sex,
+    data = small, tau = 300, hypothesis = "noninferiority", margin = 50
+  )
+  expect_equal(pairs$p_value, ni$p_value)
+})
+
+test_that("bad margins are rejected", {
+  fit <- function(...) rmst_test(Surv(time, status) ~ sex, data = small, tau = 300, ...)
+  expect_error(fit(hypothesis = "superiority", margin = 10), "should be one of")
+  expect_error(fit(hypothesis = "noninferiority"), "needs a finite `margin`")
+  expect_error(fit(hypothesis = "equivalence", margin = NA_real_), "needs a finite `margin`")
+  expect_error(fit(margin = 10), "applies only")
+  expect_error(fit(hypothesis = "noninferiority", margin = -5), "positive")
+  expect_error(
+    fit(hypothesis = "noninferiority", margin = 1.2, estimand = "ratio"),
+    "between 0 and 1"
+  )
+  expect_error(
+    pairwise_rmst_test(Surv(time, status) ~ sex, data = small, tau = 300, margin = 10),
+    "applies only"
+  )
+})
