@@ -750,6 +750,50 @@ aft_threshold.predict(
 )
 ```
 
+## Distributions on the time itself
+
+Every distribution so far models the log of the time, so the times must be positive. Some outcomes
+are measured from a reference point and can land on either side of it: days from a target date, or
+the time of an event relative to a scheduled one. The distributions `"extreme"`, `"logistic"`, and
+`"gaussian"` drop the log and model the time itself,
+
+$$
+T = \mathbf{x}^\top\boldsymbol\beta + \sigma\,\varepsilon,
+$$
+
+with an extreme-value, logistic, or standard normal $\varepsilon$. They're the Weibull,
+log-logistic, and log-normal models without the log, so a fit to $\log t$ gives the same
+coefficients and scale as the matching log-time model. The times can be 0 or negative, and a
+coefficient is a difference in time rather than the log of a time ratio. Moving the time origin
+changes only the intercept.
+
+```{python}
+import polars as pl
+
+# Measure each time from one year after the start, so earlier deaths have negative times
+lung_days = lung.with_columns(days=pl.col("time") - 365)
+
+# A normal model for the days, with age and sex shifting the mean
+aft_days = gw.AFT(dist="gaussian").fit("Surv(days, status) ~ age + sex", data=lung_days)
+aft_days
+```
+
+Each coefficient is the number of days that a one-unit change adds to the time. Here women
+(`sex` of 2) die about 113 days later than men of the same age. Predictions are on the same
+scale, so the median and the mean can be negative too:
+
+```{python}
+# Median days from one year for the first two subjects, with confidence limits
+aft_days.predict_median(lung_days[:2], ci=True, format="polars")
+```
+
+A few things work differently on the time scale. Quantile and mean limits are plain Wald limits,
+since the estimate can be of either sign. The restricted mean is still the area under the survival
+curve from 0 to `tau`. An interval whose lower bound is 0 or negative stays an interval, so only a
+missing lower bound makes a row left-censored. Each row of a counting-process response is
+conditioned on surviving past its start, whatever its value. A threshold has no role here, since
+the location already shifts the time, and `threshold=True` raises an error.
+
 ## Interval- and left-censored data
 
 Event times aren't always seen exactly. When patients are checked only at scheduled visits, a death
