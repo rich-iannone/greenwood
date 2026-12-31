@@ -1631,7 +1631,8 @@ class AFT:
             )
 
     def _cox_snell_residuals(self) -> Array:
-        """Cox-Snell residuals: estimated cumulative hazard at observed time."""
+        """Cox-Snell residuals: the estimated cumulative hazard at the observed time, less the
+        cumulative hazard at entry for a row that entered late."""
         self._require_right("Cox-Snell and martingale")
         z = (self._response.log_t - self._x @ self.coef_) / self.scale_
         _, log_s = _log_density_survival(self.dist, z, Q=self._q)
