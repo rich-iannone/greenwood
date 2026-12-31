@@ -2318,9 +2318,10 @@ class CoxPH:
             )
 
         x = self._x if newdata is None else self._design_spec.transform(newdata)
+        offset = self._new_offset(newdata, x.shape[0])
 
         if type in ("lp", "risk"):
-            lp = self._linear_predictor(x)
+            lp = self._linear_predictor(x, offset)
             if ci:
                 return self._linear_predictor_frame(x, lp, type=type, format=format)
             return lp if type == "lp" else np.exp(lp)
@@ -2354,7 +2355,7 @@ class CoxPH:
                 subject_strata = _newdata_strata(strata, x.shape[0], stratum_baseline)
 
             n_subj = x.shape[0]
-            risk = np.exp(x @ self.coef_)  # uncentered: S(t|x) = exp(-H0_s(t) * risk)
+            risk = np.exp(x @ self.coef_ + offset)  # uncentered: S(t|x) = exp(-H0_s(t) * risk)
             surv = np.zeros((len(query), n_subj))
 
             # Validate and pre-process conditional_after before the subject loop
@@ -2396,12 +2397,15 @@ class CoxPH:
                                 query,
                                 stratum_members=members_s,
                                 start_time=c_i,
+                                offset=offset[i : i + 1],
                             )
                             se_h[:, i] = se_s[:, 0]
                 else:
                     for s_label, subj_idx in by_stratum.items():
                         members_s = stratum_members_map[s_label]
-                        se_s = self._cumhaz_se(x[subj_idx], query, stratum_members=members_s)
+                        se_s = self._cumhaz_se(
+                            x[subj_idx], query, stratum_members=members_s, offset=offset[subj_idx]
+                        )
                         for j_idx, i in enumerate(subj_idx):
                             se_h[:, i] = se_s[:, j_idx]
 
@@ -2511,7 +2515,8 @@ class CoxPH:
 
         n_subj = x.shape[0]
         n_p = len(p_arr)
-        risk = np.exp(x @ self.coef_)
+        offset = self._new_offset(newdata, n_subj)
+        risk = np.exp(x @ self.coef_ + offset)
         quantiles = np.full((n_p, n_subj), np.nan)
 
         for i, s_label in enumerate(subject_strata):
@@ -2537,7 +2542,9 @@ class CoxPH:
             for s_label, subj_idx in by_stratum.items():
                 bt, bh = stratum_baseline[s_label]
                 members_s = stratum_members_map[s_label]
-                se_h = self._cumhaz_se(x[subj_idx], bt, stratum_members=members_s)
+                se_h = self._cumhaz_se(
+                    x[subj_idx], bt, stratum_members=members_s, offset=offset[subj_idx]
+                )
 
                 for j, i in enumerate(subj_idx):
                     surv_at_events = np.exp(-bh * risk[i])
@@ -2706,7 +2713,8 @@ class CoxPH:
             subject_strata = _newdata_strata(strata, x.shape[0], stratum_baseline)
 
         n_subj = x.shape[0]
-        risk = np.exp(x @ self.coef_)
+        offset = self._new_offset(newdata, n_subj)
+        risk = np.exp(x @ self.coef_ + offset)
         rmst = np.full(n_subj, np.nan)
 
         for i, s_label in enumerate(subject_strata):
@@ -2735,7 +2743,9 @@ class CoxPH:
             for s_label, subj_idx in by_stratum.items():
                 bt, bh = stratum_baseline[s_label]
                 members_s = stratum_members_map[s_label]
-                se_h = self._cumhaz_se(x[subj_idx], bt, stratum_members=members_s)
+                se_h = self._cumhaz_se(
+                    x[subj_idx], bt, stratum_members=members_s, offset=offset[subj_idx]
+                )
 
                 starts = np.concatenate([[0.0], bt])
                 next_starts = np.concatenate([bt, [tau_val]])
@@ -2834,9 +2844,10 @@ class CoxPH:
         The confidence limits are taken on the log scale, as for the model's predicted curves,
         and the upper limit is capped at 1.
 
-        A model with a shared frailty isn't supported. With strata, the strata must come from
-        columns (a `strata()` term in the formula, or `strata=` naming a column), so that they can
-        be read from `data`.
+        A model with a shared frailty or with `ties="exact"` isn't supported. A model's offset
+        enters each row's curve, so it must be readable from `data`. With strata, the strata must
+        come from columns (a `strata()` term in the formula, or `strata=` naming a column), so
+        that they can be read from `data`.
 
         Examples
         --------
@@ -2893,7 +2904,9 @@ class CoxPH:
         if not cov_cols:
             raise ValueError("trajectory has no covariate columns (only tstart and tstop).")
 
-        x_traj = self._design_spec.transform(nw.to_native(traj_nw.select(cov_cols)))
+        traj_frame = nw.to_native(traj_nw.select(cov_cols))
+        x_traj = self._design_spec.transform(traj_frame)
+        offset_traj = self._new_offset(traj_frame, x_traj.shape[0])
         tstart = np.asarray(traj_nw["tstart"].to_list(), dtype=float)
         tstop = np.asarray(traj_nw["tstop"].to_list(), dtype=float)
 
@@ -2940,8 +2953,8 @@ class CoxPH:
                 stacklevel=3,
             )
 
-        # Risk per interval: r_k = exp(beta' x_k)
-        risk_k = np.exp(x_traj @ self.coef_)  # (n_intervals,)
+        # Risk per interval: r_k = exp(beta' x_k + o_k)
+        risk_k = np.exp(x_traj @ self.coef_ + offset_traj)  # (n_intervals,)
 
         # H_0 evaluated at tstart and tstop of each interval
         h0_tstart = _h0_at(tstart)  # (n_intervals,)
@@ -2996,6 +3009,7 @@ class CoxPH:
                 query,
                 stratum_members=members_s,
                 is_last=is_last,
+                offset=offset_traj,
             )
             lower = surv * np.exp(-z * se_h)
             upper = np.minimum(surv * np.exp(z * se_h), 1.0)
@@ -3072,13 +3086,14 @@ class CoxPH:
         *,
         stratum_members: Array | None = None,
         start_time: float | None = None,
+        offset: Array | None = None,
     ) -> Array:
         """Standard error of the cumulative hazard `H(t | x)` at `query` times, per subject.
 
         Uses the two-part variance (baseline variability plus the delta-method term for coefficient
         uncertainty), in the Breslow or Efron form to match the fit's ties. The coefficient term
         uses `vcov_`, so robust and cluster fits carry their sandwich variance through. This
-        matches R `survfit.coxph`'s `std.chaz`.
+        matches R `survfit.coxph`'s `std.chaz`. `offset=` is the subjects' offsets, if any.
 
         `stratum_members=` restricts baseline-variance summation to the specified training indices
         (i.e., one stratum), while coefficient uncertainty still uses the full model vcov.
@@ -3090,7 +3105,7 @@ class CoxPH:
             stratum_members=stratum_members
         )
 
-        r0 = np.exp(x_new @ self.coef_)  # (n_subj,)
+        r0 = np.exp(x_new @ self.coef_ + (0.0 if offset is None else offset))  # (n_subj,)
         vcov = self.vcov_
         se = np.zeros((query.shape[0], x_new.shape[0]))
         qi = np.searchsorted(et, query, side="right") - 1
@@ -3128,19 +3143,20 @@ class CoxPH:
         *,
         stratum_members: Array | None = None,
         is_last: Array | None = None,
+        offset: Array | None = None,
     ) -> Array:
         """Standard error of the trajectory cumulative hazard at `query` times.
 
         The trajectory cumulative hazard is a sum of per-interval contributions
         H_traj(t) = sum_k r_k * (H0(u_k) - H0(l_k)) where each interval k has its own covariate
         vector x_k and risk score r_k = exp(x_k @ beta). The variance uses the same two-part form
-        as `_cumhaz_se`, summed across active intervals.
+        as `_cumhaz_se`, summed across active intervals. `offset=` is the intervals' offsets.
         """
         et, cum_part1, cum_dl0, cum_xbar_dl0 = self._cumhaz_var_components(
             stratum_members=stratum_members
         )
 
-        risk_k = np.exp(x_traj @ self.coef_)  # (n_intervals,)
+        risk_k = np.exp(x_traj @ self.coef_ + (0.0 if offset is None else offset))
         vcov = self.vcov_
         p = x_traj.shape[1]
         se = np.zeros(query.shape[0])
@@ -3264,6 +3280,8 @@ class CoxPH:
         cox.residuals(type="dfbeta", format="polars")
         ```
         """
+        if self.ties == "exact" and type in _SCORE_RESIDUALS:
+            raise ValueError(f'{type} residuals are not available with ties="exact".')
         if type == "martingale":
             return self._martingale_residuals()
         if type == "deviance":
@@ -3453,7 +3471,7 @@ class CoxPH:
 
                 d_idx = die_local_sorted[die_left[k] : die_right[k]]
 
-                if self.ties == "breslow":
+                if self.ties != "efron":  # Breslow, which exact ties use too
                     xbar = s1 / s0
                     cov = s2 / s0 - np.outer(xbar, xbar)
                 else:  # efron
@@ -3782,6 +3800,7 @@ class CoxPH:
                 weights=w,
                 strata=self._strata_labels,
                 cluster=self._cluster_labels,
+                offset=self._offset if self._has_offset else None,
             )
         refit.term_names_ = spline_names
 
@@ -3950,6 +3969,11 @@ class CoxPH:
         `_row_sums()`, so tied deaths use Efron's terms in an Efron fit. The case weights enter
         the robust variance and the dfbeta residuals (`_dfbeta()`), as in R.
         """
+        if self.ties == "exact":
+            raise ValueError(
+                "Score residuals and the influence diagnostics built on them are not available "
+                'with ties="exact".'
+            )
         risk, a, b, x_mean = self._row_sums(beta)
         event = self._event.astype(float)[:, None]
         return event * (self._x - x_mean) - risk[:, None] * (self._x * a[:, None] - b)
