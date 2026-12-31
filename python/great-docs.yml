@@ -90,12 +90,14 @@ reference:
 
   - title: Non-parametric estimators
     desc:
-      Kaplan-Meier survival, Nelson-Aalen cumulative hazard, Turnbull's NPMLE for
-      interval-censored data, and the actuarial life table.
+      Kaplan-Meier survival, Nelson-Aalen cumulative hazard, the kernel-smoothed hazard,
+      Turnbull's NPMLE for interval-censored data, and the actuarial life table.
     contents:
       - name: KaplanMeier
         members: true
       - name: NelsonAalen
+        members: true
+      - name: KernelHazard
         members: true
       - name: Turnbull
         members: true
