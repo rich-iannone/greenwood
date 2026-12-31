@@ -13,6 +13,8 @@ and the places where the R package differs from the Python one on purpose.
 | `KaplanMeier` | `kaplan_meier()` | [`kaplan_meier.md`](kaplan_meier.md) |
 | `NelsonAalen` | `nelson_aalen()` | the cumulative hazards in `km_*` |
 | `Turnbull` | `turnbull()` | `turnbull_veteran_km_equivalence` |
+| `life_table()` | same name | `life_table` |
+| `person_years()`, `RateTable` | `person_years()`, `rate_table()` | `person_years` |
 | `event_table()` | `event_table()` | |
 | `logrank_test()`, `pairwise_logrank_test()`, `trend_test()`, `maxcombo_test()` | same names | `logrank_*`, `grho_lung_sex_rho1`, `maxcombo_lung_sex`, `pairwise_logrank_veteran`, `trend_lung_ecog`, `weighted_logrank` |
 | `rmst_test()`, `rmst_diff()`, `pairwise_rmst_test()` | same names | `rmst_twogroup_lung` |
@@ -63,7 +65,7 @@ and the places where the R package differs from the Python one on purpose.
 | `bootstrap()`, `BootstrapResult` | `bootstrap()`, a `greenwood_bootstrap` object | estimates checked against the Python values, standard errors to within the Monte Carlo error |
 | `event_time()`, `new_event_time()`, `extract_time()`, `extract_status()`, `as_surv()` | same names | [`event_time.md`](event_time.md) and its conformance cases |
 | `duration()` | `duration(start, end, unit)` | the elapsed times checked by hand in each unit |
-| `load_dataset()` | lazy data: `bladder`, `bladder2`, `colon`, `e1684`, `lung`, `mgus2`, `ovarian`, `pbc`, `pbcseq`, `veteran` | the same values as the Python copies in `python/greenwood/data/`, and the factor levels in its `levels.json` |
+| `load_dataset()` | lazy data: `bladder`, `bladder2`, `colon`, `e1684`, `lung`, `mgus2`, `ovarian`, `pbc`, `pbcseq`, `us_mortality`, `veteran` | the same values as the Python copies in `python/greenwood/data/`, and the factor levels in its `levels.json` |
 | `tidy()`, `glance()`, `augment()` | methods for the generics package's `tidy()`, `glance()`, and `augment()`, re-exported | each model's own tables and fields, and the `glance()` values on lung against the Python values |
 | `CoxPH.influence_diagnostics()`, `CoxPH.smooth_hr()` | `influence_diagnostics(fit)`, `smooth_hr(fit, term)` | checked against the Python values (the `smooth_hr()` curves and limits to about `1e-14`, with strata and clusters) |
 | `greenwood.viz`: `plot_survival()`, `plot_cif()`, `plot_predicted_survival()`, `plot_forest()`, `plot_influence()`, `plot_schoenfeld()`, `plot_smooth_hr()`, `plot_weibull()`, `risk_table()`, `get_risk_table_frame()`, `theme_survival()`, `theme_forest()` | same names, drawn with ggplot2 | each plot's layers and the data it draws, and the numbers at risk against the risk sets |
@@ -78,6 +80,8 @@ The `Outcome` layer, which R's formulas cover (see the adaptations below).
 |---|---|---|
 | `fit(surv, data=)` with a formula string or `Outcome` | `fn(formula, data, weights, subset, na.action)` | R's model-frame conventions. Rows dropped by `na.action` are counted in `fit$n_dropped`. |
 | `se`, `lower_ci`, `upper_ci` in the RMST comparisons | `std_error`, `conf_low`, `conf_high` | One set of names across every R table. |
+| `RateTable(data, age=, year=)`, a class | `rate_table(data, age = , year = )`, a function returning a `rate_table` object | R constructors are functions. The arguments and the rates array agree. |
+| `person_years(age="age", year="dxyr")` with column names, and `by=` | `person_years(age = age, year = dxyr)` evaluated in `data`, and the formula's right-hand side | R's model-frame conventions, as for `weights`. |
 | `maxcombo_test(weights=[(rho, gamma), ...])` | `maxcombo_test(rho = c(...), gamma = c(...))` | `weights` means case weights in R. |
 | test `method` strings such as `"G-rho test (rho=1, gamma=0)"`, `"Modestly weighted log-rank test (s_star=0.5)"`, and `"Tarone-Ware trend test"` (`"Linear trend test"` by default) | `"G-rho test (rho = 1, gamma = 0)"`, `"Modestly weighted log-rank test (s_star = 0.5)"`, and `"Tarone-Ware test for trend"` (`"Log-rank test for trend"` by default) | R's spacing around `=`. The statistics agree. |
 | MaxCombo p-value from Sobol points | from a deterministic lattice rule | Same value to about `1e-5`, reproducible without a seed or mvtnorm. |
