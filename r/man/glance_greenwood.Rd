@@ -14,6 +14,7 @@
 \alias{glance.rmst_regression}
 \alias{glance.parametric}
 \alias{glance.piecewise_exponential}
+\alias{glance.discrete_time}
 \alias{glance.royston_parmar}
 \alias{glance.aalen_additive}
 \alias{glance.buckley_james}
@@ -52,6 +53,8 @@
 \method{glance}{parametric}(x, ...)
 
 \method{glance}{piecewise_exponential}(x, ...)
+
+\method{glance}{discrete_time}(x, ...)
 
 \method{glance}{royston_parmar}(x, ...)
 
@@ -114,6 +117,8 @@ other distributions), \code{threshold}, \code{loglik}, and \code{aic}.
 \item \code{\link[=rmst_regression]{rmst_regression()}}: \code{method}, \code{link}, \code{estimand}, \code{tau}, \code{n}, and \code{n_event}.
 \item \code{\link[=parametric]{parametric()}}: \code{dist}, \code{n}, \code{nevent}, \code{loglik}, \code{aic}, and \code{bic}.
 \item \code{\link[=piecewise_exponential]{piecewise_exponential()}}: \code{n_intervals}, \code{n}, \code{nevent}, \code{loglik}, \code{aic}, \code{bic}, \code{df}, and
+\code{lr_statistic}.
+\item \code{\link[=discrete_time]{discrete_time()}}: \code{link}, \code{n_periods}, \code{n}, \code{nevent}, \code{loglik}, \code{aic}, \code{bic}, \code{df}, and
 \code{lr_statistic}.
 \item \code{\link[=royston_parmar]{royston_parmar()}}: \code{scale}, \code{n}, \code{nevent}, \code{loglik}, \code{aic}, \code{bic}, \code{df}, and \code{n_knots}.
 \item \code{\link[=aalen_additive]{aalen_additive()}}: \code{n}, \code{nevent}, \code{n_times}, and \code{test}.
