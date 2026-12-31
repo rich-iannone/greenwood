@@ -663,6 +663,71 @@ two-sided test at `alpha=0.05`. Use `allocation` for an unbalanced design and `s
 one-sided test. A balanced design needs the fewest events.
 :::
 
+## Comparing a cohort with its population
+
+Sometimes the comparison group isn't in the data at all: the question is whether a cohort dies
+faster than the general population of the same age, sex, and calendar period. The answer is an
+observed to expected ratio, the standardized mortality ratio (SMR) of epidemiology and the A/E
+ratio of actuarial mortality studies. `person_years()` splits each subject's follow-up by the age
+and calendar year it passes through, and with a `RateTable` of population rates, counts the events
+expected had the cohort had the population's rates.
+
+The bundled `us_mortality` data gives annual US death rates by calendar year, sex, and age. The
+`mgus2` cohort's follow-up is in months, so `scale=12` puts it on the rate table's yearly scale.
+The rate table matches on `sex`, which `us_mortality` codes `"female"` and `"male"`, so `mgus2` is
+recoded to match:
+
+```{python}
+import polars as pl
+
+# Annual US death rates, with age and calendar year advancing as follow-up goes on
+rates = gw.RateTable(gw.load_dataset("us_mortality", backend="polars"), age="age", year="year")
+rates
+```
+
+```{python}
+# Recode sex to the rate table's values
+mgus2 = gw.load_dataset("mgus2", backend="polars").with_columns(
+    sex=pl.when(pl.col("sex") == "F").then(pl.lit("female")).otherwise(pl.lit("male"))
+)
+
+# Observed against expected deaths, with age and calendar year at diagnosis
+gw.person_years(
+    "Surv(futime, death)",
+    age="age",
+    year="dxyr",
+    rates=rates,
+    scale=12,
+    data=mgus2,
+    format="polars",
+)
+```
+
+The cohort had about half again as many deaths as the population's rates predict. `ratio` is the
+observed count over the expected one, with an exact Poisson confidence interval and test of a
+ratio of 1. `age_breaks` and `year_breaks` split
+the table by attained age and calendar period, and a formula's right-hand side by group:
+
+```{python}
+# The ratio by sex and attained age band
+gw.person_years(
+    "Surv(futime, death) ~ sex",
+    age="age",
+    year="dxyr",
+    age_breaks=[0, 70, 80, 120],
+    rates=rates,
+    scale=12,
+    data=mgus2,
+    format="polars",
+)
+```
+
+Each subject adds person-time to every age band their follow-up passes through, so a subject
+diagnosed at 68 and followed for five years counts in both of the first two bands. The excess is
+largest below 70, where the population's death rates are lowest. Without
+`rates`, `person_years()` gives the person-years and events alone, a tabulation of crude rates by
+age and period.
+
 ## From tests to models
 
 A group comparison test is the right tool when you have one categorical grouping and want a
