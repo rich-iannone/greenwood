@@ -225,9 +225,48 @@ def _censored_times(surv: Surv, *, estimator: str) -> tuple[Array, Array, Array]
         time2 = np.where(code == 3, upper, time)
         return time, time2, code
     raise NotImplementedError(
-        f"{estimator} supports right-, left-, and interval-censored responses, "
-        f"not {surv.type.value!r}."
+        f"{estimator} supports right-, left-, interval-censored, and counting-process "
+        f"responses, not {surv.type.value!r}."
     )
+
+
+def _entry_times(surv: Surv) -> Array:
+    """Each row's entry time: the start of a counting-process row, and 0 on the other types."""
+    start = surv.start
+    return np.zeros(surv.n) if start is None else np.asarray(start, dtype=float)
+
+
+def _log_entry(entry: Array, gamma: float = 0.0) -> Array:
+    """The log of each row's time in follow-up before it entered, past the threshold `gamma`.
+
+    A row that entered at or before `gamma` was followed from the start, so it gets `-inf`.
+    """
+    late = entry > gamma
+    return np.where(late, np.log(np.where(late, entry - gamma, 1.0)), -np.inf)
+
+
+def _entry_pieces(
+    dist: str, log_t0: Array, eta: Array, sigma: float, *, Q: float = 0.0
+) -> tuple[Array, Array, Array, Array]:
+    r"""Each row's left-truncation term, $-\log S(z_0)$, with its first two derivatives in $z_0$.
+
+    Returns `(G, G1, G2, z0)`. Conditioning on survival to the entry time divides a row's
+    likelihood by $S(z_0)$, with no Jacobian. The derivatives are the hazard $h$ on the `z` scale
+    and $h (h + f'/f)$. All four are 0 on the rows followed from the start.
+    """
+    n = log_t0.shape[0]
+    G, G1, G2, z0 = np.zeros(n), np.zeros(n), np.zeros(n), np.zeros(n)
+    rows = np.isfinite(log_t0)
+    if rows.any():
+        z = (log_t0[rows] - eta[rows]) / sigma
+        log_f, log_s, _, slope, _ = _error_parts(dist, z, Q=Q)
+        with np.errstate(over="ignore", invalid="ignore"):
+            h = np.exp(log_f - log_s)
+            G2[rows] = h * (h + slope)
+        G[rows] = -log_s
+        G1[rows] = h
+        z0[rows] = z
+    return G, G1, G2, z0
 
 
 def _error_parts(
