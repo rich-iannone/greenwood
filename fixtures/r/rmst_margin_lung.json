@@ -1,0 +1,109 @@
+{
+  "tau": 365,
+  "cases": [
+    {
+      "name": "difference_noninferiority",
+      "estimand": "difference",
+      "hypothesis": "noninferiority",
+      "margin": 60,
+      "first": 1,
+      "strata": null,
+      "estimate": -55.9703243399798,
+      "statistic": 0.269397095439732,
+      "p_value": 0.393812060537637,
+      "p_lower": 0.393812060537637,
+      "p_upper": 4.48739108093842e-15
+    },
+    {
+      "name": "difference_equivalence",
+      "estimand": "difference",
+      "hypothesis": "equivalence",
+      "margin": 60,
+      "first": 1,
+      "strata": null,
+      "estimate": -55.9703243399798,
+      "statistic": 0.269397095439732,
+      "p_value": 0.393812060537637,
+      "p_lower": 0.393812060537637,
+      "p_upper": 4.48739108093842e-15
+    },
+    {
+      "name": "difference_equivalence_wide",
+      "estimand": "difference",
+      "hypothesis": "equivalence",
+      "margin": 120,
+      "first": 1,
+      "strata": null,
+      "estimate": -55.9703243399798,
+      "statistic": 4.28059479225459,
+      "p_value": 9.31972359126503e-06,
+      "p_lower": 9.31972359126503e-06,
+      "p_upper": 2.98461430627462e-32
+    },
+    {
+      "name": "ratio_noninferiority",
+      "estimand": "ratio",
+      "hypothesis": "noninferiority",
+      "margin": 0.75,
+      "first": 1,
+      "strata": null,
+      "estimate": 0.811842578846292,
+      "statistic": 1.41043538191387,
+      "p_value": 0.0792055820470365,
+      "p_lower": 0.0792055820470365,
+      "p_upper": 5.15697929395457e-19
+    },
+    {
+      "name": "ratio_equivalence",
+      "estimand": "ratio",
+      "hypothesis": "equivalence",
+      "margin": 0.7,
+      "first": 1,
+      "strata": null,
+      "estimate": 0.811842578846292,
+      "statistic": 2.63858128582623,
+      "p_value": 0.00416268693269408,
+      "p_lower": 0.00416268693269408,
+      "p_upper": 4.15838417410532e-24
+    },
+    {
+      "name": "percentage_noninferiority",
+      "estimand": "percentage_difference",
+      "hypothesis": "noninferiority",
+      "margin": 25,
+      "first": 1,
+      "strata": null,
+      "estimate": -18.8157421153708,
+      "statistic": 1.22983508861235,
+      "p_value": 0.109379432809978,
+      "p_lower": 0.109379432809978,
+      "p_upper": 1.4739969410723e-18
+    },
+    {
+      "name": "reversed_noninferiority",
+      "estimand": "difference",
+      "hypothesis": "noninferiority",
+      "margin": 20,
+      "first": 2,
+      "strata": null,
+      "estimate": 55.9703243399798,
+      "statistic": 5.07886650031342,
+      "p_value": 1.89846693756671e-07,
+      "p_lower": 1.89846693756671e-07,
+      "p_upper": 0.991907894962406
+    },
+    {
+      "name": "stratified_noninferiority",
+      "estimand": "difference",
+      "hypothesis": "noninferiority",
+      "margin": 60,
+      "first": 1,
+      "strata": "ph.ecog",
+      "estimate": -53.3006260560996,
+      "statistic": 0.467980307177559,
+      "p_value": 0.31989933626248,
+      "p_lower": 0.31989933626248,
+      "p_upper": 1.24084652161313e-15
+    }
+  ]
+}
