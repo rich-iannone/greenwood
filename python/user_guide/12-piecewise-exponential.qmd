@@ -267,8 +267,7 @@ subjects.
 
 The piecewise exponential model as a Poisson model. Cut points at 180 and 365 days split each
 subject's follow-up into one row per interval it reaches. Each row records the time spent in
-the interval as its exposure and whether the event happened there. Hover a row or an interval
-to match the two.
+the interval as its exposure and whether the event happened there.
 :::
 
 We use the lung dataset throughout:
