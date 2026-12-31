@@ -936,6 +936,78 @@ def test_anova_rejects_models_it_cannot_compare(lung_surv) -> None:  # type: ign
         )
 
 
+def test_adjusted_survival_layout(lung_surv) -> None:  # type: ignore[no-untyped-def]
+    df, _ = lung_surv
+    lung = df.dropna(subset=["ph.ecog"])
+    cox = gw.CoxPH().fit("Surv(time, status) ~ sex + age + ph.ecog", data=lung)
+    out = cox.adjusted_survival(variable="sex", data=lung, times=[180, 365], format="polars")
+    assert out.columns == ["strata", "time", "estimate", "std_error", "conf_low", "conf_high"]
+    assert out["strata"].to_list() == ["sex=1", "sex=1", "sex=2", "sex=2"]
+    assert out["time"].to_list() == [180.0, 365.0, 180.0, 365.0]
+    assert (out["conf_low"] < out["estimate"]).all()
+    assert (out["estimate"] < out["conf_high"]).all()
+
+    # One value, given as a scalar, gives the same layout and the same curve as among several.
+    one = cox.adjusted_survival(variable="sex", data=lung, values=2, times=[180, 365])
+    assert one.columns == out.columns
+    np.testing.assert_allclose(one["estimate"].to_numpy(), out["estimate"].to_numpy()[2:])
+    np.testing.assert_allclose(one["std_error"].to_numpy(), out["std_error"].to_numpy()[2:])
+
+    # The default times are the event times, and every backend gives the same table.
+    default = cox.adjusted_survival(variable="sex", data=lung, values=[1], format="pandas")
+    np.testing.assert_array_equal(
+        default["time"].to_numpy(), np.unique(lung["time"][lung["status"] == 2])
+    )
+    arrow = cox.adjusted_survival(variable="sex", data=lung, times=[180, 365], format="pyarrow")
+    np.testing.assert_array_equal(arrow["estimate"].to_numpy(), out["estimate"].to_numpy())
+
+
+def test_adjusted_survival_categorical_and_missing(lung_surv) -> None:  # type: ignore[no-untyped-def]
+    import polars as pl
+
+    df, _ = lung_surv
+    lung = pl.from_pandas(df.dropna(subset=["ph.ecog"])).with_columns(
+        pl.col("sex").replace_strict({1: "male", 2: "female"}).cast(pl.Enum(["female", "male"]))
+    )
+    cox = gw.CoxPH().fit("Surv(time, status) ~ sex + age + ph.ecog", data=lung)
+    out = cox.adjusted_survival(variable="sex", data=lung, times=[365], format="polars")
+    assert out["strata"].to_list() == ["sex=female", "sex=male"]
+
+    # A row missing only the variable that's set still counts toward the average.
+    gap = lung.with_columns(
+        pl.when(pl.int_range(pl.len()) < 5).then(None).otherwise(pl.col("sex")).alias("sex")
+    )
+    gapped = cox.adjusted_survival(variable="sex", data=gap, times=[365], format="polars")
+    np.testing.assert_allclose(gapped["estimate"].to_numpy(), out["estimate"].to_numpy())
+
+
+def test_adjusted_survival_rejects_bad_inputs(lung_surv) -> None:  # type: ignore[no-untyped-def]
+    df, y = lung_surv
+    lung = df.dropna(subset=["ph.ecog"])
+    cox = gw.CoxPH().fit("Surv(time, status) ~ sex + age", data=lung)
+    with pytest.raises(ValueError, match="Call `fit\\(\\)` first"):
+        gw.CoxPH().adjusted_survival(variable="sex", data=lung)
+    with pytest.raises(TypeError, match="must be a data frame"):
+        cox.adjusted_survival(variable="sex", data=[1, 2])
+    with pytest.raises(ValueError, match="no column"):
+        cox.adjusted_survival(variable="nope", data=lung)
+    with pytest.raises(ValueError, match="isn't a covariate"):
+        cox.adjusted_survival(variable="ph.ecog", data=lung)
+    with pytest.raises(ValueError, match="missing value"):
+        cox.adjusted_survival(variable="sex", data=lung, values=[1, None])
+    with pytest.raises(ValueError, match="no values"):
+        cox.adjusted_survival(variable="sex", data=lung, values=[])
+    with pytest.raises(ValueError, match="not an array"):
+        CoxPH().fit(y, df[["age", "sex"]].to_numpy()).adjusted_survival(variable="sex", data=df)
+    with pytest.raises(ValueError, match="strata must come from columns"):
+        CoxPH().fit(y, df[["age"]], strata=df["sex"].to_numpy()).adjusted_survival(
+            variable="age", data=df
+        )
+    stratified = gw.CoxPH().fit("Surv(time, status) ~ age + strata(sex)", data=lung)
+    with pytest.raises(ValueError, match="strata the model wasn't fit with"):
+        stratified.adjusted_survival(variable="age", data=lung.assign(sex=3))
+
+
 def test_stratified_survival_prediction_ci(lung_surv) -> None:  # type: ignore[no-untyped-def]
     df, y = lung_surv
     cox = CoxPH().fit(y, df[["age"]], strata=df["sex"])
