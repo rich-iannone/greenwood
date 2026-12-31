@@ -736,6 +736,154 @@ def test_d_statistic_matches_r(case: str) -> None:
     assert out["n_event"].iloc[0] == expected["n_event"]
 
 
+_LIFE_TABLE_COLUMNS = (
+    "start",
+    "end",
+    "n_enter",
+    "n_censor",
+    "n_event",
+    "n_risk",
+    "prob_event",
+    "estimate",
+    "std_error",
+    "conf_low",
+    "conf_high",
+    "density",
+    "density_std_error",
+    "hazard",
+    "hazard_std_error",
+)
+
+
+@pytest.mark.parametrize(
+    ("case", "breaks", "options"),
+    [
+        ("lung", range(0, 901, 150), {}),
+        ("weighted", range(0, 1001, 250), {"weights": "w"}),
+        # The last interval starts after every follow-up time, so it's empty.
+        ("tail", [0, 300, 600, 900, 1200], {}),
+        ("log_log", range(0, 901, 150), {"conf_type": "log-log"}),
+    ],
+)
+def test_life_table_matches_r(case: str, breaks: Any, options: dict[str, Any]) -> None:
+    fixture = load_fixture("life_table")
+    lung = gw.load_dataset("lung", backend="pandas")
+    lung["w"] = fixture["weights"]
+    out = gw.life_table("Surv(time, status)", breaks=breaks, data=lung, format="pandas", **options)
+    assert (out["strata"] == "all").all()
+    for column in _LIFE_TABLE_COLUMNS:
+        assert_allclose_to_r(out[column].to_numpy(), fixture[case][column], what=f"{case} {column}")
+
+
+def test_life_table_by_sex_matches_r() -> None:
+    fixture = load_fixture("life_table")["sex"]
+    lung = gw.load_dataset("lung", backend="pandas")
+    out = gw.life_table(
+        "Surv(time, status) ~ sex", breaks=range(0, 901, 150), data=lung, format="pandas"
+    )
+    assert list(dict.fromkeys(out["strata"])) == ["sex=1", "sex=2"]
+    for label, expected in fixture.items():
+        block = out[out["strata"] == label]
+        for column in _LIFE_TABLE_COLUMNS:
+            assert_allclose_to_r(
+                block[column].to_numpy(), expected[column], what=f"{label} {column}"
+            )
+
+
+def _mgus2_against_us() -> tuple[pd.DataFrame, gw.RateTable]:
+    # us_mortality codes sex "female" and "male", and the rates are annual while follow-up is in
+    # months. The fixture's calendar year is the year of diagnosis.
+    mgus2 = gw.load_dataset("mgus2", backend="pandas")
+    mgus2["sex"] = np.where(mgus2["sex"] == "F", "female", "male")
+    rates = gw.RateTable(gw.load_dataset("us_mortality", backend="pandas"), age="age", year="year")
+    return mgus2, rates
+
+
+_PERSON_YEARS_COLUMNS = (
+    "person_years",
+    "n",
+    "n_event",
+    "expected",
+    "ratio",
+    "conf_low",
+    "conf_high",
+    "p_value",
+)
+
+
+@pytest.mark.parametrize(
+    ("case", "options"),
+    [
+        ("overall", {}),
+        ("sex_age", {"by": "sex", "age_breaks": "age"}),
+        ("weighted", {"weights": "w", "age_breaks": "age", "year_breaks": "year"}),
+        ("counting", {"by": "sex", "age_breaks": "age"}),
+    ],
+)
+def test_person_years_matches_r(case: str, options: dict[str, Any]) -> None:
+    fixture = load_fixture("person_years")
+    mgus2, rates = _mgus2_against_us()
+    mgus2["w"] = fixture["weights"]
+    arguments = dict(options)
+    for key in ("age_breaks", "year_breaks"):
+        if key in arguments:
+            arguments[key] = fixture[f"{arguments[key]}_breaks"]
+    response = "Surv(futime, death)"
+    if case == "counting":
+        # The same follow-up split at 5 years into (start, stop] rows.
+        first = mgus2.assign(
+            start=0.0, stop=np.minimum(mgus2["futime"], 60.0), event=mgus2["death"]
+        )
+        first.loc[mgus2["futime"] > 60, "event"] = 0
+        later = mgus2[mgus2["futime"] > 60].assign(start=60.0, stop=lambda d: d["futime"])
+        later["event"] = later["death"]
+        mgus2 = pd.concat([first, later]).sort_values(["id", "start"], kind="stable")
+        response = "Surv(start, stop, event)"
+    out = gw.person_years(
+        response,
+        age="age",
+        year="dxyr",
+        rates=rates,
+        scale=12,
+        data=mgus2,
+        format="pandas",
+        **arguments,
+    )
+    expected = fixture[case]
+    for column in _PERSON_YEARS_COLUMNS:
+        if column in expected:
+            assert_allclose_to_r(out[column].to_numpy(), expected[column], what=f"{case} {column}")
+    if case == "weighted":
+        # The exact test needs a whole number of events, which fractional weights rarely give.
+        whole = (out["n_event"] % 1 == 0) & (out["expected"] > 0)
+        assert out["p_value"].isna().to_numpy().tolist() == (~whole).to_numpy().tolist()
+
+
+def test_person_years_without_rates_matches_r() -> None:
+    # Bands that leave some follow-up off the table, which is reported in a warning.
+    expected = load_fixture("person_years")["no_rates"]
+    mgus2, _ = _mgus2_against_us()
+    with pytest.warns(UserWarning, match=f"{expected['offtable']:.6g} person-years"):
+        out = gw.person_years(
+            "Surv(futime, death) ~ sex",
+            age="age",
+            age_breaks=[60, 70, 80],
+            scale=12,
+            data=mgus2,
+            format="pandas",
+        )
+    assert list(out.columns) == [
+        "strata",
+        "age_start",
+        "age_end",
+        "n",
+        "person_years",
+        "n_event",
+    ]
+    for column in ("person_years", "n", "n_event"):
+        assert_allclose_to_r(out[column].to_numpy(), expected[column], what=f"no_rates {column}")
+
+
 @pytest.mark.parametrize("ties", ["efron", "breslow"])
 @pytest.mark.parametrize("kind", ["fractional", "whole"])
 def test_cox_default_variance_follows_weights_as_in_r(ties: str, kind: str) -> None:
