@@ -954,6 +954,156 @@ d_statistic_fixture <- function() {
 }
 write_json_fixture(d_statistic_fixture(), "d_statistic")
 
+# The actuarial (Cutler-Ederer) life table, built from its definition: interval j is
+# [breaks[j], breaks[j + 1]) and the last is open. Those withdrawn in an interval count as at risk
+# for half of it. The formulas are those of KMsurv::lifetab, with the standard errors of the
+# density and the hazard written so that an interval without events gives 0 rather than 0 * Inf.
+life_table_reference <- function(time, status, breaks, w = rep(1, length(time)),
+                                 conf_type = "log", conf_level = 0.95) {
+  k <- length(breaks)
+  end <- c(breaks[-1], Inf)
+  j <- findInterval(time, breaks)
+  per <- function(keep) vapply(seq_len(k), function(i) sum(w[keep & j == i]), 0)
+  n_event <- per(status == 1)
+  n_censor <- per(status == 0)
+  n_enter <- vapply(breaks, function(b) sum(w[time >= b]), 0)
+  n_risk <- n_enter - n_censor / 2
+  q <- n_event / n_risk
+  p <- 1 - q
+  estimate <- c(1, cumprod(p)[-k])
+  denom <- n_risk * (n_risk - n_event)
+  green <- c(0, cumsum(ifelse(n_event == 0, 0, n_event / denom))[-k])
+  sigma <- sqrt(green)
+  z <- qnorm(1 - (1 - conf_level) / 2)
+  if (conf_type == "log") {
+    low <- estimate * exp(-z * sigma)
+    high <- estimate * exp(z * sigma)
+  } else {
+    log_s <- log(estimate)
+    low <- exp(-exp(log(-log_s) + z * sigma / abs(log_s)))
+    high <- exp(-exp(log(-log_s) - z * sigma / abs(log_s)))
+  }
+  at_one <- !is.na(estimate) & estimate >= 1
+  low[at_one] <- 1
+  high[at_one] <- 1
+  low <- pmin(pmax(low, 0), 1)
+  high <- pmin(pmax(high, 0), 1)
+  h <- end - breaks
+  density <- estimate * q / h
+  density_se <- estimate / h * sqrt(q^2 * green + q * p / n_risk)
+  hazard <- n_event / (h * (n_risk - n_event / 2))
+  hazard_se <- sqrt((1 - (h * hazard / 2)^2) * hazard * 2 / (h * (1 + p) * n_risk))
+  density[k] <- density_se[k] <- hazard[k] <- hazard_se[k] <- NA
+  list(
+    start = breaks, end = end, n_enter = n_enter, n_censor = n_censor, n_event = n_event,
+    n_risk = n_risk, prob_event = q, estimate = estimate, std_error = estimate * sigma,
+    conf_low = low, conf_high = high, density = density, density_std_error = density_se,
+    hazard = hazard, hazard_std_error = hazard_se
+  )
+}
+
+life_table_fixture <- function() {
+  l <- lung
+  death <- l$status - 1
+  w <- 0.5 + (seq_len(nrow(l)) %% 4) / 4
+  by_sex <- lapply(split(seq_len(nrow(l)), l$sex), function(rows) {
+    life_table_reference(l$time[rows], death[rows], seq(0, 900, 150))
+  })
+  list(
+    lung = life_table_reference(l$time, death, seq(0, 900, 150)),
+    sex = list(`sex=1` = by_sex[["1"]], `sex=2` = by_sex[["2"]]),
+    weights = w,
+    weighted = life_table_reference(l$time, death, seq(0, 1000, 250), w = w),
+    # The last interval starts after every follow-up time, so it's empty.
+    tail = life_table_reference(l$time, death, c(0, 300, 600, 900, 1200)),
+    log_log = life_table_reference(l$time, death, seq(0, 900, 150), conf_type = "log-log")
+  )
+}
+write_json_fixture(life_table_fixture(), "life_table")
+
+# Person-years, observed and expected deaths, and the standardized mortality ratio for mgus2 against
+# the US population, from pyears(). The rate table is survexp.us (the bundled us_mortality data)
+# with its calendar year made an ordinary continuous dimension, so that age and calendar year both
+# advance with follow-up and the rates are constant within each one-year cell. pyears() works in
+# days: ages and calendar years are passed as days, follow-up in months is converted to days, and
+# `scale = 365.25` reports years. The ratio's confidence interval and p-value are poisson.test()'s,
+# and its gamma-quantile interval for the weighted case, whose observed counts aren't whole numbers.
+person_years_fixture <- function() {
+  us <- survexp.us
+  rt <- array(unclass(us), dim = dim(us), dimnames = dimnames(us))
+  attributes(rt) <- list(
+    dim = dim(us), dimnames = dimnames(us), dimid = c("age", "sex", "year"), type = c(2, 1, 2),
+    cutpoints = list((0:109) * 365.25, NULL, (1940:2020 - 1960) * 365.25), class = "ratetable"
+  )
+  m <- mgus2
+  m$sex2 <- ifelse(m$sex == "F", "female", "male")
+  m$days <- m$futime * 365.25 / 12
+  m$age_days <- m$age * 365.25
+  m$year_days <- (m$dxyr - 1960) * 365.25
+  m$w <- 0.5 + (seq_len(nrow(m)) %% 3) / 2
+  age_breaks <- c(0, 60, 70, 80, 90, 120)
+  year_breaks <- c(1960, 1980, 1990, 2000, 2030)
+  rmap <- quote(list(age = age_days, sex = sex2, year = year_days))
+  # The cells of a pyears() table, with the formula's first term varying slowest.
+  long <- function(p, rates = TRUE, whole = TRUE) {
+    flat <- function(x) as.vector(aperm(as.array(x), rev(seq_along(dim(as.array(x))))))
+    out <- list(person_years = flat(p$pyears), n = flat(p$n), n_event = flat(p$event))
+    if (rates) {
+      o <- out$n_event
+      e <- flat(p$expected)
+      out$expected <- e
+      out$ratio <- o / e
+      if (whole) {
+        tests <- lapply(seq_along(o), function(i) stats::poisson.test(o[i], e[i]))
+        out$conf_low <- vapply(tests, function(t) t$conf.int[1], 0)
+        out$conf_high <- vapply(tests, function(t) t$conf.int[2], 0)
+        out$p_value <- vapply(tests, function(t) t$p.value, 0)
+      } else {
+        out$conf_low <- ifelse(o > 0, qgamma(0.025, o), 0) / e
+        out$conf_high <- qgamma(0.975, o + 1) / e
+      }
+      # A cell without follow-up expects no events, and has no ratio or interval.
+      out$conf_low[e == 0] <- NA
+      out$conf_high[e == 0] <- NA
+    }
+    out$offtable <- p$offtable
+    out
+  }
+  overall <- eval(bquote(pyears(
+    Surv(days, death) ~ 1, data = m, rmap = .(rmap), ratetable = rt, scale = 365.25
+  )))
+  sex_age <- eval(bquote(pyears(
+    Surv(days, death) ~ sex + tcut(age_days, age_breaks * 365.25),
+    data = m, rmap = .(rmap), ratetable = rt, scale = 365.25
+  )))
+  weighted <- eval(bquote(pyears(
+    Surv(days, death) ~ tcut(age_days, age_breaks * 365.25) +
+      tcut(year_days, (year_breaks - 1960) * 365.25),
+    data = m, weights = w, rmap = .(rmap), ratetable = rt, scale = 365.25
+  )))
+  # The same follow-up split at 5 years into (start, stop] rows.
+  split <- survSplit(Surv(days, death) ~ ., data = m, cut = 5 * 365.25, start = "start")
+  counting <- eval(bquote(pyears(
+    Surv(start, days, death) ~ sex + tcut(age_days, age_breaks * 365.25),
+    data = split, rmap = .(rmap), ratetable = rt, scale = 365.25
+  )))
+  # Without a rate table, and with bands that leave some follow-up off the table.
+  no_rates <- pyears(
+    Surv(days, death) ~ sex + tcut(age_days, c(60, 70, 80) * 365.25), data = m, scale = 365.25
+  )
+  list(
+    age_breaks = age_breaks,
+    year_breaks = year_breaks,
+    weights = m$w,
+    overall = long(overall),
+    sex_age = long(sex_age),
+    weighted = long(weighted, whole = FALSE),
+    counting = long(counting),
+    no_rates = long(no_rates, rates = FALSE)
+  )
+}
+write_json_fixture(person_years_fixture(), "person_years")
+
 # The variance chosen when `robust` is left at its default: the robust one when a case weight isn't
 # a whole number, and the model-based one (Greenwood's formula for survfit()) otherwise. Each fit
 # is made with fractional weights (`weights`) and with whole-number weights (`counts`), both with
