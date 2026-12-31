@@ -12,6 +12,19 @@
 #'
 #' Tied event times are handled with Efron's approximation by default, or with Breslow's. With
 #' case weights, Efron's approximation uses the mean weight of the tied events at each time.
+#' `ties = "exact"` uses the exact partial likelihood instead, which treats the events at a time
+#' as having happened together: their contribution is the product of their risk scores over the
+#' sum of that product over every set of the same size that could be drawn from the risk set. The
+#' sums come from the recursion of Gail et al. (1981), so the fit stays fast with many ties. An
+#' exact fit takes no case weights, and has no score residuals, so no robust variance and no
+#' residuals or diagnostics built on them. Its baseline hazard, survival curves, martingale
+#' residuals, and [cox_zph()] use Breslow's form.
+#'
+#' An offset is a term whose coefficient is fixed at 1, such as the log of the exposure time in a
+#' rate model. Give it as an `offset()` term, as in `Surv(time, status) ~ age + offset(log(dose))`,
+#' or as the `offset` argument. The linear predictor and the risk scores include it, so
+#' predictions for `newdata` need its variables too. The baseline hazard is that of a subject with
+#' an offset of 0.
 #'
 #' A `strata()` term gives each stratum its own baseline hazard while the coefficients are shared,
 #' as in `Surv(time, status) ~ age + strata(sex)`. Counting-process data,
@@ -43,13 +56,17 @@
 #'
 #' @param formula A formula with a [Surv()] response on the left and the covariates on the right,
 #'   such as `Surv(time, status) ~ age + sex`. Factors are coded with treatment contrasts. A
-#'   `strata()` term stratifies the baseline hazard, a `cluster()` term gives the clusters, and a
-#'   `frailty()` term adds a shared frailty.
+#'   `strata()` term stratifies the baseline hazard, a `cluster()` term gives the clusters, an
+#'   `offset()` term adds an offset, and a `frailty()` term adds a shared frailty.
 #' @param data A data frame holding the variables in `formula`.
 #' @param weights Optional case weights, a column of `data` or a numeric vector.
+#' @param offset An optional offset, a term with its coefficient fixed at 1: an expression in the
+#'   columns of `data` (such as `log(dose)`) or a numeric vector. Give it here or as `offset()`
+#'   terms in `formula`, not both. An offset given as values can't be found for `newdata`.
 #' @param subset An optional expression selecting the rows of `data` to use.
 #' @param na.action What to do with rows that have missing values. The default drops them.
-#' @param ties The handling of tied event times: `"efron"` (the default) or `"breslow"`.
+#' @param ties The handling of tied event times: `"efron"` (the default), `"breslow"`, or
+#'   `"exact"`.
 #' @param robust Use the robust (sandwich) variance. The default, `NULL`, uses it when there are
 #'   clusters or a case weight isn't a whole number (as with sampling or inverse-probability
 #'   weights), and the model-based variance otherwise. Frailty fits always use the model-based
@@ -102,9 +119,10 @@
 cox_ph <- function(formula,
                    data,
                    weights,
+                   offset,
                    subset,
                    na.action = stats::na.omit,
-                   ties = c("efron", "breslow"),
+                   ties = c("efron", "breslow", "exact"),
                    robust = NULL,
                    cluster,
                    frailty = NULL,
@@ -122,11 +140,8 @@ cox_ph <- function(formula,
 
   frame <- gw_model_frame(
     match.call(expand.dots = FALSE), parent.frame(), formula, if (missing(data)) NULL else data,
-    frailty = TRUE
+    frailty = TRUE, offset = TRUE
   )
-  if (!is.null(split_formula(formula, if (missing(data)) NULL else data)$offset)) {
-    stop("`cox_ph()` doesn't support `offset()` terms.", call. = FALSE)
-  }
   parts <- surv_parts(frame$response, "cox_ph()")
   design <- cox_design_matrix(frame)
   x <- design$x
@@ -139,6 +154,28 @@ cox_ph <- function(formula,
   frailty <- cox_frailty_kind(
     frailty, frame, parts, ties, isTRUE(robust), frailty_theta, frailty_max_iter
   )
+  has_offset <- !is.null(frame$offset)
+  offset <- if (has_offset) frame$offset else numeric(n)
+  if (has_offset && !is.null(frailty)) {
+    stop("An offset can't be combined with a shared frailty.", call. = FALSE)
+  }
+  if (ties == "exact") {
+    if (any(w != 1)) {
+      stop(
+        "`ties = \"exact\"` doesn't support case weights. Use `ties = \"efron\"` or `\"breslow\"`.",
+        call. = FALSE
+      )
+    }
+    if (isTRUE(robust) || !is.null(frame$cluster)) {
+      stop(
+        paste(
+          "`ties = \"exact\"` doesn't support a robust or cluster variance, which needs the score",
+          "residuals."
+        ),
+        call. = FALSE
+      )
+    }
+  }
   if (is.null(robust)) {
     # Weights that aren't whole numbers don't count copies of a row, so the model-based variance
     # would understate the uncertainty.
@@ -148,7 +185,10 @@ cox_ph <- function(formula,
   strata <- group_keys(frame$strata, n)
   means <- colSums(x * w) / sum(w)
   xc <- sweep(x, 2L, means)
-  setup <- cox_setup(xc, parts$start, parts$stop, parts$event, w, strata$index, ties == "efron")
+  setup <- cox_setup(
+    xc, parts$start, parts$stop, parts$event, w, strata$index, ties == "efron", offset,
+    exact = ties == "exact", event_offset = offset
+  )
   frailty_fit <- NULL
   if (is.null(frailty)) {
     fit <- cox_newton(setup, max_iter, tol)
@@ -203,8 +243,17 @@ cox_ph <- function(formula,
     score_test = NULL,
     concordance = NA_real_,
     concordance_se = NA_real_,
-    linear_predictors = linear_predictor(xc, beta),
+    linear_predictors = linear_predictor(xc, beta) + offset,
     means = means,
+    offset = if (has_offset) offset else NULL,
+    offset_label = if (!has_offset) {
+      NULL
+    } else if (length(frame$offset_terms) > 0L) {
+      paste(sub("^offset\\((.*)\\)$", "\\1", frame$offset_terms), collapse = " + ")
+    } else {
+      deparse1(match.call()$offset)
+    },
+    offset_call = match.call()$offset,
     n = n,
     n_event = sum(parts$event),
     iterations = fit$iterations,
@@ -314,6 +363,33 @@ cox_new_design <- function(object, newdata) {
   x
 }
 
+# The offset of each row of `newdata`: the sum of its `offset()` terms, or the `offset` argument
+# evaluated in it. It's 0 for a model without an offset.
+cox_new_offset <- function(object, newdata) {
+  n <- nrow(newdata)
+  if (is.null(object$offset)) {
+    return(numeric(n))
+  }
+  if (is.null(object$offset_call)) {
+    mf <- stats::model.frame(
+      object$terms, newdata, na.action = stats::na.pass, xlev = object$xlevels
+    )
+    return(as.numeric(stats::model.offset(mf)))
+  }
+  value <- eval(object$offset_call, newdata, environment(object$formula))
+  if (!is.numeric(value) || length(value) != n ||
+    !any(all.vars(object$offset_call) %in% names(newdata))) {
+    stop(
+      paste(
+        "The model's offset was given as values, so it can't be found for new rows. Give",
+        "`offset` as an expression in the columns of `data` instead."
+      ),
+      call. = FALSE
+    )
+  }
+  as.numeric(value)
+}
+
 # The stratum (a row of `object$strata`) of each row of `newdata`.
 cox_new_strata <- function(object, newdata) {
   if (is.null(object$strata_names)) {
@@ -340,7 +416,10 @@ cox_new_strata <- function(object, newdata) {
 
 # The parts of the partial likelihood that don't change with beta: the products of covariate
 # pairs, and per stratum the rows, the distinct event times, and the rows with an event at each.
-cox_setup <- function(x, start, stop, event, w, stratum, efron, offset = numeric(nrow(x))) {
+# `offset` multiplies each row's risk score by its exponential. `event_offset` is the part of it
+# that is a model term, which also enters the events' own terms (a log frailty doesn't).
+cox_setup <- function(x, start, stop, event, w, stratum, efron, offset = numeric(nrow(x)),
+                      exact = FALSE, event_offset = numeric(nrow(x))) {
   p <- ncol(x)
   layers <- lapply(sort(unique(stratum)), function(s) {
     rows <- which(stratum == s)
@@ -365,8 +444,10 @@ cox_setup <- function(x, start, stop, event, w, stratum, efron, offset = numeric
     w = w,
     layers = layers,
     efron = efron,
+    exact = exact,
     counting = any(is.finite(start)),
-    offset = offset
+    offset = offset,
+    event_offset = event_offset
   )
 }
 
@@ -392,8 +473,10 @@ sums_at_risk <- function(start, stop, values, times, counting) {
 #
 # At an event time with m tied events, Efron's approximation sums over j = 0, ..., m - 1 with the
 # risk-set sums reduced by the fraction j / m of the tied events' sums, each term weighted by the
-# mean event weight. Breslow's is the same with a single term (m = 1). The setup's `offset` (the
-# log frailty of each row) multiplies the risk scores but isn't part of the events' own terms.
+# mean event weight. Breslow's is the same with a single term (m = 1). The exact partial
+# likelihood replaces the terms of each time with tied events by those of cox_exact_terms(), and
+# its per-time pieces are Breslow's. The setup's `offset` multiplies the risk scores, and its
+# `event_offset` adds to the events' own terms.
 cox_terms <- function(beta, setup, detail = FALSE) {
   x <- setup$x
   p <- ncol(x)
@@ -423,7 +506,7 @@ cox_terms <- function(beta, setup, detail = FALSE) {
     dead <- layer$dead
     in_deaths <- rowsum(values[dead, , drop = FALSE], layer$at, reorder = TRUE)
     w_dead <- setup$w[dead]
-    loglik <- loglik + sum(w_dead * eta[dead])
+    loglik <- loglik + sum(w_dead * (eta[dead] + setup$event_offset[dead]))
     score <- score + colSums(w_dead * x[dead, , drop = FALSE])
 
     m <- if (setup$efron) layer$m else rep(1L, n_times)
@@ -466,6 +549,21 @@ cox_terms <- function(beta, setup, detail = FALSE) {
       }
     }
     info <- info + colSums(info_k)
+    if (setup$exact) {
+      # Swap Breslow's terms for the exact ones at the times with tied events. The case weights
+      # are all 1.
+      for (k in which(layer$m > 1L)) {
+        time <- layer$times[k]
+        here <- rows[setup$start[rows] < time & setup$stop[rows] >= time]
+        exact <- cox_exact_terms(
+          risk[here], x[here, , drop = FALSE], setup$xx[here, , drop = FALSE], layer$m[k]
+        )
+        a <- s1[k, ] / s0[k]
+        loglik <- loglik + layer$wd[k] * log(s0[k]) - exact$loglik
+        score <- score + layer$wd[k] * a - exact$mean
+        info <- info - info_k[k, ] + exact$info
+      }
+    }
     if (detail) {
       details[[s]] <- list(
         times = layer$times,
@@ -486,6 +584,43 @@ cox_terms <- function(beta, setup, detail = FALSE) {
     out$detail <- details
   }
   out
+}
+
+# The exact partial likelihood's terms for `d` tied events among the rows at risk, with risk
+# scores `risk`, covariates `x`, and covariate products `xx`. The events' contribution is the
+# product of their risk scores over B, the sum of that product over every way of choosing `d` of
+# the rows. This gives log B, its gradient (a mean of the covariates), and its Hessian, flattened
+# like `xx`. B and its first and second derivatives are built one set size at a time by the
+# recursion of Gail et al. (1981): the sums over the first m rows are
+# B_k(m) = B_k(m - 1) + r_m B_{k-1}(m - 1), and likewise for the derivatives. Each size's sums are
+# rescaled by their total, so they stay in floating-point range.
+cox_exact_terms <- function(risk, x, xx, d) {
+  n <- length(risk)
+  p <- ncol(x)
+  pairs_a <- rep(seq_len(p), p)
+  pairs_b <- rep(seq_len(p), each = p)
+  running <- function(values) rbind(0, matrix(apply(values, 2L, cumsum), nrow = n))
+  b <- rep(1, n + 1L)
+  db <- matrix(0, n + 1L, p)
+  d2b <- matrix(0, n + 1L, p * p)
+  log_scale <- 0
+  for (k in seq_len(d)) {
+    prev_b <- b[-(n + 1L)]
+    prev_db <- db[-(n + 1L), , drop = FALSE]
+    prev_d2b <- d2b[-(n + 1L), , drop = FALSE]
+    step_b <- risk * prev_b
+    step_db <- risk * (prev_db + x * prev_b)
+    step_d2b <- risk * (prev_d2b + x[, pairs_a, drop = FALSE] * prev_db[, pairs_b, drop = FALSE] +
+      prev_db[, pairs_a, drop = FALSE] * x[, pairs_b, drop = FALSE] + xx * prev_b)
+    scale <- sum(step_b)
+    log_scale <- log_scale + log(scale)
+    b <- c(0, cumsum(step_b)) / scale
+    db <- running(step_db) / scale
+    d2b <- running(step_d2b) / scale
+  }
+  # After the rescaling, B over all the rows is 1.
+  mean <- db[n + 1L, ]
+  list(loglik = log_scale, mean = mean, info = d2b[n + 1L, ] - mean[pairs_a] * mean[pairs_b])
 }
 
 # Solve `a %*% x = b` for a symmetric positive-definite `a`.
@@ -588,11 +723,16 @@ cox_detail <- function(object) {
   cox_terms(object$coefficients, object$setup, detail = TRUE)$detail
 }
 
+# Each fitted row's risk score, with its offset or frailty.
+cox_row_risk <- function(object) {
+  exp(drop(object$setup$x %*% object$coefficients) + object$setup$offset)
+}
+
 # Score residuals, one row per observation (unweighted).
 cox_score_residuals <- function(object, detail = cox_detail(object)) {
   sums <- cox_row_sums(object, detail)
   x <- object$setup$x
-  r <- exp(object$linear_predictors + object$setup$offset)
+  r <- cox_row_risk(object)
   out <- object$setup$event * (x - sums$x_mean) - r * (x * sums$a - sums$b)
   colnames(out) <- names(object$coefficients)
   out
@@ -600,7 +740,7 @@ cox_score_residuals <- function(object, detail = cox_detail(object)) {
 
 cox_martingale <- function(object, detail = cox_detail(object)) {
   sums <- cox_row_sums(object, detail)
-  object$setup$event - exp(object$linear_predictors + object$setup$offset) * sums$a
+  object$setup$event - cox_row_risk(object) * sums$a
 }
 
 # Schoenfeld residuals, one row per event, ordered by stratum and time.
@@ -750,12 +890,16 @@ print.cox_ph <- function(x, digits = getOption("digits"), ...) {
     cat(sprintf("Cause \"%s\", with the other causes taken as censoring.\n", x$cause))
   }
   cat(sprintf(
-    "%s ties. n = %d, events = %s%s\n\n",
-    if (x$ties == "efron") "Efron" else "Breslow",
+    "%s ties. n = %d, events = %s%s\n",
+    switch(x$ties, efron = "Efron", breslow = "Breslow", exact = "Exact"),
     x$n,
     format(x$n_event),
     if (is.null(x$strata_names)) "" else sprintf(", strata = %d", nrow(x$strata))
   ))
+  if (!is.null(x$offset_label)) {
+    cat(sprintf("Offset: %s\n", x$offset_label))
+  }
+  cat("\n")
   table <- as.data.frame(x)
   coefs <- data.frame(
     estimate = table$estimate,
@@ -936,15 +1080,17 @@ predict.cox_ph <- function(object,
   }
   if (missing(newdata)) {
     x <- object$setup$x
+    offset <- if (is.null(object$offset)) numeric(nrow(x)) else object$offset
     stratum <- object$stratum
   } else {
     if (!is.data.frame(newdata)) {
       stop("`newdata` must be a data frame.", call. = FALSE)
     }
     x <- sweep(cox_new_design(object, newdata), 2L, object$means)
+    offset <- cox_new_offset(object, newdata)
     stratum <- if (type %in% c("lp", "risk")) NULL else cox_new_strata(object, newdata)
   }
-  lp <- linear_predictor(x, object$coefficients)
+  lp <- linear_predictor(x, object$coefficients) + offset
   if (type == "lp") {
     return(lp)
   }
@@ -955,7 +1101,7 @@ predict.cox_ph <- function(object,
   detail <- cox_detail(object)
   z <- z_value(conf_level)
   if (type %in% c("quantile", "expectation")) {
-    return(cox_summary_times(object, detail, x, stratum, type, p, tau, z))
+    return(cox_summary_times(object, detail, x, offset, stratum, type, p, tau, z))
   }
   if (missing(times)) {
     times <- sort(unique(object$setup$stop))
@@ -965,7 +1111,7 @@ predict.cox_ph <- function(object,
     check_number(conditional_after, "conditional_after")
   }
   tables <- lapply(seq_len(nrow(x)), function(i) {
-    curve <- cox_curve(object, detail, stratum[i], x[i, ], times, conditional_after)
+    curve <- cox_curve(object, detail, stratum[i], x[i, ], times, conditional_after, offset[i])
     cbind(
       data.frame(subject = i, strata = object$strata$strata[stratum[i]], time = times),
       cox_curve_frame(curve, type, z)
@@ -1033,7 +1179,8 @@ cox_trajectory <- function(object, trajectory, type, times, z) {
     )
   }
   x <- sweep(cox_new_design(object, trajectory), 2L, object$means)
-  if (anyNA(x)) {
+  offset <- cox_new_offset(object, trajectory)
+  if (anyNA(x) || anyNA(offset)) {
     stop("`trajectory` has missing covariate values.", call. = FALSE)
   }
   stratum <- cox_new_strata(object, trajectory)
@@ -1074,7 +1221,7 @@ cox_trajectory <- function(object, trajectory, type, times, z) {
       total <- c(0, cumsum(value))
       total[upper + 1L] - total[lower + 1L]
     }
-    risk <- exp(sum(x[i, ] * object$coefficients))
+    risk <- exp(sum(x[i, ] * object$coefficients) + offset[i])
     hazard <- over(piece$hazard)
     x_hazard <- vapply(seq_len(p), function(j) over(piece$x_hazard[, j]), numeric(n_times))
     cumhaz <- cumhaz + risk * hazard
@@ -1096,10 +1243,10 @@ cox_trajectory <- function(object, trajectory, type, times, z) {
 
 # Quantiles or restricted means of the survival curves of the rows of `x`, with limits from the
 # confidence curves. The curves only change at the event times of the stratum.
-cox_summary_times <- function(object, detail, x, stratum, type, p, tau, z) {
+cox_summary_times <- function(object, detail, x, offset, stratum, type, p, tau, z) {
   tables <- lapply(seq_len(nrow(x)), function(i) {
     times <- if (is.null(detail[[stratum[i]]])) numeric(0) else detail[[stratum[i]]]$times
-    curve <- cox_curve(object, detail, stratum[i], x[i, ], times)
+    curve <- cox_curve(object, detail, stratum[i], x[i, ], times, offset = offset[i])
     survival <- exp(-curve$cumhaz)
     low <- survival * exp(-z * curve$std_error)
     high <- pmin(survival * exp(z * curve$std_error), 1)
@@ -1122,9 +1269,9 @@ cox_summary_times <- function(object, detail, x, stratum, type, p, tau, z) {
 }
 
 # The cumulative hazard and its standard error at `times` for a subject with centered covariates
-# `xc` in stratum `s`. The variance is the baseline term plus d' V d, with d the derivative of the
-# cumulative hazard with respect to beta.
-cox_curve <- function(object, detail, s, xc, times, conditional_after = NULL) {
+# `xc` and offset `offset` in stratum `s`. The variance is the baseline term plus d' V d, with d
+# the derivative of the cumulative hazard with respect to beta.
+cox_curve <- function(object, detail, s, xc, times, conditional_after = NULL, offset = 0) {
   piece <- detail[[s]]
   p <- length(xc)
   if (is.null(piece)) {
@@ -1146,7 +1293,7 @@ cox_curve <- function(object, detail, s, xc, times, conditional_after = NULL) {
   x_cum <- vapply(seq_len(p), function(k) cumulative(x_hazard[, k]), numeric(length(times)))
   x_cum <- matrix(x_cum, nrow = length(times))
   d <- outer(cumhaz0, xc) - x_cum
-  risk <- exp(sum(xc * object$coefficients))
+  risk <- exp(sum(xc * object$coefficients) + offset)
   v <- object$var
   variance <- (var0 + rowSums((d %*% v) * d)) * risk^2
   list(cumhaz = cumhaz0 * risk, std_error = sqrt(pmax(variance, 0)))
@@ -1253,7 +1400,9 @@ baseline_hazard.cox_ph <- function(object,
 #' * `"leverage"`: the quadratic form of each row's score residual in the variance, a measure of
 #'   its influence on the fit. One value per row.
 #'
-#' The variance used is the model-based one, even for a fit with a robust variance.
+#' The variance used is the model-based one, even for a fit with a robust variance. A fit with
+#' `ties = "exact"` has only the martingale and deviance residuals, since the exact partial
+#' likelihood doesn't split into a score for each row.
 #'
 #' @param object A [cox_ph()] fit.
 #' @param type The type of residual. The default is `"martingale"`.
@@ -1281,6 +1430,9 @@ residuals.cox_ph <- function(object,
                              ),
                              ...) {
   type <- match.arg(type)
+  if (identical(object$ties, "exact") && !type %in% c("martingale", "deviance")) {
+    stop(sprintf("`%s` residuals aren't available with `ties = \"exact\"`.", type), call. = FALSE)
+  }
   detail <- cox_detail(object)
   v <- if (is.null(object$naive_var)) object$var else object$naive_var
   event <- object$setup$event
