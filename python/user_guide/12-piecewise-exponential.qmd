@@ -17,6 +17,8 @@ hazard within each one. This sits between the Cox model, which leaves the baseli
 unspecified, and a fully parametric AFT, which assumes a specific distributional shape. The PEM
 estimates the baseline hazard directly as a step function, giving you interpretable rates in each
 time window while still allowing covariates to shift the hazard proportionally.
+The last section covers a close relative, the discrete-time model, for times recorded in whole
+periods.
 
 ```{=html}
 <style>
@@ -402,3 +404,84 @@ The piecewise exponential model is a good choice when:
 distribution shape.
 - You are bridging between a nonparametric analysis and a fully parametric one and want to check
 sensitivity to baseline hazard assumptions.
+
+## Discrete-time models
+
+Sometimes time is only recorded in whole periods: the month a subscription lapsed, the school year
+a student left, the wave of a panel survey in which a respondent was last seen. Many subjects then
+share each time, and a continuous-time model has to treat these heavy ties as an approximation.
+`DiscreteTime` models the periods directly. Its hazard in period $j$ is the probability of failing in
+that period given survival to its start,
+
+$$h_j(x) = g^{-1}(\alpha_j + x^\top \beta),$$
+
+with one intercept $\alpha_j$ per period, so the baseline hazard is as free as a Kaplan-Meier curve.
+Survival to the end of period $j$ is the running product of $1 - h_k(x)$ over periods $k \le j$.
+
+To see it at work, group the lung times into quarters of a year, with follow-up ending after two
+years. The response then holds the quarter of each death, or the last quarter a censored subject was
+seen in:
+
+```{python}
+import polars as pl
+
+quarter = (pl.col("time") / 91.3125).ceil()
+lung_q = lung.with_columns(
+    quarter=pl.min_horizontal(quarter, 8),
+    dead=((pl.col("status") == 2) & (quarter <= 8)).cast(pl.Int64),
+)
+
+dt = gw.DiscreteTime().fit("Surv(quarter, dead) ~ age + sex", data=lung_q)
+dt
+```
+
+With the default `link="logit"`, $\exp(\beta)$ is an odds ratio: the odds of dying in any quarter,
+among those alive at its start. With `link="cloglog"`, the model is the grouped proportional
+hazards model, which is what proportional hazards in continuous time become when the times are only
+seen in periods. Its $\exp(\beta)$ is then a hazard ratio, on the same scale as a Cox model's:
+
+```{python}
+dt_ph = gw.DiscreteTime(link="cloglog").fit("Surv(quarter, dead) ~ age + sex", data=lung_q)
+dt_ph.to_frame(format="polars")
+```
+
+The intercepts give the hazard in each quarter for a subject with every covariate at 0:
+
+```{python}
+dt_ph.baseline_hazard(format="polars")
+```
+
+Predictions give the hazard or survival in each period, with confidence limits when `ci=True`:
+
+```{python}
+newdata = pl.DataFrame({"age": [55, 70], "sex": [1, 2]})
+dt_ph.predict(newdata, type="survival", times=[2, 4, 8], ci=True, format="polars")
+```
+
+::: {.callout-note}
+## Person-period data
+
+Behind the scenes, each subject is expanded to one row per period at risk, with an event indicator
+that is 1 only in the period of the event. The model is a binomial regression on these rows, with a
+dummy variable for each period. A subject censored in a period counts as surviving it, and a
+counting-process response `Surv(entry, quarter, dead)` gives delayed entry: a subject who enters
+after period `entry` is at risk from period `entry + 1`.
+:::
+
+A model without covariates has only the period intercepts, and its survival curve is exactly the
+Kaplan-Meier estimate on the periods:
+
+```{python}
+null = gw.DiscreteTime().fit("Surv(quarter, dead) ~ 1", data=lung_q)
+null.predict(lung_q.head(1), times=[1, 4, 8], format="polars")
+```
+
+```{python}
+km = gw.KaplanMeier().fit("Surv(quarter, dead)", data=lung_q)
+curve = km.to_frame(format="polars").select("time", "estimate")
+curve.filter(pl.col("time").is_in([1.0, 4.0, 8.0]))
+```
+
+Each period needs some events. A period in which no one fails (or everyone does) has a hazard of 0
+(or 1), which the fit can only approach, so `DiscreteTime` warns. Grouping the periods more coarsely
+avoids this.
