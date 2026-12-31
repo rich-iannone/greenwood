@@ -33,7 +33,7 @@ def anova(model: Any, *models: Any, format: str | None = None) -> Any:
         A fitted `CoxPH` (or `CauseSpecificCox`) model.
     *models
         More fitted models to compare with `model`. They must be fit to the same rows, with the
-        same response, case weights, strata, and `ties`, and each must nest in the next.
+        same response, case weights, offset, strata, and `ties`, and each must nest in the next.
     format
         Output format: `None` (default), `"pandas"`, `"polars"`, or `"pyarrow"`.
 
@@ -174,6 +174,8 @@ def _sequential(fit: CoxPH) -> tuple[list[str], list[float], list[int]]:
                 fit._weight,
                 fit._strata_groups,
                 fit.ties,
+                risk_multiplier=np.exp(fit._offset) if fit._has_offset else None,
+                event_offset=fit._offset if fit._has_offset else None,
             )
 
         logliks.append(_newton_optimize(partial, len(columns), 30, 1e-9)[1])
@@ -181,7 +183,8 @@ def _sequential(fit: CoxPH) -> tuple[list[str], list[float], list[int]]:
 
 
 def _check_same_data(fits: list[CoxPH]) -> None:
-    """Raise unless every model was fit to the same rows, response, weights, strata, and ties."""
+    """Raise unless every model was fit to the same rows, response, weights, offset, strata, and
+    ties."""
     first = fits[0]
     for fit in fits[1:]:
         if fit.ties != first.ties:
@@ -206,6 +209,8 @@ def _check_same_data(fits: list[CoxPH]) -> None:
             raise ValueError("The models were fit to different responses or rows.")
         if not np.array_equal(first._weight, fit._weight):
             raise ValueError("The models were fit with different case weights.")
+        if not np.array_equal(first._offset, fit._offset):
+            raise ValueError("The models were fit with different offsets.")
         strata = (first._strata_labels, fit._strata_labels)
         if (strata[0] is None) != (strata[1] is None) or (
             strata[0] is not None
