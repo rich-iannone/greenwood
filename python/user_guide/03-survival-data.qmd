@@ -41,7 +41,106 @@ body.quarto-dark .gw-fig { --gw-surface: #1a1a1a; --gw-event: #3987e5; --gw-wind
 .gw-fig .arrowhead-window { fill: var(--gw-window); }
 body.quarto-dark .gw-fig .window { opacity: 0.75; }
 .gw-fig .group { fill: none; stroke: var(--gw-faint); stroke-dasharray: 5 5; }
+.gw-fig .solid-event { fill: var(--gw-event); stroke: none; }
+.gw-fig .solid-window { fill: var(--gw-window); stroke: none; }
+.gw-fig .solid-ink { fill: currentColor; stroke: none; }
+.gw-fig .area-event { fill: var(--gw-event); stroke: none; opacity: 0.3; }
+.gw-fig .area-window { fill: var(--gw-window); stroke: none; opacity: 0.32; }
+body.quarto-dark .gw-fig .area-event { opacity: 0.42; }
+body.quarto-dark .gw-fig .area-window { opacity: 0.45; }
+.gw-fig .chip { fill: var(--gw-box); stroke: var(--gw-muted); }
+.gw-fig .node { fill: var(--gw-surface, Canvas); stroke: var(--gw-muted); }
+.gw-fig .hit { fill: transparent; stroke: none; pointer-events: all; }
+.gw-fig .hit-line { stroke: transparent; fill: none; pointer-events: stroke; }
+.gw-fig [data-hk] { cursor: pointer; outline: none; }
+.gw-fig [data-hk]:focus-visible .chip, .gw-fig [data-hk]:focus-visible .box {
+  stroke: var(--gw-event); stroke-width: 2.5; }
+.gw-fig [data-k] { transition: opacity 0.2s ease; }
+.gw-fig svg.gw-hl [data-k]:not(.gw-on) { opacity: 0.14; }
+.gw-fig .reveal { opacity: 0; }
+.gw-fig svg.gw-hl .reveal:not(.gw-on) { opacity: 0; }
+.gw-fig svg.gw-hl .reveal.gw-on { opacity: 1; }
+@media screen and (prefers-reduced-motion: no-preference) {
+  .gw-fig.gw-armed .gw-draw { stroke-dasharray: 1 2; stroke-dashoffset: 1.01; }
+  .gw-fig.gw-armed .gw-rise, .gw-fig.gw-armed .gw-fade { opacity: 0; }
+  .gw-fig.gw-play .gw-draw {
+    animation: gw-draw var(--d, 0.7s) cubic-bezier(0.65, 0, 0.35, 1) var(--t, 0s) both; }
+  .gw-fig.gw-play .gw-rise {
+    animation: gw-rise var(--d, 0.6s) cubic-bezier(0.2, 0.8, 0.2, 1) var(--t, 0s) both; }
+  .gw-fig.gw-play .gw-fade { animation: gw-fade var(--d, 0.6s) ease-out var(--t, 0s) both; }
+}
+@keyframes gw-draw { from { stroke-dashoffset: 1.01; } to { stroke-dashoffset: 0; } }
+@keyframes gw-rise { from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; } }
+@keyframes gw-fade { from { opacity: 0; } to { opacity: 1; } }
 </style>
+<script>
+(function () {
+  if (window.gwFigures) { return; }
+  window.gwFigures = true;
+  var still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var lengths = { "gw-draw": 0.7, "gw-rise": 0.6, "gw-fade": 0.6 };
+  function seconds(el, name, fallback) {
+    var v = parseFloat(getComputedStyle(el).getPropertyValue(name));
+    return isNaN(v) ? fallback : v;
+  }
+  function play(fig) {
+    var end = 0;
+    fig.querySelectorAll(".gw-draw, .gw-rise, .gw-fade").forEach(function (el) {
+      var kind = ["gw-draw", "gw-rise", "gw-fade"].filter(function (c) {
+        return el.classList.contains(c);
+      })[0];
+      end = Math.max(end, seconds(el, "--t", 0) + seconds(el, "--d", lengths[kind]));
+    });
+    fig.classList.add("gw-play");
+    setTimeout(function () { fig.classList.remove("gw-armed", "gw-play"); }, 1000 * end + 200);
+  }
+  function link(fig) {
+    var svg = fig.querySelector("svg");
+    var keyed = fig.querySelectorAll("[data-k]");
+    function show(key) {
+      svg.classList.add("gw-hl");
+      keyed.forEach(function (el) {
+        el.classList.toggle("gw-on", el.getAttribute("data-k").split(" ").indexOf(key) !== -1);
+      });
+    }
+    function clear() {
+      svg.classList.remove("gw-hl");
+      keyed.forEach(function (el) { el.classList.remove("gw-on"); });
+    }
+    fig.querySelectorAll("[data-hk]").forEach(function (el) {
+      var key = el.getAttribute("data-hk");
+      el.addEventListener("mouseenter", function () { show(key); });
+      el.addEventListener("mouseleave", clear);
+      el.addEventListener("focus", function () { show(key); });
+      el.addEventListener("blur", clear);
+    });
+  }
+  function init() {
+    var seen = null;
+    if (!still && "IntersectionObserver" in window) {
+      seen = new IntersectionObserver(function (entries) {
+        entries.forEach(function (entry) {
+          if (entry.isIntersecting) { seen.unobserve(entry.target); play(entry.target); }
+        });
+      }, { threshold: 0.3 });
+    }
+    document.querySelectorAll(".gw-fig").forEach(function (fig) {
+      if (!fig.querySelector("svg")) { return; }
+      link(fig);
+      if (seen && fig.querySelector(".gw-draw, .gw-rise, .gw-fade")) {
+        fig.classList.add("gw-armed");
+        seen.observe(fig);
+      }
+    });
+  }
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init);
+  } else {
+    init();
+  }
+})();
+</script>
 ```
 
 Survival analysis studies the time until an event happens: death, relapse, machine failure, customer
@@ -74,35 +173,51 @@ until their disease comes back (relapse). @fig-follow-up shows four of them.
 <text x="560.0" y="72.0" font-size="13" text-anchor="start" class="t-muted">time</text>
 <text x="630.0" y="72.0" font-size="13" text-anchor="start" class="t-muted">status</text>
 <text x="106.0" y="97.0" font-size="14" text-anchor="end">Patient A</text>
-<line x1="120.0" y1="92.0" x2="240.0" y2="92.0" class="ink" stroke-width="3" stroke-linecap="round"/>
+<line x1="120.0" y1="92.0" x2="240.0" y2="92.0" class="ink gw-draw" stroke-width="3" stroke-linecap="round" pathLength="1" style="--t:0.1s;--d:0.43s"/>
+<g class="gw-fade" style="--t:0.53s">
 <circle cx="240.0" cy="92.0" r="7" class="event"/>
+</g>
+<g class="gw-rise" style="--t:0.63s">
 <text x="560.0" y="97.0" font-size="14" text-anchor="start" class="t-mono">8</text>
 <circle cx="636.0" cy="92.0" r="5" class="event"/>
 <text x="648.0" y="97.0" font-size="14" text-anchor="start">event</text>
+</g>
 <text x="106.0" y="143.0" font-size="14" text-anchor="end">Patient B</text>
-<line x1="120.0" y1="138.0" x2="480.0" y2="138.0" class="ink" stroke-width="3" stroke-linecap="round"/>
+<line x1="120.0" y1="138.0" x2="480.0" y2="138.0" class="ink gw-draw" stroke-width="3" stroke-linecap="round" pathLength="1" style="--t:0.35s;--d:0.99s"/>
+<g class="gw-fade" style="--t:1.34s">
 <line x1="490.0" y1="138.0" x2="528.0" y2="138.0" class="window-line" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="3 5" marker-end="url(#gw-arrow-window)"/>
 <circle cx="480.0" cy="138.0" r="7" class="censor" stroke-width="2.5"/>
 <text x="536.0" y="143.0" font-size="15" text-anchor="start" class="t-bold">?</text>
 <text x="472.0" y="126.0" font-size="12" text-anchor="end" class="t-muted">study ended</text>
+</g>
+<g class="gw-rise" style="--t:1.44s">
 <text x="560.0" y="143.0" font-size="14" text-anchor="start" class="t-mono">24</text>
 <circle cx="636.0" cy="138.0" r="5" class="censor" stroke-width="2.5"/>
 <text x="648.0" y="143.0" font-size="14" text-anchor="start">censored</text>
+</g>
 <text x="106.0" y="189.0" font-size="14" text-anchor="end">Patient C</text>
-<line x1="120.0" y1="184.0" x2="315.0" y2="184.0" class="ink" stroke-width="3" stroke-linecap="round"/>
+<line x1="120.0" y1="184.0" x2="315.0" y2="184.0" class="ink gw-draw" stroke-width="3" stroke-linecap="round" pathLength="1" style="--t:0.6s;--d:0.605s"/>
+<g class="gw-fade" style="--t:1.205s">
 <line x1="325.0" y1="184.0" x2="363.0" y2="184.0" class="window-line" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="3 5" marker-end="url(#gw-arrow-window)"/>
 <circle cx="315.0" cy="184.0" r="7" class="censor" stroke-width="2.5"/>
 <text x="371.0" y="189.0" font-size="15" text-anchor="start" class="t-bold">?</text>
 <text x="307.0" y="172.0" font-size="12" text-anchor="end" class="t-muted">moved away</text>
+</g>
+<g class="gw-rise" style="--t:1.305s">
 <text x="560.0" y="189.0" font-size="14" text-anchor="start" class="t-mono">13</text>
 <circle cx="636.0" cy="184.0" r="5" class="censor" stroke-width="2.5"/>
 <text x="648.0" y="189.0" font-size="14" text-anchor="start">censored</text>
+</g>
 <text x="106.0" y="235.0" font-size="14" text-anchor="end">Patient D</text>
-<line x1="120.0" y1="230.0" x2="375.0" y2="230.0" class="ink" stroke-width="3" stroke-linecap="round"/>
+<line x1="120.0" y1="230.0" x2="375.0" y2="230.0" class="ink gw-draw" stroke-width="3" stroke-linecap="round" pathLength="1" style="--t:0.85s;--d:0.745s"/>
+<g class="gw-fade" style="--t:1.595s">
 <circle cx="375.0" cy="230.0" r="7" class="event"/>
+</g>
+<g class="gw-rise" style="--t:1.695s">
 <text x="560.0" y="235.0" font-size="14" text-anchor="start" class="t-mono">17</text>
 <circle cx="636.0" cy="230.0" r="5" class="event"/>
 <text x="648.0" y="235.0" font-size="14" text-anchor="start">event</text>
+</g>
 <text x="480.0" y="246.0" font-size="12" text-anchor="middle" class="t-muted">end of study</text>
 <line x1="120.0" y1="262.0" x2="480.0" y2="262.0" class="muted" stroke-width="1.5" stroke-linecap="round"/>
 <line x1="120.0" y1="262.0" x2="120.0" y2="268.0" class="muted" stroke-width="1.5" stroke-linecap="round"/>
