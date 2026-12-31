@@ -938,8 +938,7 @@ matches it to tolerance.
 ```
 
 The eight rows of `intervals`, drawn as follow-up. Each subject who starts treatment has two
-rows, split where the line turns from black to blue. Hover an event time to highlight the
-rows in its risk set, or hover a row of the table to find its stretch of follow-up.
+rows, split where the line turns from black to blue.
 :::
 
 ::: {.callout-note}
