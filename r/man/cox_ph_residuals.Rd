@@ -44,7 +44,9 @@ weighted score residuals times the variance.
 its influence on the fit. One value per row.
 }
 
-The variance used is the model-based one, even for a fit with a robust variance.
+The variance used is the model-based one, even for a fit with a robust variance. A fit with
+\code{ties = "exact"} has only the martingale and deviance residuals, since the exact partial
+likelihood doesn't split into a score for each row.
 }
 \examples{
 lung <- data.frame(
