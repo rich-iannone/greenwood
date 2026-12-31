@@ -52,10 +52,14 @@ class RMSTResult:
     se
         Standard error of the estimate.
     statistic
-        Test statistic (z-score for Wald test) for the null hypothesis of no difference.
+        Test statistic (z-score for Wald test). For `hypothesis="equality"` it tests the null
+        hypothesis of no difference. For the margin hypotheses it is the distance from the margin
+        in standard errors (see `rmst_test()`).
     p_value
-        Two-tailed p-value for the hypothesis test. Small values (typically < 0.05)
-        indicate significant differences between groups.
+        The p-value of the test. For `hypothesis="equality"` it is two-sided, and small values
+        (typically < 0.05) indicate a difference between groups. For `"noninferiority"` and
+        `"equivalence"` it is one-sided, and small values support non-inferiority or
+        equivalence.
     method
         Human-readable description of the comparison method, e.g.,
         `"RMST difference (tau=365)"`.
@@ -79,6 +83,11 @@ class RMSTResult:
         Whether this is a stratified comparison (True) or pooled (False).
     conf_level
         Confidence level used for interval estimation (the default is `0.95`).
+    hypothesis
+        The hypothesis tested: `"equality"` (the default), `"noninferiority"`, or
+        `"equivalence"`.
+    margin
+        The non-inferiority or equivalence margin, or `None` for `hypothesis="equality"`.
 
     Examples
     --------
@@ -121,6 +130,8 @@ class RMSTResult:
     estimand: str = "difference"
     stratified: bool = False
     conf_level: float = 0.95
+    hypothesis: str = "equality"
+    margin: float | None = None
 
     def __repr__(self) -> str:
         ci_pct = int(self.conf_level * 100)
@@ -278,6 +289,48 @@ def _rmst_group_values(
     return rmst_dict, group_labels
 
 
+_HYPOTHESES = ("equality", "noninferiority", "equivalence")
+
+
+def _check_margin(hypothesis: str, margin: float | None, estimand: str) -> None:
+    """Validate `hypothesis` and `margin` together."""
+    if hypothesis not in _HYPOTHESES:
+        raise ValueError(f"`hypothesis` must be one of {_HYPOTHESES}, got {hypothesis!r}.")
+    if hypothesis == "equality":
+        if margin is not None:
+            raise ValueError(
+                "`margin` applies only to hypothesis='noninferiority' or 'equivalence'."
+            )
+        return
+    if margin is None or isinstance(margin, bool) or not np.isfinite(margin):
+        raise ValueError(f"hypothesis={hypothesis!r} needs a finite `margin`.")
+    if estimand == "ratio":
+        if not 0.0 < margin < 1.0:
+            raise ValueError(
+                f"With estimand='ratio', `margin` must be a ratio between 0 and 1, got {margin!r}."
+            )
+    elif margin <= 0:
+        raise ValueError(f"`margin` must be positive, got {margin!r}.")
+
+
+def _margin_test(
+    theta: float, se: float, margin: float, hypothesis: str, estimand: str
+) -> tuple[float, float]:
+    """The one-sided z statistic and p-value against the margin, on the test scale.
+
+    `theta` and `se` are on the test scale (the log scale for the ratio). Non-inferiority tests
+    `theta <= lower` against `theta > lower`. Equivalence runs that test and the mirror one at
+    `upper`, and keeps the smaller statistic.
+    """
+    lower = float(np.log(margin)) if estimand == "ratio" else -margin
+    upper = -lower
+    distance = theta - lower
+    if hypothesis == "equivalence":
+        distance = min(distance, upper - theta)
+    statistic = distance / se if se > 0 else float(np.inf * np.sign(distance))
+    return statistic, float(norm.sf(statistic))
+
+
 def rmst_test(
     surv: Surv | Outcome | str,
     tau: float,
@@ -287,6 +340,8 @@ def rmst_test(
     estimand: str = "difference",
     strata: Any | None = None,
     conf_level: float = 0.95,
+    hypothesis: str = "equality",
+    margin: float | None = None,
 ) -> RMSTResult:
     r"""Test for equality of RMST across two or more groups.
 
@@ -318,6 +373,17 @@ def rmst_test(
         Strata in which either group is absent are skipped.
     conf_level
         Confidence level for confidence intervals (the default is `0.95` for 95% CI).
+    hypothesis
+        The hypothesis to test. `"equality"` (the default) tests for no difference between the
+        groups, with a two-sided p-value. `"noninferiority"` tests whether the first group's RMST
+        is no worse than the second's by more than `margin`. `"equivalence"` tests whether the
+        two differ by less than `margin` in either direction. Both give a one-sided p-value, and
+        a small one supports non-inferiority or equivalence.
+    margin
+        The non-inferiority or equivalence margin, needed with `hypothesis="noninferiority"` or
+        `"equivalence"`. On the scale of the estimand: a positive number of time units for
+        `"difference"`, a positive number of percent for `"percentage_difference"`, and a ratio
+        between 0 and 1 for `"ratio"`.
     data
         A data frame (pandas, Polars, PyArrow, DuckDB, a lazy frame, ...) holding the columns named
         by the response, `group`, and `strata`. When `surv`{.gd-no-link} is an `Outcome` or a
@@ -329,6 +395,12 @@ def rmst_test(
     RMSTResult
         A result object containing estimate, standard error, confidence interval,
         test statistic, and p-value.
+
+    Raises
+    ------
+    ValueError
+        `margin` is missing for a margin hypothesis, given with `hypothesis="equality"`, or out of
+        range for the estimand.
 
     Details
     -------
@@ -364,6 +436,35 @@ def rmst_test(
 
     The stratified SE is $1 / \sqrt{\sum_s w_{ks}}$. The test statistic is then
     computed from the pooled group-level estimates.
+
+    With a margin $m$, write $\theta$ for the estimate on the test scale (the log scale for the
+    ratio) and $\ell$ for the lower bound: $-m$ for the difference and the percentage
+    difference, $\log m$ for the ratio. Higher RMST is better, so non-inferiority of the first
+    group tests $H_0: \theta \le \ell$ against $H_1: \theta > \ell$, with
+
+    $$
+    Z = \frac{\hat\theta - \ell}{\mathrm{SE}(\hat\theta)}
+    $$
+
+    and the upper-tail p-value $1 - \Phi(Z)$. Equivalence adds the mirror bound $u = -\ell$ and
+    runs the two one-sided tests (TOST) of Schuirmann (1987). The statistic is the smaller of
+    $(\hat\theta - \ell) / \mathrm{SE}$ and $(u - \hat\theta) / \mathrm{SE}$, so the p-value is
+    the larger of the two one-sided p-values. Equivalence at level $\alpha$ is the same as the
+    $1 - 2\alpha$ confidence interval lying between the bounds. For the ratio, the bounds are
+    $m$ and $1 / m$.
+
+    The tests treat the first group as the new treatment and the second as the reference. To
+    swap them, reorder the group levels (for example, with a categorical column).
+
+    References
+    ----------
+    Schuirmann D.J. (1987). A comparison of the two one-sided tests procedure and the power
+    approach for assessing the equivalence of average bioavailability. *Journal of
+    Pharmacokinetics and Biopharmaceutics*, 15(6), 657-680.
+
+    Uno H., Wittes J., Fu H., Solomon S.D., Claggett B., Tian L., Cai T., Pfeffer M.A., Evans
+    S.R. and Wei L.-J. (2015). Alternatives to hazard ratios for comparing the efficacy or safety
+    of therapies in noninferiority studies. *Annals of Internal Medicine*, 163(2), 127-134.
 
     Examples
     --------
@@ -401,6 +502,15 @@ def rmst_test(
     # Compare RMST as a ratio instead of a difference
     gw.rmst_test("Surv(time, status) ~ sex", tau=365, estimand="ratio", data=lung)
     ```
+
+    Test whether the one-year RMST of men (`sex=1`, the first group) is no more than 60 days
+    below that of women. The p-value is one-sided:
+
+    ```{python}
+    gw.rmst_test(
+        "Surv(time, status) ~ sex", tau=365, hypothesis="noninferiority", margin=60, data=lung
+    )
+    ```
     """
     bound = bind_fit_inputs(
         surv,
@@ -418,6 +528,7 @@ def rmst_test(
         raise ValueError(
             f"estimand must be 'difference', 'ratio', or 'percentage_difference', got {estimand!r}"
         )
+    _check_margin(hypothesis, margin, estimand)
 
     # RMST values and SEs for each group, in group order
     group_labels = group_levels(bound, "group")
@@ -448,6 +559,9 @@ def rmst_test(
     lower_ci: float
     upper_ci: float
     statistic: float
+    # The estimate and its standard error on the test scale, for a margin test.
+    theta: float
+    se_theta: float
 
     if estimand == "difference":
         estimate = rmst1 - rmst2
@@ -455,6 +569,7 @@ def rmst_test(
         lower_ci = estimate - z_critical * se
         upper_ci = estimate + z_critical * se
         statistic = estimate / se if se > 0 else np.inf
+        theta, se_theta = float(estimate), float(se)
     elif estimand == "ratio":
         if rmst2 <= 0:  # pragma: no cover
             raise ValueError("RMST2 must be positive for ratio estimand")  # pragma: no cover
@@ -469,6 +584,7 @@ def rmst_test(
         lower_ci = float(np.exp(log_lower))
         upper_ci = float(np.exp(log_upper))
         statistic = float(log_estimate / se_log_ratio)
+        theta, se_theta = float(log_estimate), float(se_log_ratio)
     else:  # percentage_difference
         if rmst2 <= 0:  # pragma: no cover
             msg = "RMST2 must be positive for percentage_difference estimand"
@@ -479,12 +595,18 @@ def rmst_test(
         lower_ci = estimate - z_critical * se
         upper_ci = estimate + z_critical * se
         statistic = estimate / se if se > 0 else np.inf
+        theta, se_theta = float(estimate), float(se)
 
     p_value = float(2.0 * (1.0 - norm.cdf(np.abs(statistic))))
+    if margin is not None:
+        statistic, p_value = _margin_test(theta, se_theta, margin, hypothesis, estimand)
 
     method = f"RMST {estimand} (tau={tau})"
     if strata is not None:
         method = f"Stratified {method}"
+    if margin is not None:
+        kind = "non-inferiority" if hypothesis == "noninferiority" else "equivalence"
+        method = f"{method}, {kind} margin {margin:g}"
 
     return RMSTResult(
         estimate=estimate,
@@ -504,6 +626,8 @@ def rmst_test(
         estimand=estimand,
         stratified=strata is not None,
         conf_level=conf_level,
+        hypothesis=hypothesis,
+        margin=margin,
     )
 
 
@@ -633,6 +757,8 @@ def pairwise_rmst_test(
     strata: Any | None = None,
     correction: str = "holm",
     conf_level: float = 0.95,
+    hypothesis: str = "equality",
+    margin: float | None = None,
     format: str | None = None,
 ) -> Any:
     r"""Pairwise RMST tests for all group pairs with multiple-comparison correction.
@@ -661,6 +787,9 @@ def pairwise_rmst_test(
         Multiple-comparison adjustment: `"holm"` (default), `"bh"`, `"bonferroni"`, or `"none"`.
     conf_level
         Confidence level for intervals (the default is `0.95`).
+    hypothesis, margin
+        The hypothesis of each comparison and its margin, as in `rmst_test()`. With
+        `"noninferiority"`, each pair tests the first group of the pair against the second.
     format
         Output format: None (auto-detect), `"pandas"`, `"polars"`, or `"pyarrow"`.
     data
@@ -707,6 +836,7 @@ def pairwise_rmst_test(
     surv = bound.surv
     group = bound.labels["group"]
     strata = bound.labels["strata"]
+    _check_margin(hypothesis, margin, estimand)
 
     import itertools
 
@@ -751,6 +881,8 @@ def pairwise_rmst_test(
             estimand=estimand,
             strata=strata_sub,
             conf_level=conf_level,
+            hypothesis=hypothesis,
+            margin=margin,
         )
 
         raw_p.append(result.p_value)
