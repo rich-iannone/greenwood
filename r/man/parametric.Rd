@@ -15,9 +15,10 @@ parametric(
 )
 }
 \arguments{
-\item{formula}{A formula with a right-, left-, or interval-censored \code{\link[=Surv]{Surv()}} response on the
-left and either \code{1} or the grouping variables on the right, such as \code{Surv(time, status) ~ 1},
-\code{Surv(time, status) ~ sex}, or \code{Surv(lower, upper, type = "interval2") ~ 1}.}
+\item{formula}{A formula with a right-, left-, or interval-censored or counting-process \code{\link[=Surv]{Surv()}}
+response on the left and either \code{1} or the grouping variables on the right, such as
+\code{Surv(time, status) ~ 1}, \code{Surv(time, status) ~ sex},
+\code{Surv(lower, upper, type = "interval2") ~ 1}, or \code{Surv(entry, time, status) ~ 1}.}
 
 \item{data}{A data frame holding the variables in \code{formula}.}
 
@@ -42,7 +43,8 @@ the survival, cumulative hazard, hazard, and density at given times, \code{\link
 \code{parametric()} fits a Weibull, exponential, log-normal, or log-logistic distribution to
 censored survival times by maximum likelihood. It gives one fit for the whole sample, or one per
 group when the right-hand side of the formula names grouping variables. The times can be
-right-, left-, or interval-censored, as in \code{\link[=aft]{aft()}}.
+right-, left-, or interval-censored, or a counting-process response with delayed entry, as in
+\code{\link[=aft]{aft()}}.
 }
 \details{
 Each distribution is the intercept-only \code{\link[=aft]{aft()}} model, \eqn{\log T = \mu + \sigma \varepsilon},
