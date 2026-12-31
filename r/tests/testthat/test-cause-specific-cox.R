@@ -118,7 +118,7 @@ test_that("bad input is rejected", {
   mg$event_f[mg$event_f == "pcm"] <- "censor"
   expect_error(cause_specific_cox(mgus2_formula, data = mg, cause = "pcm"), "no events of cause")
   expect_error(
-    cause_specific_cox(mgus2_formula, data = mg, cause = 2, ties = "exact"),
+    cause_specific_cox(mgus2_formula, data = mg, cause = 2, ties = "discrete"),
     "should be one of"
   )
   fit <- cause_specific_cox(mgus2_formula, data = mgus2_competing(), cause = "death")
