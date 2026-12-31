@@ -63,6 +63,7 @@ reference:
       - cox_ph_residuals
       - cox_ph_table
       - cox_ph_anova
+      - adjusted_survival
       - baseline_hazard
       - cox_zph
       - frailty_test
@@ -138,6 +139,7 @@ reference:
     contents:
       - concordance_index
       - concordance_index_ci
+      - d_statistic
       - brier_score
       - time_dependent_auc
       - calibration
