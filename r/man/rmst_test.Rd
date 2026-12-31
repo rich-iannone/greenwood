@@ -12,7 +12,9 @@ rmst_test(
   subset,
   na.action = stats::na.omit,
   estimand = c("difference", "ratio", "percentage_difference"),
-  conf_level = 0.95
+  conf_level = 0.95,
+  hypothesis = c("equality", "noninferiority", "equivalence"),
+  margin = NULL
 )
 
 rmst_diff(
@@ -41,12 +43,23 @@ right, such as \code{Surv(time, status) ~ sex}. A \code{strata()} term, such as
 \code{"percentage_difference"}.}
 
 \item{conf_level}{The confidence level, between 0 and 1. The default is \code{0.95}.}
+
+\item{hypothesis}{The hypothesis to test. \code{"equality"} (the default) tests for no difference
+between the groups, with a two-sided p-value. \code{"noninferiority"} tests whether the first
+group's RMST is no worse than the second's by more than \code{margin}. \code{"equivalence"} tests
+whether the two differ by less than \code{margin} in either direction. Both give a one-sided
+p-value, and a small one supports non-inferiority or equivalence.}
+
+\item{margin}{The non-inferiority or equivalence margin, needed with \code{hypothesis = "noninferiority"} or \code{"equivalence"}. It is on the scale of the estimand: a positive number of
+time units for \code{"difference"}, a positive number of percent for \code{"percentage_difference"},
+and a ratio between 0 and 1 for \code{"ratio"}.}
 }
 \value{
 \code{rmst_test()} gives an \code{rmst_test} object with the \code{estimate}, its \code{std_error},
-\code{conf_low}, \code{conf_high}, the Wald \code{statistic}, the two-sided \code{p_value}, \code{method}, the two groups' labels (\code{group1} and \code{group2}), their RMSTs and standard
-errors (\code{rmst1}, \code{se1}, \code{rmst2}, and \code{se2}), \code{tau}, \code{estimand}, \code{stratified}, and
-\code{conf_level}. \code{\link[=as.data.frame]{as.data.frame()}} gives it as a one-row data frame.
+\code{conf_low}, \code{conf_high}, the Wald \code{statistic}, the \code{p_value}, \code{method}, the two groups'
+labels (\code{group1} and \code{group2}), their RMSTs and standard errors (\code{rmst1}, \code{se1}, \code{rmst2}, and
+\code{se2}), \code{tau}, \code{estimand}, \code{stratified}, \code{conf_level}, \code{hypothesis}, and \code{margin}.
+\code{\link[=as.data.frame]{as.data.frame()}} gives it as a one-row data frame.
 
 \code{rmst_diff()} gives that one-row data frame for the difference directly: \code{group1}, \code{group2},
 \code{rmst1}, \code{rmst2}, \code{difference}, \code{std_error}, \code{conf_low}, \code{conf_high}, \code{statistic}, and
@@ -73,6 +86,26 @@ that holds both groups, the two RMSTs and the variance of their difference \eqn{
 computed, and the strata are pooled with weights \eqn{w_s = 1 / v_s}. The pooled difference has
 variance \eqn{1 / \sum w_s}, and the pooled RMSTs reported for each group use the same weights.
 }
+\section{Non-inferiority and equivalence}{
+
+With a \code{margin} \eqn{m}, write \eqn{\theta} for the estimate on the test scale (the log scale
+for the ratio) and \eqn{\ell} for the lower bound: \eqn{-m} for the difference and the
+percentage difference, \eqn{\log m} for the ratio. A higher RMST is better, so
+\code{hypothesis = "noninferiority"} tests \eqn{H_0: \theta \le \ell} against
+\eqn{H_1: \theta > \ell}, with \eqn{Z = (\hat\theta - \ell) / \mathrm{SE}(\hat\theta)} and the
+upper-tail p-value \eqn{1 - \Phi(Z)}.
+
+\code{hypothesis = "equivalence"} adds the mirror bound \eqn{u = -\ell} and runs the two one-sided
+tests (TOST) of Schuirmann (1987). The statistic is the smaller of
+\eqn{(\hat\theta - \ell) / \mathrm{SE}} and \eqn{(u - \hat\theta) / \mathrm{SE}}, so the p-value
+is the larger of the two one-sided p-values. Equivalence at level \eqn{\alpha} is the same as
+the \eqn{1 - 2\alpha} confidence interval lying between the bounds. For the ratio, the bounds
+are \eqn{m} and \eqn{1 / m}.
+
+The tests treat the first group as the new treatment and the second as the reference. To swap
+them, reorder the levels of the grouping factor.
+}
+
 \examples{
 lung <- data.frame(
   time = c(306, 455, 1010, 210, 883, 1022, 310, 361, 218, 166, 170, 654),
@@ -81,7 +114,22 @@ lung <- data.frame(
 )
 rmst_test(Surv(time, status) ~ sex, data = lung, tau = 365)
 rmst_test(Surv(time, status) ~ sex, data = lung, tau = 365, estimand = "ratio")
+
+# Is the first group's RMST no more than 60 days below the second's?
+rmst_test(Surv(time, status) ~ sex,
+  data = lung, tau = 365, hypothesis = "noninferiority", margin = 60
+)
 rmst_diff(Surv(time, status) ~ sex, data = lung, tau = 365)
+}
+\references{
+Schuirmann, D. J. (1987). A comparison of the two one-sided tests procedure and the power
+approach for assessing the equivalence of average bioavailability. \emph{Journal of
+Pharmacokinetics and Biopharmaceutics}, 15(6), 657-680.
+
+Uno, H., Wittes, J., Fu, H., Solomon, S. D., Claggett, B., Tian, L., Cai, T., Pfeffer, M. A.,
+Evans, S. R., and Wei, L.-J. (2015). Alternatives to hazard ratios for comparing the efficacy
+or safety of therapies in noninferiority studies. \emph{Annals of Internal Medicine}, 163(2),
+127-134.
 }
 \seealso{
 \code{\link[=pairwise_rmst_test]{pairwise_rmst_test()}} for more than two groups.
