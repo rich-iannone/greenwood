@@ -222,8 +222,9 @@ reference:
   - title: Prediction performance
     desc:
       Concordance, IPCW Brier score, time-dependent AUC, calibration, concordance
-      confidence intervals with delta-method comparison, a bundled competing-risks
-      scorer, and the censoring distribution behind IPC weights.
+      confidence intervals with delta-method comparison, the D statistic of prognostic
+      separation, a bundled competing-risks scorer, and the censoring distribution behind IPC
+      weights.
     contents:
       - concordance_index
       - concordance_index_ipcw
@@ -234,6 +235,7 @@ reference:
       - name: ConcordanceCompareResult
         members: true
       - concordance_index_incidence
+      - d_statistic
       - brier_score
       - brier_score_incidence
       - integrated_brier_score
