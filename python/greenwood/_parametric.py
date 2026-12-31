@@ -771,9 +771,10 @@ class AFT:
     AFT models are useful when you want explicit, interpretable survival time predictions or when
     the parametric assumptions are reasonable. Unlike Cox models, they require choosing a
     distributional family (Weibull, exponential, lognormal, loglogistic, or generalized gamma).
-    Call `fit()` with a right-, left-, or interval-censored `Surv` response and a design matrix. The
-    model automatically adds an intercept and estimates coefficients (on the log-time scale), the
-    scale parameter, and standard errors via maximum likelihood.
+    Call `fit()` with a right-, left-, or interval-censored `Surv` response (or a counting-process
+    one, for delayed entry) and a design matrix. The model automatically adds an intercept and
+    estimates coefficients (on the log-time scale), the scale parameter, and standard errors via
+    maximum likelihood.
 
     The likelihood is maximized by Newton-Raphson with exact derivatives in the coefficients and
     the log scale. Coefficients on the log-time scale can be exponentiated to obtain
@@ -923,8 +924,9 @@ class AFT:
         surv
             A `Surv` response. A right-censored one is built with `gw.Surv(time=..., event=...)`,
             a left-censored one with `type="left"`, and an interval-censored one with
-            `type="interval"` or `type="interval2"`. A counting-process (start, stop] response
-            raises `NotImplementedError`. An `Outcome` or a formula string such as
+            `type="interval"` or `type="interval2"`. A counting-process (start, stop] response,
+            `gw.Surv(time=start, time2=stop, event=...)`, gives each row's entry time (see
+            Details). An `Outcome` or a formula string such as
             `'Surv(time, status == 2) ~ age + sex'` is also accepted, with its columns read from
             `data`. The right-hand side sets `covariates`.
         covariates
@@ -970,6 +972,15 @@ class AFT:
         and one whose bounds are equal is an exact time. Under `method="mps"`, only exact rows enter
         the spacings, and every censored row keeps its log-likelihood term.
 
+        A counting-process response gives each row an entry time, for subjects who come under
+        observation some time after the origin (left truncation, or delayed entry). A row that
+        entered at time $t_0 > 0$ is conditioned on surviving to $t_0$, so its likelihood is divided
+        by $S(t_0 \mid x)$. A subject split into several (start, stop] rows gets the same fit as one
+        row over the whole span, so time-varying covariates can change between the rows. Each row
+        is still conditioned on its own start, which treats it as left-truncated there. With
+        `threshold=True`, an entry time at or below the threshold adds no term. `method="mps"`
+        isn't supported with delayed entry, and neither are deviance residuals.
+
         Examples
         --------
         Fit a log-normal AFT model on the bundled `lung` dataset with `age` and `sex` as covariates:
@@ -1009,6 +1020,17 @@ class AFT:
         )
 
         gw.AFT(dist="weibull").fit("Surv(lower, upper, type='interval2') ~ age + sex", data=visits)
+        ```
+
+        Patients who join a study some time after diagnosis are only seen if they're still alive
+        then. Suppose each one joined a tenth of the way into their follow-up. The entry time is
+        the start of a counting-process response, and each row's likelihood is conditioned on
+        surviving to it:
+
+        ```{python}
+        late = lung.with_columns(entry=pl.col("time") // 10)
+
+        gw.AFT(dist="weibull").fit("Surv(entry, time, status) ~ age + sex", data=late)
         ```
         """
         bound = bind_fit_inputs(
