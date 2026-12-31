@@ -131,9 +131,11 @@ def test_censored_times_codes() -> None:
     np.testing.assert_array_equal(time2[:6], [2.0, 2.0, 3.0, 3.0, 4.0, 5.0])
 
 
-def test_counting_process_not_supported() -> None:
-    y = Surv(time=[0, 1, 2], time2=[1, 2, 3], event=[1, 0, 1])
-    with pytest.raises(NotImplementedError, match="right-, left-, and interval-censored"):
+def test_multistate_not_supported() -> None:
+    pl = pytest.importorskip("polars")
+    states = ["censor", "a", "b"]
+    y = Surv(time=[1, 2, 3], event=pl.Series(states, dtype=pl.Enum(states)))
+    with pytest.raises(NotImplementedError, match="counting-process responses, not 'mright'"):
         _censored_times(y, estimator="AFT")
 
 
