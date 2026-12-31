@@ -90,8 +90,8 @@ reference:
 
   - title: Non-parametric estimators
     desc:
-      Kaplan-Meier survival, Nelson-Aalen cumulative hazard, and Turnbull's NPMLE for
-      interval-censored data.
+      Kaplan-Meier survival, Nelson-Aalen cumulative hazard, Turnbull's NPMLE for
+      interval-censored data, and the actuarial life table.
     contents:
       - name: KaplanMeier
         members: true
@@ -99,6 +99,7 @@ reference:
         members: true
       - name: Turnbull
         members: true
+      - life_table
 
   - title: Univariate parametric models
     desc: Standalone parametric distributions for data exploration and model selection.
@@ -210,6 +211,15 @@ reference:
       - logrank_n_events
       - logrank_power
       - logrank_sample_size
+
+  - title: Expected events & person-years
+    desc:
+      Person-years and events by age and calendar year, and observed against expected events at
+      population rates (the standardized mortality ratio, or A/E ratio).
+    contents:
+      - person_years
+      - name: RateTable
+        members: true
 
   - title: Resampling & bootstrap
     desc: Bootstrap confidence intervals and k-fold cross-validation for survival models.
