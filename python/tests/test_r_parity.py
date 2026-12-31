@@ -1706,6 +1706,21 @@ def test_concordance_index_matches_r() -> None:
 
 
 @pytest.mark.rparity
+def test_concordance_index_weights_match_r() -> None:
+    fixture = load_fixture("concordance_weights_lung")
+    y = Surv(time=fixture["time"], event=fixture["status"])
+    for score, expected in fixture["concordance"].items():
+        risk = np.asarray(fixture["scores"][score], dtype=float)
+        c = gw.concordance_index(y, risk)
+        assert_allclose_to_r(c, expected["unweighted"], what=f"concordance {score}")
+        # Python's weights must be positive, so the fixture's weights with zeros are R's alone.
+        for kind in ("integer", "fractional"):
+            w = np.asarray(fixture["weights"][kind], dtype=float)
+            c = gw.concordance_index(y, risk, weights=w)
+            assert_allclose_to_r(c, expected[kind], what=f"concordance {score} {kind}")
+
+
+@pytest.mark.rparity
 def test_concordance_index_ipcw_matches_r() -> None:
     df = gw.load_dataset("lung", backend="pandas")
     y = Surv(time=df["time"], event=df["status"] == 2)
