@@ -237,10 +237,11 @@ class Parametric:
         self.n_dropped_ = bound.n_dropped
 
         time, time2, code = _censored_times(surv, estimator="Parametric")
+        entry = _entry_times(surv)
         with np.errstate(invalid="ignore"):
-            keep = ~np.isnan(code) & (time > 0)
-        time, time2, code = time[keep], time2[keep], code[keep]
-        response = _Response(np.log(time), np.log(time2), code)
+            keep = ~np.isnan(code) & ~np.isnan(entry) & (time > 0)
+        time, time2, code, entry = time[keep], time2[keep], code[keep], entry[keep]
+        response = _Response(np.log(time), np.log(time2), code, _log_entry(entry))
 
         # The intercept-only AFT model, fit by Newton-Raphson with its exact information.
         has_scale = self.dist != "exponential"
