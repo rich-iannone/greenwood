@@ -11,7 +11,8 @@ DATASETS <- list(
   mgus2 = c(1384L, 11L),
   bladder = c(340L, 7L),
   bladder2 = c(178L, 8L),
-  e1684 = c(284L, 5L)
+  e1684 = c(284L, 5L),
+  us_mortality = c(17820L, 4L)
 )
 
 get_dataset <- function(name) {
@@ -45,6 +46,9 @@ test_that("the codings are the documented ones", {
   expect_setequal(unique(bladder2$event), c(0, 1))
   expect_true(all(bladder2$start < bladder2$stop))
   expect_setequal(bladder2$id, bladder$id)
+  expect_identical(sort(unique(us_mortality$sex)), c("female", "male"))
+  expect_identical(range(us_mortality$age), c(0L, 109L))
+  expect_identical(range(us_mortality$year), c(1940L, 2020L))
   # No column carries a leftover label.
   for (name in names(DATASETS)) {
     for (column in get_dataset(name)) {
@@ -63,7 +67,7 @@ test_that("the datasets hold the values of the Python package's copies", {
     expect_named(df, names(csv))
     for (column in names(df)) {
       ours <- df[[column]]
-      if (is.factor(ours)) {
+      if (is.factor(ours) || is.character(ours)) {
         expect_identical(as.character(ours), csv[[column]], label = paste(name, column))
       } else {
         expect_equal(as.numeric(ours), as.numeric(csv[[column]]), label = paste(name, column))
