@@ -919,6 +919,42 @@ def _cox_terms(
     return loglik, grad, info
 
 
+def _exact_tie_terms(risk: Array, x: Array, d: int) -> tuple[float, Array, Array]:
+    """The exact partial likelihood's terms for `d` tied deaths among the rows at risk.
+
+    The likelihood of the deaths is their risks' product over B, the sum of that product over
+    every way of choosing `d` of the rows at risk. Returns log B, the gradient of log B (a mean
+    of the covariates), and its Hessian. B and its first and second derivatives (D and D2) are
+    built one subset size at a time by the recursion of Gail et al. (1981): the sums over the
+    first m rows are B_k(m) = B_k(m - 1) + r_m B_{k-1}(m - 1), and likewise for D and D2. Each
+    size's sums are rescaled by its total, so they stay in floating-point range.
+    """
+    n, p = x.shape
+    b = np.ones(n + 1)
+    db = np.zeros((n + 1, p))
+    d2b = np.zeros((n + 1, p, p))
+    outer = x[:, :, None] * x[:, None, :]
+    log_scale = 0.0
+    for _ in range(d):
+        prev_b, prev_db, prev_d2b = b[:-1], db[:-1], d2b[:-1]
+        step_b = risk * prev_b
+        step_db = risk[:, None] * (prev_db + x * prev_b[:, None])
+        step_d2b = risk[:, None, None] * (
+            prev_d2b
+            + x[:, :, None] * prev_db[:, None, :]
+            + prev_db[:, :, None] * x[:, None, :]
+            + outer * prev_b[:, None, None]
+        )
+        scale = float(step_b.sum())
+        log_scale += np.log(scale)
+        b = np.concatenate([[0.0], np.cumsum(step_b)]) / scale
+        db = np.concatenate([np.zeros((1, p)), np.cumsum(step_db, axis=0)]) / scale
+        d2b = np.concatenate([np.zeros((1, p, p)), np.cumsum(step_d2b, axis=0)]) / scale
+    # After rescaling, B over all the rows is 1.
+    mean = db[-1]
+    return float(log_scale), mean, d2b[-1] - np.outer(mean, mean)
+
+
 def _newton_optimize(
     terms: Any, p: int, max_iter: int, tol: float
 ) -> tuple[Array, float, float, Array, Array, Array]:
