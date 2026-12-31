@@ -28,6 +28,8 @@
 #'   response on the left and either `1` or the grouping variables on the right, such as
 #'   `Surv(time, status) ~ 1`, `Surv(time, status) ~ sex`,
 #'   `Surv(lower, upper, type = "interval2") ~ 1`, or `Surv(entry, time, status) ~ 1`.
+#' @param dist The distribution: `"weibull"` (the default), `"exponential"`, `"lognormal"`, or
+#'   `"loglogistic"`.
 #'
 #' @return A `parametric` object. Use [as.data.frame()] for the parameter table, [predict()] for
 #'   the survival, cumulative hazard, hazard, and density at given times, [quantile()],
