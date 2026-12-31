@@ -438,6 +438,7 @@ cox_terms <- function(beta, setup, detail = FALSE) {
     if (detail) {
       hazard <- numeric(n_times)
       hazard2 <- numeric(n_times)
+      tied_hazard2 <- numeric(n_times)
       x_hazard <- matrix(0, n_times, p)
       e_hazard <- numeric(n_times)
       e_x_hazard <- matrix(0, n_times, p)
@@ -457,6 +458,7 @@ cox_terms <- function(beta, setup, detail = FALSE) {
       if (detail) {
         hazard[on] <- hazard[on] + mean_w / denom
         hazard2[on] <- hazard2[on] + mean_w / denom^2
+        tied_hazard2[on] <- tied_hazard2[on] + f * mean_w / denom^2
         x_hazard[on, ] <- x_hazard[on, , drop = FALSE] + mean_w * a / denom
         e_hazard[on] <- e_hazard[on] + (1 - f) * mean_w / denom
         e_x_hazard[on, ] <- e_x_hazard[on, , drop = FALSE] + (1 - f) * mean_w * a / denom
@@ -470,6 +472,7 @@ cox_terms <- function(beta, setup, detail = FALSE) {
         n_event = layer$wd,
         hazard = hazard,
         hazard2 = hazard2,
+        tied_hazard2 = tied_hazard2,
         x_hazard = x_hazard,
         e_hazard = e_hazard,
         e_x_hazard = e_x_hazard,
