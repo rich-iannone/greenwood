@@ -415,7 +415,7 @@ class KernelHazard:
         kh.to_frame(n_grid=11, format="polars")
         ```
         """
-        if isinstance(n_grid, bool) or not isinstance(n_grid, int | np.integer) or n_grid < 2:
+        if isinstance(n_grid, bool) or int(n_grid) != n_grid or n_grid < 2:
             raise ValueError(f"`n_grid` must be a whole number no less than 2, got {n_grid!r}.")
         grids = [np.linspace(c.min_time, c.max_time, int(n_grid)) for c in self._curves]
         return self._frame(grids, format)
