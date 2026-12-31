@@ -742,6 +742,9 @@ Location-scale parameterization
   This parameterization unifies all AFT families into a single linear-model structure on the
   log-time scale and is the form used by Greenwood's `AFT` internally regardless of which
   distribution is selected.
+  The `"extreme"`, `"logistic"`, and `"gaussian"` distributions use the same form on the time
+  itself, $T = \mu + \sigma\,\varepsilon$, so their times can be 0 or negative and a coefficient
+  is a difference in time.
 
 Log-rank test
 : A non-parametric test for equality of survival curves across two or more groups. It sums
