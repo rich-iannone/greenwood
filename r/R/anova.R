@@ -118,7 +118,8 @@ anova_sequential <- function(object) {
     columns <- which(object$assign <= j)
     smaller <- cox_setup(
       setup$x[, columns, drop = FALSE], setup$start, setup$stop, setup$event, setup$w,
-      object$stratum, setup$efron
+      object$stratum, setup$efron, setup$offset,
+      exact = setup$exact, event_offset = setup$event_offset
     )
     loglik[j + 1L] <- cox_newton(smaller, 30, 1e-9)$loglik
     size[j + 1L] <- length(columns)
@@ -159,6 +160,9 @@ anova_check_same_data <- function(fits) {
     }
     if (!isTRUE(all.equal(fit$weights, first$weights, tolerance = 0))) {
       stop("The models were fit with different case weights.", call. = FALSE)
+    }
+    if (!isTRUE(all.equal(fit$setup$event_offset, first$setup$event_offset, tolerance = 0))) {
+      stop("The models were fit with different offsets.", call. = FALSE)
     }
     if (!identical(fit$strata_names, first$strata_names) ||
       !identical(as.integer(fit$stratum), as.integer(first$stratum))) {
