@@ -195,6 +195,11 @@ def split_episodes(
     vis_ids: list[Any] = vis_nw[id].to_list()
     vis_times = np.asarray(vis_nw[visit_time].to_list(), dtype=float)
     vis_tvc: dict[str, list[Any]] = {col: vis_nw[col].to_list() for col in tvc_cols}
+    # What an interval without a visit holds. A NaN only fits a float column: Polars and PyArrow
+    # reject one among strings.
+    no_visit: dict[str, Any] = {
+        col: float("nan") if vis_nw[col].dtype.is_float() else None for col in tvc_cols
+    }
 
     # group visit row indices by subject id
     vis_by_id: dict[Any, list[int]] = defaultdict(list)
@@ -234,11 +239,9 @@ def split_episodes(
         row_indices = vis_by_id.get(subj_id, [])
 
         if not row_indices:
-            # No visits: single interval (0, t_end] with NaN TVC (only if carry_forward)
+            # No visits: single interval (0, t_end] with missing TVC (only if carry_forward)
             if carry_forward:
-                _append(
-                    subj_id, 0.0, t_end, ev, static_vals, {col: float("nan") for col in tvc_cols}
-                )
+                _append(subj_id, 0.0, t_end, ev, static_vals, no_visit)
             continue
 
         # sort visits by time
@@ -263,7 +266,7 @@ def split_episodes(
         # subject whose only measurement is at time 0 should still produce one row).
         intervals_added_for_subject = 0
 
-        # pre-first-visit interval: (0, v_times[0]) with NaN TVC
+        # pre-first-visit interval: (0, v_times[0]) with missing TVC
         if v_times[0] > 0.0 and carry_forward:
             _append(
                 subj_id,
@@ -271,7 +274,7 @@ def split_episodes(
                 v_times[0],
                 ev if v_times[0] == t_end else 0,
                 static_vals,
-                {col: float("nan") for col in tvc_cols},
+                no_visit,
             )
             intervals_added_for_subject += 1
 

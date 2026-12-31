@@ -341,6 +341,24 @@ def test_pre_visit_gap_carry_forward_false() -> None:
     assert float(out["bili"].iloc[0]) == pytest.approx(2.0)
 
 
+@pytest.mark.parametrize("backend", ["pandas", "polars", "pyarrow"])
+@pytest.mark.parametrize("values", [["a", "b", "c"], [True, False, True], [1, 2, 3]])
+def test_pre_visit_gap_is_missing_in_columns_that_are_not_float(
+    backend: str, values: list[Any]
+) -> None:
+    """Subject 2 has a first visit at day 3 and subject 3 has no visits."""
+    pytest.importorskip(backend)
+    baseline = pd.DataFrame({"id": [1, 2, 3], "time": [10.0, 9.0, 8.0], "event": [1, 0, 1]})
+    visits = pd.DataFrame({"id": [1, 1, 2], "day": [0.0, 5.0, 3.0], "x": values})
+
+    out = gw.split_episodes(
+        baseline, visits, id="id", time="time", event="event", visit_time="day", format=backend
+    )
+
+    x = out["x"].to_pylist() if backend == "pyarrow" else out["x"].to_list()
+    assert [None if pd.isna(v) else v for v in x] == [values[0], values[1], None, values[2], None]
+
+
 # ---------------------------------------------------------------------------
 # Edge cases
 # ---------------------------------------------------------------------------
