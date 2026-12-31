@@ -32,6 +32,55 @@ def test_concordance_length_checked() -> None:
         gw.concordance_index(Surv(time=[1, 2, 3], event=[1, 1, 1]), [0.1, 0.2])
 
 
+def test_concordance_integer_weights_repeat_subjects() -> None:
+    rng = np.random.default_rng(3)
+    n = 40
+    time = rng.integers(1, 15, n).astype(float)
+    event = rng.integers(0, 2, n)
+    risk = rng.integers(0, 5, n).astype(float)
+    w = rng.integers(1, 4, n)
+    weighted = gw.concordance_index(Surv(time=time, event=event), risk, weights=w)
+    rows = np.repeat(np.arange(n), w)
+    repeated = gw.concordance_index(Surv(time=time[rows], event=event[rows]), risk[rows])
+    assert weighted == pytest.approx(repeated, rel=1e-12)
+    rescaled = gw.concordance_index(Surv(time=time, event=event), risk, weights=0.1 * w)
+    assert rescaled == pytest.approx(weighted, rel=1e-12)
+    ones = gw.concordance_index(Surv(time=time, event=event), risk, weights=np.ones(n))
+    assert ones == gw.concordance_index(Surv(time=time, event=event), risk)
+
+
+def test_concordance_weights_from_a_column() -> None:
+    df = pd.DataFrame(
+        {
+            "time": [1.0, 2.0, 3.0, 4.0, 5.0],
+            "status": [1, 1, 0, 1, 0],
+            "risk": [0.2, 0.9, 0.4, 0.1, 0.3],
+            "w": [1.0, 2.0, 0.5, 1.5, 1.0],
+        }
+    )
+    by_name = gw.concordance_index("Surv(time, status)", risk="risk", data=df, weights="w")
+    by_array = gw.concordance_index(
+        Surv(time=df["time"], event=df["status"]), df["risk"], weights=df["w"].to_numpy()
+    )
+    assert by_name == pytest.approx(by_array, rel=1e-12)
+
+
+@pytest.mark.parametrize(
+    ("weights", "match"),
+    [
+        ([1.0, 2.0], "has 2 values"),
+        ([1.0, 0.0, 1.0], "strictly positive"),
+        ([1.0, -1.0, 1.0], "strictly positive"),
+        ([1.0, np.nan, 1.0], "strictly positive"),
+    ],
+)
+def test_concordance_weights_checked(weights: list[float], match: str) -> None:
+    with pytest.raises(ValueError, match=match):
+        gw.concordance_index(
+            Surv(time=[1, 2, 3], event=[1, 1, 1]), [0.3, 0.2, 0.1], weights=weights
+        )
+
+
 def test_brier_shape_checked() -> None:
     y = Surv(time=[1, 2, 3], event=[1, 0, 1])
     with pytest.raises(ValueError, match="shape"):
