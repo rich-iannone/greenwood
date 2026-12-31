@@ -21,6 +21,7 @@ def test_available_datasets() -> None:
         "bladder",
         "bladder2",
         "e1684",
+        "us_mortality",
     }
 
 
@@ -56,6 +57,15 @@ def test_load_bladder() -> None:
     assert (counting["start"] < counting["stop"]).all()
 
 
+def test_load_us_mortality() -> None:
+    # A complete grid of annual rates by calendar year, sex, and single year of age.
+    rates = data.load_dataset("us_mortality", backend="polars")
+    assert rates.columns == ["year", "sex", "age", "rate"]
+    assert rates.shape == (81 * 2 * 110, 4)
+    assert rates["sex"].unique().sort().to_list() == ["female", "male"]
+    assert (rates["rate"] > 0).all()
+
+
 def test_load_polars_backend() -> None:
     df = data.load_dataset("lung", backend="polars")
     assert df.shape == (228, 10)
@@ -88,6 +98,9 @@ FACTORS = {
     ("pbcseq", "sex"): ["m", "f"],
     ("mgus2", "sex"): ["F", "M"],
 }
+
+# Text columns that aren't factors in R.
+TEXT = {("us_mortality", "sex")}
 
 
 @pytest.mark.parametrize(("name", "column"), list(FACTORS))
@@ -133,9 +146,10 @@ def test_other_columns_are_numeric_in_both_backends(name: str) -> None:
     pd = pytest.importorskip("pandas")
     pl = pytest.importorskip("polars")
     factors = {column for dataset, column in FACTORS if dataset == name}
+    text = {column for dataset, column in TEXT if dataset == name}
     polars_df = data.load_dataset(name, backend="polars")
     pandas_df = data.load_dataset(name, backend="pandas")
-    for column in set(polars_df.columns) - factors:
+    for column in set(polars_df.columns) - factors - text:
         assert polars_df.schema[column].is_numeric(), f"{name}${column}"
         assert pd.api.types.is_numeric_dtype(pandas_df[column]), f"{name}${column}"
         # Missing values are missing in both, not text.
