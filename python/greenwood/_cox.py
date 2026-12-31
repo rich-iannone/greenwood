@@ -2081,9 +2081,33 @@ class CoxPH:
 
         return to_dataframe(data, format=format)
 
-    def _linear_predictor(self, x: Array) -> Array:
-        """Centered linear predictor `(x - xbar) . beta` (as in R `predict(type='lp')`)."""
-        return (x - self._xbar) @ self.coef_
+    def _new_offset(self, newdata: Any, n: int) -> Array:
+        """The offset of each of `n` rows: the fitted rows' when `newdata` is `None`.
+
+        The offset of new rows is evaluated in `newdata`, so it has to be a data frame holding the
+        offset's columns. A row missing one has a missing offset, and so a missing prediction.
+        """
+        if not self._has_offset:
+            return np.zeros(n)
+        if newdata is None:
+            return self._offset
+        if self._offset_spec is None:
+            raise ValueError(
+                "The model's offset was given as values, so it can't be found for new rows. "
+                "Give `offset=` a column name or an expression in `data` instead."
+            )
+        if isinstance(newdata, (np.ndarray, str)):
+            raise ValueError(
+                "The model has an offset, so `newdata` must be a data frame holding its columns."
+            )
+        values = self._offset_spec.transform(newdata).sum(axis=1)
+        if values.shape[0] != n:
+            raise ValueError("The offset and the covariates of `newdata` have different lengths.")
+        return values
+
+    def _linear_predictor(self, x: Array, offset: Array) -> Array:
+        """Centered linear predictor `(x - xbar) . beta`, plus any offset (R's `type='lp'`)."""
+        return (x - self._xbar) @ self.coef_ + offset
 
     def _linear_predictor_frame(self, x: Array, lp: Array, *, type: str, format: str | None) -> Any:
         """The linear predictor or risk score of each row, with its standard error and limits.
