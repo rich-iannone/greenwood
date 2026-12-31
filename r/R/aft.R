@@ -41,10 +41,18 @@
 #' makes the row right-censored and a missing lower bound makes it left-censored. With a threshold,
 #' \eqn{t_{(1)}} is the smallest lower bound (or upper bound, for a left-censored row).
 #'
-#' @param formula A formula with a right-, left-, or interval-censored [Surv()] response on the left
-#'   and the covariates on the right, such as `Surv(time, status) ~ age + sex` or
-#'   `Surv(lower, upper, type = "interval2") ~ age + sex`. Factors are coded with treatment
-#'   contrasts, and an intercept is always included.
+#' A counting-process response, `Surv(start, stop, event)`, has delayed entry (left truncation): a
+#' row comes under observation at its `start` time, so only subjects who survived that long could
+#' be seen. Its likelihood is that of a right-censored row at `stop`, divided by the survival
+#' \eqn{S(\mathrm{start})}. A subject followed over several rows, as with covariates that change
+#' over time, gets the same fit as one row from its first start to its last stop. With a
+#' threshold, a start time at or before \eqn{\gamma} is the same as no delay.
+#'
+#' @param formula A formula with a right-, left-, or interval-censored or counting-process [Surv()]
+#'   response on the left and the covariates on the right, such as `Surv(time, status) ~ age + sex`,
+#'   `Surv(lower, upper, type = "interval2") ~ age + sex`, or
+#'   `Surv(entry, time, status) ~ age + sex`. Factors are coded with treatment contrasts, and an
+#'   intercept is always included.
 #' @param data A data frame holding the variables in `formula`.
 #' @param weights Optional case weights, a column of `data` or a numeric vector.
 #' @param subset An optional expression selecting the rows of `data` to use.
@@ -97,6 +105,10 @@
 #' lung$lower <- visit
 #' lung$upper <- ifelse(lung$status == 2, visit + 90, NA)
 #' aft(Surv(lower, upper, type = "interval2") ~ age + sex, data = lung)
+#'
+#' # Subjects who came under observation some days after diagnosis
+#' lung$entry <- c(0, 30, 120, 0, 60, 200, 0, 90, 0, 45, 0, 100, 300, 0, 150)
+#' aft(Surv(entry, time, status) ~ age + sex, data = lung)
 #' @export
 aft <- function(formula,
                 data,
@@ -326,12 +338,14 @@ dist_label <- function(dist) {
 # -- fitting ---------------------------------------------------------------------------------------
 
 # Fit a location-scale model for log(time) to the design `x`, and package what aft() and
-# parametric() share. `response` is a right-, left-, or interval-censored Surv() response.
+# parametric() share. `response` is a right-, left-, or interval-censored Surv() response, or a
+# counting-process one whose start times are the entry times.
 aft_engine <- function(x, response, w, dist, threshold, max_iter, tol, fn) {
   parts <- aft_response(response, fn)
   time <- parts$time
   time2 <- parts$time2
   code <- parts$code
+  entry <- parts$entry
   if (any(time <= 0)) {
     stop(sprintf("`%s` needs positive times.", fn), call. = FALSE)
   }
@@ -344,9 +358,11 @@ aft_engine <- function(x, response, w, dist, threshold, max_iter, tol, fn) {
 
   fit_at <- function(gamma, x) {
     if (gengamma) {
-      return(gengamma_newton(x, time, time2, code, w, max_iter, tol))
+      return(gengamma_newton(x, time, time2, code, w, max_iter, tol, entry))
     }
-    aft_newton(x, time - gamma, time2 - gamma, code, w, family, fixed_scale, max_iter, tol)
+    aft_newton(
+      x, time - gamma, time2 - gamma, code, w, family, fixed_scale, max_iter, tol, entry - gamma
+    )
   }
   gamma <- 0
   if (threshold) {
@@ -387,11 +403,13 @@ aft_engine <- function(x, response, w, dist, threshold, max_iter, tol, fn) {
     names_theta <- c(names_theta, "threshold")
     gradient <- function(par) {
       k <- length(par)
-      -aft_terms(par[-k], x, time, time2, code, w, family, fixed_scale, par[k], TRUE)$gradient
+      -aft_terms(
+        par[-k], x, time, time2, code, w, family, fixed_scale, par[k], TRUE, entry
+      )$gradient
     }
     info <- stats::optimHess(theta, function(par) {
       k <- length(par)
-      -aft_terms(par[-k], x, time, time2, code, w, family, fixed_scale, par[k])$loglik
+      -aft_terms(par[-k], x, time, time2, code, w, family, fixed_scale, par[k], FALSE, entry)$loglik
     }, gradient)
     info <- (info + t(info)) / 2
   }
@@ -422,6 +440,7 @@ aft_engine <- function(x, response, w, dist, threshold, max_iter, tol, fn) {
     time = time,
     time2 = time2,
     code = code,
+    entry = entry,
     weights = w
   )
 }
@@ -430,11 +449,18 @@ aft_engine <- function(x, response, w, dist, threshold, max_iter, tol, fn) {
 # left-censored (the event came before `time`), and 3 interval-censored. `time2` equals `time` on
 # the rows that aren't interval-censored. An interval with a lower bound of 0 or less says only
 # that the event came before its upper bound, so it's left-censored there, and an interval whose
-# two bounds are equal is an exact time.
+# two bounds are equal is an exact time. `entry` is the time each row came under observation: the
+# start of a counting-process row, and 0 on the other types.
 aft_response <- function(response, fn) {
   type <- attr(response, "type")
   y <- unclass(response)
-  if (type == "right") {
+  entry <- numeric(nrow(y))
+  if (type == "counting") {
+    time <- y[, "stop"]
+    code <- y[, "status"]
+    upper <- time
+    entry <- y[, "start"]
+  } else if (type == "right") {
     time <- y[, "time"]
     code <- y[, "status"]
     upper <- time
@@ -452,14 +478,18 @@ aft_response <- function(response, fn) {
     code <- ifelse(open_below, 2, ifelse(point, 1, code))
   } else {
     stop(
-      sprintf("`%s` needs right-, left-, or interval-censored data, not \"%s\".", fn, type),
+      sprintf(
+        "`%s` needs right-, left-, interval-censored, or counting-process data, not \"%s\".",
+        fn, type
+      ),
       call. = FALSE
     )
   }
   list(
     time = unname(time),
     time2 = unname(ifelse(code == 3, upper, time)),
-    code = unname(code)
+    code = unname(code),
+    entry = unname(entry)
   )
 }
 
@@ -467,9 +497,10 @@ aft_response <- function(response, fn) {
 # Hessian in theta = (beta, log sigma) (beta only when the scale is fixed at 1). The density is
 # on the time scale, so exact rows carry the Jacobian -log(sigma) - log(time - gamma). `time2` is
 # the upper bound of an interval-censored row (see aft_response()). With `gamma_gradient`, the
-# gradient also has the derivative in gamma as its last element.
+# gradient also has the derivative in gamma as its last element. A row whose `entry` time is past
+# gamma adds its left-truncation term (see aft_entry_pieces()).
 aft_terms <- function(theta, x, time, time2, code, w, family, fixed_scale, gamma = 0,
-                      gamma_gradient = FALSE) {
+                      gamma_gradient = FALSE, entry = NULL) {
   p <- ncol(x)
   s <- if (fixed_scale) 0 else theta[p + 1L]
   sigma <- exp(s)
@@ -484,18 +515,21 @@ aft_terms <- function(theta, x, time, time2, code, w, family, fixed_scale, gamma
   z2 <- (log(shifted2) - eta) / sigma
   is_event <- code == 1
   pieces <- aft_pieces(family, z, z2, code)
-  loglik <- sum(w * (pieces$g - is_event * (s + y)))
+  late <- aft_entry_pieces(family, entry, gamma, eta, sigma)
+  loglik <- sum(w * (pieces$g + late$g - is_event * (s + y)))
   if (!is.finite(loglik)) {
     return(list(loglik = -Inf))
   }
-  # A shift in the location moves both bounds of a row together.
-  a <- pieces$g1 + pieces$g2
+  # A shift in the location moves both bounds of a row together, and its entry time.
+  a <- pieces$g1 + pieces$g2 + late$g1
   gradient <- drop(crossprod(x, w * -a / sigma))
-  hessian <- crossprod(x, x * (w * (pieces$g11 + 2 * pieces$g12 + pieces$g22) / sigma^2))
+  hessian <- crossprod(
+    x, x * (w * (pieces$g11 + 2 * pieces$g12 + pieces$g22 + late$g11) / sigma^2)
+  )
   if (!fixed_scale) {
-    b <- pieces$g1 * z + pieces$g2 * z2
-    d <- (pieces$g11 + pieces$g12) * z + (pieces$g12 + pieces$g22) * z2
-    e <- pieces$g11 * z^2 + 2 * pieces$g12 * z * z2 + pieces$g22 * z2^2
+    b <- pieces$g1 * z + pieces$g2 * z2 + late$g1 * late$z
+    d <- (pieces$g11 + pieces$g12) * z + (pieces$g12 + pieces$g22) * z2 + late$g11 * late$z
+    e <- pieces$g11 * z^2 + 2 * pieces$g12 * z * z2 + pieces$g22 * z2^2 + late$g11 * late$z^2
     h_bs <- drop(crossprod(x, w * (d + a) / sigma))
     h_ss <- sum(w * (e + b))
     gradient <- c(gradient, sum(w * (-b - is_event)))
@@ -504,9 +538,30 @@ aft_terms <- function(theta, x, time, time2, code, w, family, fixed_scale, gamma
   if (gamma_gradient) {
     d_y <- pieces$g1 / sigma - is_event
     d_y2 <- pieces$g2 / sigma
-    gradient <- c(gradient, sum(w * (d_y * (-1 / shifted) + d_y2 * (-1 / shifted2))))
+    d_y0 <- late$g1 / sigma * late$d_gamma
+    gradient <- c(gradient, sum(w * (d_y * (-1 / shifted) + d_y2 * (-1 / shifted2) + d_y0)))
   }
   list(loglik = loglik, gradient = gradient, hessian = hessian, z = z, pieces = pieces)
+}
+
+# Each row's left-truncation term, -log S(z0) at its entry time past the threshold gamma, with its
+# first two derivatives in z0. Conditioning on survival to the entry time divides the row's
+# likelihood by S(z0), with no Jacobian. `d_gamma` is the derivative of log(entry - gamma) in gamma.
+# All of these are 0 on the rows followed from the start (an entry time at or before gamma).
+aft_entry_pieces <- function(family, entry, gamma, eta, sigma) {
+  n <- length(eta)
+  g <- g1 <- g11 <- z <- d_gamma <- numeric(n)
+  late <- if (is.null(entry)) logical(n) else entry - gamma > 0
+  if (any(late)) {
+    shifted <- entry[late] - gamma
+    z[late] <- (log(shifted) - eta[late]) / sigma
+    pieces <- family$censor(z[late])
+    g[late] <- -pieces$g
+    g1[late] <- -pieces$d1
+    g11[late] <- -pieces$d2
+    d_gamma[late] <- -1 / shifted
+  }
+  list(g = g, g1 = g1, g11 = g11, z = z, d_gamma = d_gamma, late = late)
 }
 
 # Each row's log-likelihood term on the z scale, with its derivatives in z1 and z2. An exact row
@@ -580,7 +635,8 @@ aft_log_between <- function(family, z1, z2) {
 # threshold. Starts from least squares on all the rows, taking each interval at the midpoint of its
 # log bounds, and halves the step whenever it lowers the log-likelihood. When the observed
 # information isn't positive definite, a ridge is added until it is.
-aft_newton <- function(x, time, time2, code, w, family, fixed_scale, max_iter, tol) {
+aft_newton <- function(x, time, time2, code, w, family, fixed_scale, max_iter, tol,
+                       entry = NULL) {
   y <- log(time)
   center <- ifelse(code == 3, (y + log(time2)) / 2, y)
   start <- stats::lm.wfit(x, center, w)
@@ -592,7 +648,9 @@ aft_newton <- function(x, time, time2, code, w, family, fixed_scale, max_iter, t
   }
   newton_maximize(
     theta,
-    function(theta) aft_terms(theta, x, time, time2, code, w, family, fixed_scale),
+    function(theta) {
+      aft_terms(theta, x, time, time2, code, w, family, fixed_scale, entry = entry)
+    },
     max_iter,
     tol
   )
@@ -600,11 +658,11 @@ aft_newton <- function(x, time, time2, code, w, family, fixed_scale, max_iter, t
 
 # The generalized gamma, with theta = (beta, log sigma, Q). The start is the best of the fits over
 # a grid of fixed values of Q, and Newton-Raphson then moves all the parameters together.
-gengamma_newton <- function(x, time, time2, code, w, max_iter, tol) {
+gengamma_newton <- function(x, time, time2, code, w, max_iter, tol, entry = NULL) {
   grid <- seq(-3, 3, by = 0.5)
   fits <- lapply(grid, function(Q) {
     tryCatch(
-      aft_newton(x, time, time2, code, w, gengamma_family(Q), FALSE, max_iter, tol),
+      aft_newton(x, time, time2, code, w, gengamma_family(Q), FALSE, max_iter, tol, entry),
       error = function(e) NULL
     )
   })
@@ -614,7 +672,7 @@ gengamma_newton <- function(x, time, time2, code, w, max_iter, tol) {
   best <- which.max(values)
   newton_maximize(
     c(fits[[best]]$theta, grid[best]),
-    function(theta) gengamma_terms(theta, x, time, time2, code, w),
+    function(theta) gengamma_terms(theta, x, time, time2, code, w, entry),
     max_iter,
     tol
   )
@@ -622,10 +680,12 @@ gengamma_newton <- function(x, time, time2, code, w, max_iter, tol) {
 
 # The log-likelihood of the generalized gamma with its gradient and Hessian in (beta, log sigma, Q).
 # Those in (beta, log sigma) are exact at each Q, and the derivatives in Q are differences of them.
-gengamma_terms <- function(theta, x, time, time2, code, w) {
+gengamma_terms <- function(theta, x, time, time2, code, w, entry = NULL) {
   k <- length(theta)
   Q <- theta[k]
-  at <- function(q) aft_terms(theta[-k], x, time, time2, code, w, gengamma_family(q), FALSE)
+  at <- function(q) {
+    aft_terms(theta[-k], x, time, time2, code, w, gengamma_family(q), FALSE, entry = entry)
+  }
   mid <- at(Q)
   h <- 1e-3
   sides <- lapply(Q + c(-2, -1, 1, 2) * h, at)
@@ -1115,14 +1175,16 @@ aft_means <- function(object, x, tau, z) {
 #' - `"response"`: the observed time minus the time predicted by the location,
 #'   \eqn{t - \gamma - \exp(\eta)}. For an interval-censored row, the observed time is the one
 #'   whose location fits the row best (see Details).
-#' - `"cox_snell"`: \eqn{-\log S(t)}, the fitted cumulative hazard at the observed time. Needs a
-#'   right-censored response.
-#' - `"martingale"`: the event indicator minus the Cox-Snell residual. Needs a right-censored
-#'   response.
+#' - `"cox_snell"`: \eqn{-\log S(t)}, the fitted cumulative hazard at the observed time. With
+#'   delayed entry it's \eqn{\log S(\mathrm{start}) - \log S(t)}, the cumulative hazard since the
+#'   row came under observation. Needs a right-censored or counting-process response.
+#' - `"martingale"`: the event indicator minus the Cox-Snell residual. Needs a right-censored or
+#'   counting-process response.
 #' - `"deviance"`: the signed square root of twice the gap between the row's log-likelihood and
 #'   its largest possible value. It's positive for a right-censored row and negative for a
 #'   left-censored one, and an exact or interval-censored row is positive when its best-fitting
-#'   time lies above the fitted one.
+#'   time lies above the fitted one. Not available with delayed entry, since a row's largest
+#'   possible log-likelihood depends on its entry time.
 #' - `"score"`: each row's contribution to the gradient of the log-likelihood in the parameters,
 #'   one column per parameter (the coefficients, the log scale, the generalized gamma's \eqn{Q},
 #'   and the threshold).
@@ -1198,14 +1260,25 @@ residuals.aft <- function(object,
         call. = FALSE
       )
     }
-    cox_snell <- -log(family$survival(z))
+    late <- aft_entry_pieces(family, object$entry, object$threshold, eta, sigma)
+    cox_snell <- -log(family$survival(z)) - late$g
     if (type == "cox_snell") {
       return(cox_snell)
     }
     return(is_event - cox_snell)
   }
   pieces <- aft_pieces(family, z, z2, code)
+  late <- aft_entry_pieces(family, object$entry, object$threshold, eta, sigma)
   if (type == "deviance") {
+    if (any(late$late)) {
+      stop(
+        paste(
+          "Deviance residuals aren't available with delayed entry, since a row's saturated fit",
+          "depends on its entry time."
+        ),
+        call. = FALSE
+      )
+    }
     best <- aft_saturated(object, y1, y2, family)$best
     # Signed by the change in location that would raise the row's log-likelihood. The errors are
     # all log-concave, so this is the sign of the Newton step toward the saturated fit.
@@ -1213,19 +1286,25 @@ residuals.aft <- function(object,
   }
 
   w <- object$weights
-  score <- object$x * (w * -(pieces$g1 + pieces$g2) / sigma)
+  score <- object$x * (w * -(pieces$g1 + pieces$g2 + late$g1) / sigma)
   if (object$dist != "exponential") {
-    score <- cbind(score, w * (-(pieces$g1 * z + pieces$g2 * z2) - is_event))
+    b <- pieces$g1 * z + pieces$g2 * z2 + late$g1 * late$z
+    score <- cbind(score, w * (-b - is_event))
   }
   if (object$dist == "gengamma") {
-    d_q <- gengamma_dq(function(q) aft_pieces(gengamma_family(q), z, z2, code)$g, object$Q)
+    d_q <- gengamma_dq(function(q) {
+      family_q <- gengamma_family(q)
+      aft_pieces(family_q, z, z2, code)$g +
+        aft_entry_pieces(family_q, object$entry, object$threshold, eta, sigma)$g
+    }, object$Q)
     score <- cbind(score, w * d_q)
   }
   if (object$has_threshold) {
-    # d log(t - gamma) / d gamma is -1 / (t - gamma), at each bound.
+    # d log(t - gamma) / d gamma is -1 / (t - gamma), at each bound and at entry.
     d_y <- (pieces$g1 / sigma - is_event) * (-1 / shifted)
     d_y2 <- (pieces$g2 / sigma) * (-1 / shifted2)
-    score <- cbind(score, w * (d_y + d_y2))
+    d_y0 <- late$g1 / sigma * late$d_gamma
+    score <- cbind(score, w * (d_y + d_y2 + d_y0))
   }
   colnames(score) <- rownames(object$var)
   if (type == "score") {
@@ -1318,7 +1397,8 @@ test_distributions <- function(fit) {
   rows <- lapply(dists, function(dist) {
     fixed_scale <- dist == "exponential"
     sub <- aft_newton(
-      fit$x, fit$time, fit$time2, fit$code, fit$weights, aft_family(dist), fixed_scale, 50, 1e-10
+      fit$x, fit$time, fit$time2, fit$code, fit$weights, aft_family(dist), fixed_scale, 50, 1e-10,
+      fit$entry
     )
     n_params <- ncol(fit$x) + !fixed_scale
     df <- if (fixed_scale) 2L else 1L
