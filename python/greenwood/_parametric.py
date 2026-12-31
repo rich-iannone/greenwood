@@ -9,6 +9,10 @@ error $W$ follows a standard distribution chosen by `dist`:
 - `"gengamma"`: Prentice's generalized gamma, with a shape `Q` that nests the Weibull (`Q = 1`) and
   the log-normal (`Q = 0`).
 
+The location-scale distributions `"extreme"`, `"logistic"`, and `"gaussian"` use the minimum
+extreme-value, logistic, and normal errors on the time itself, $T = X\beta + \sigma W$, so the
+times can be 0 or negative.
+
 Coefficients are on the log-time scale (with an intercept), matching R's `survreg`. The model is fit
 by maximum likelihood to right-, left-, or interval-censored data, and to counting-process data
 with delayed entry. The coefficients, scale, standard errors, and log-likelihood are validated to
@@ -25,6 +29,7 @@ import numpy as np
 import numpy.typing as npt
 from scipy.optimize import minimize
 from scipy.special import betainc as _sp_betainc
+from scipy.special import exp1 as _sp_exp1
 from scipy.special import gamma as _sp_gamma
 from scipy.special import gammainc as _sp_gammainc
 from scipy.special import gammaincc as _sp_gammaincc
@@ -47,7 +52,12 @@ Array = npt.NDArray[Any]
 # A log-likelihood with its gradient and Hessian, as a function of the parameters.
 _Terms = Callable[[Array], tuple[float, Array, Array]]
 
-_DISTS = frozenset({"weibull", "exponential", "lognormal", "loglogistic", "gengamma"})
+# The location-scale distributions model the time itself, T = X beta + sigma W, and each shares
+# its error W with a log-time distribution.
+_LOCATION_ERRORS = {"extreme": "weibull", "logistic": "loglogistic", "gaussian": "lognormal"}
+_DISTS = frozenset(
+    {"weibull", "exponential", "lognormal", "loglogistic", "gengamma", *_LOCATION_ERRORS}
+)
 
 
 def _log_density_survival(dist: str, z: Array, *, Q: float = 0.0) -> tuple[Array, Array]:
@@ -158,25 +168,42 @@ def _gengamma_log_moment(k: float, shift: float) -> float:
 
 
 class _Response:
-    """A censored response on the log-time scale, as the AFT likelihood uses it.
+    """A censored response on the model's time scale, as the AFT likelihood uses it.
 
-    `code` follows R's interval coding: 0 for right-censored, 1 for exact, 2 for left-censored,
-    and 3 for interval-censored. `log_t` is the log of the observed time, the censoring time, or
-    the interval's lower bound, except for a left-censored row, where it's the log of the upper
-    bound. `log_t2` is the log of an interval's upper bound, and equals `log_t` on the other rows.
-    `log_t0` is the log of the time a row entered follow-up (its left truncation time), and is
-    `-inf` on the rows followed from the start.
+    The scale is the log of the time for the log-time distributions, and the time itself for the
+    location-scale ones (`log_scale=False`). `code` follows R's interval coding: 0 for
+    right-censored, 1 for exact, 2 for left-censored, and 3 for interval-censored. `y` is the
+    observed time, the censoring time, or the interval's lower bound on that scale, except for a
+    left-censored row, where it's the upper bound. `y2` is an interval's upper bound, and equals
+    `y` on the other rows. `y0` is the time a row entered follow-up (its left truncation time), and
+    is `-inf` on the rows followed from the start.
     """
 
-    __slots__ = ("code", "log_t", "log_t0", "log_t2")
+    __slots__ = ("code", "log_scale", "y", "y0", "y2")
 
     def __init__(
-        self, log_t: Array, log_t2: Array, code: Array, log_t0: Array | None = None
+        self,
+        y: Array,
+        y2: Array,
+        code: Array,
+        y0: Array | None = None,
+        *,
+        log_scale: bool = True,
     ) -> None:
-        self.log_t = log_t
-        self.log_t2 = log_t2
+        self.y = y
+        self.y2 = y2
         self.code = code
-        self.log_t0 = np.full_like(log_t, -np.inf) if log_t0 is None else log_t0
+        self.y0 = np.full_like(y, -np.inf) if y0 is None else y0
+        self.log_scale = log_scale
+
+    def jacobian(self, log_sigma: float) -> Array:
+        """Each exact row's log Jacobian, from the density of `y` to that of the time.
+
+        It's `-log(sigma) - y` on the log-time scale and `-log(sigma)` on the time scale, and 0 on
+        the censored rows.
+        """
+        term = log_sigma + self.y if self.log_scale else np.full_like(self.y, log_sigma)
+        return np.where(self.exact, -term, 0.0)
 
     @property
     def exact(self) -> Array:
@@ -185,7 +212,7 @@ class _Response:
     @property
     def truncated(self) -> Array:
         """Which rows entered follow-up late."""
-        return np.isfinite(self.log_t0)
+        return np.isfinite(self.y0)
 
     @property
     def is_right(self) -> bool:
@@ -193,14 +220,17 @@ class _Response:
         return bool(np.all(self.code <= 1))
 
 
-def _censored_times(surv: Surv, *, estimator: str) -> tuple[Array, Array, Array]:
+def _censored_times(
+    surv: Surv, *, estimator: str, positive: bool = True
+) -> tuple[Array, Array, Array]:
     """Each row's time, the upper bound of its interval, and its censoring code.
 
     The codes are R's interval codes (see `_Response`), and `time2` equals `time` on the rows that
-    aren't interval-censored. An interval with a lower bound of 0 or less says only that the event
-    came before its upper bound, so it becomes left-censored at that bound. An interval whose two
-    bounds are equal is an exact time. A counting-process row is right-censored or exact at its
-    stop time, and its start time is read separately (see `_entry_times`).
+    aren't interval-censored. For a positive time (`positive=True`), an interval with a lower bound
+    of 0 or less says only that the event came before its upper bound, so it becomes left-censored
+    at that bound. An interval whose two bounds are equal is an exact time. A counting-process row
+    is right-censored or exact at its stop time, and its start time is read separately (see
+    `_entry_times`).
     """
     from ._surv import CensoringType
 
@@ -219,7 +249,7 @@ def _censored_times(surv: Surv, *, estimator: str) -> tuple[Array, Array, Array]
         upper = surv.stop
         code = status.copy()
         with np.errstate(invalid="ignore"):
-            open_below = (code == 3) & (lower <= 0)
+            open_below = (code == 3) & (lower <= 0) & positive
             point = (code == 3) & (lower == upper)
         time = np.where(open_below, upper, lower)
         code = np.where(open_below, 2.0, np.where(point, 1.0, code))
@@ -247,7 +277,7 @@ def _log_entry(entry: Array, gamma: float = 0.0) -> Array:
 
 
 def _entry_pieces(
-    dist: str, log_t0: Array, eta: Array, sigma: float, *, Q: float = 0.0
+    dist: str, y0: Array, eta: Array, sigma: float, *, Q: float = 0.0
 ) -> tuple[Array, Array, Array, Array]:
     r"""Each row's left-truncation term, $-\log S(z_0)$, with its first two derivatives in $z_0$.
 
@@ -255,11 +285,11 @@ def _entry_pieces(
     likelihood by $S(z_0)$, with no Jacobian. The derivatives are the hazard $h$ on the `z` scale
     and $h (h + f'/f)$. All four are 0 on the rows followed from the start.
     """
-    n = log_t0.shape[0]
+    n = y0.shape[0]
     G, G1, G2, z0 = np.zeros(n), np.zeros(n), np.zeros(n), np.zeros(n)
-    rows = np.isfinite(log_t0)
+    rows = np.isfinite(y0)
     if rows.any():
-        z = (log_t0[rows] - eta[rows]) / sigma
+        z = (y0[rows] - eta[rows]) / sigma
         log_f, log_s, _, slope, _ = _error_parts(dist, z, Q=Q)
         with np.errstate(over="ignore", invalid="ignore"):
             h = np.exp(log_f - log_s)
@@ -362,20 +392,21 @@ def _aft_terms(
     """Log-likelihood of the AFT model with its gradient and Hessian in `theta`.
 
     `theta` is `(beta, log sigma)`, or `beta` alone for the exponential. The density is on the
-    time scale, so exact rows carry the Jacobian `-log(sigma) - log(t)`. A row that entered late
-    adds its left-truncation term (see `_entry_pieces`).
+    time scale, so exact rows carry the Jacobian `-log(sigma) - log(t)` (just `-log(sigma)` for a
+    response on the time scale itself). A row that entered late adds its left-truncation term (see
+    `_entry_pieces`).
     """
     p = x.shape[1]
     fixed_scale = dist == "exponential"
     s = 0.0 if fixed_scale else float(theta[p])
     sigma = np.exp(s)
     eta = x @ theta[:p]
-    z1 = (response.log_t - eta) / sigma
-    z2 = (response.log_t2 - eta) / sigma
+    z1 = (response.y - eta) / sigma
+    z2 = (response.y2 - eta) / sigma
     exact = response.exact
     g, g1, g2, g11, g12, g22 = _row_pieces(dist, z1, z2, response.code, Q=Q)
-    G, G1, G2, z0 = _entry_pieces(dist, response.log_t0, eta, sigma, Q=Q)
-    loglik = float(np.sum(g) + np.sum(G) - np.sum(np.where(exact, s + response.log_t, 0.0)))
+    G, G1, G2, z0 = _entry_pieces(dist, response.y0, eta, sigma, Q=Q)
+    loglik = float(np.sum(g) + np.sum(G) + np.sum(response.jacobian(s)))
     if not np.isfinite(loglik):
         return -np.inf, np.zeros(0), np.zeros((0, 0))
     a: Array = g1 + g2 + G1
@@ -398,14 +429,11 @@ def _aft_loglik(
 ) -> float:
     """The AFT log-likelihood alone, for the quasi-Newton searches."""
     eta = x @ beta
-    z1 = (response.log_t - eta) / sigma
-    z2 = (response.log_t2 - eta) / sigma
+    z1 = (response.y - eta) / sigma
+    z2 = (response.y2 - eta) / sigma
     g = _row_pieces(dist, z1, z2, response.code, Q=Q)[0]
-    G = _entry_pieces(dist, response.log_t0, eta, sigma, Q=Q)[0]
-    exact = response.exact
-    return float(
-        np.sum(g) + np.sum(G) - np.sum(np.where(exact, np.log(sigma) + response.log_t, 0.0))
-    )
+    G = _entry_pieces(dist, response.y0, eta, sigma, Q=Q)[0]
+    return float(np.sum(g) + np.sum(G) + np.sum(response.jacobian(float(np.log(sigma)))))
 
 
 def _gengamma_terms(theta: Array, x: Array, response: _Response) -> tuple[float, Array, Array]:
@@ -502,7 +530,7 @@ def _aft_newton(
     Least squares takes each interval at the midpoint of its log bounds.
     """
     interval = response.code == 3
-    center = np.where(interval, (response.log_t + response.log_t2) / 2.0, response.log_t)
+    center = np.where(interval, (response.y + response.y2) / 2.0, response.y)
     beta, *_ = np.linalg.lstsq(x, center, rcond=None)
     theta = np.asarray(beta, dtype=float)
     if dist != "exponential":
@@ -737,6 +765,38 @@ def _rmst_value(
     )
 
 
+def _location_tail(error: str, a: Array) -> Array:
+    r"""$\int_a^\infty S_W(w)\,dw$ for the standard error `W` of a location-scale distribution.
+
+    `error` names the log-time distribution with the same error. The integral is $E_1(e^a)$ (the
+    exponential integral) for the minimum extreme value, $\phi(a) - a \bar\Phi(a)$ for the normal,
+    and $\log(1 + e^{-a})$ for the logistic. Far below 0, $E_1(e^a)$ is $-\gamma - a + e^a$ to
+    double precision.
+    """
+    if error == "weibull":
+        with np.errstate(under="ignore"):
+            e = np.exp(np.maximum(a, -30.0))
+        return np.where(a < -30.0, -np.euler_gamma - a + np.exp(a), _sp_exp1(e))
+    if error == "lognormal":
+        return norm.pdf(a) - a * norm.sf(a)
+    return np.logaddexp(0.0, -a)
+
+
+def _location_mean(error: str) -> float:
+    """The mean of the standard error `W`: minus Euler's constant for the minimum extreme value,
+    and 0 for the normal and the logistic."""
+    return -float(np.euler_gamma) if error == "weibull" else 0.0
+
+
+def _location_rmst(error: str, mu: Array, sigma: float, tau: float) -> Array:
+    r"""The area under the survival curve from 0 to `tau` for `T = mu + sigma W`.
+
+    That's $\sigma (\text{tail}(z_0) - \text{tail}(z_\tau))$, with $z_t = (t - \mu) / \sigma$ and
+    the tail integral of `_location_tail`.
+    """
+    return sigma * (_location_tail(error, -mu / sigma) - _location_tail(error, (tau - mu) / sigma))
+
+
 def _num_hessian(fn: Any, x: Array, rel_step: float = 1e-5) -> Array:
     """Central-difference Hessian of a scalar function at `x`."""
     n = x.shape[0]
@@ -824,6 +884,14 @@ class AFT:
     (`coef_`, `scale_`, `std_error_`{.gd-no-link}, `z_`, `p_value_`) and as tidy frames via
     `to_frame()` (optionally `format=`) and `greenwood.tidy`.
 
+    The location-scale distributions (`"extreme"`, `"logistic"`, and `"gaussian"`) are the
+    Weibull, log-logistic, and log-normal models with the log taken out: the same error, on the
+    time itself. A coefficient is then a difference in time, not the log of a time ratio.
+    Predictions follow the same scale. A quantile is $\beta^\top x + \sigma w_p$, the mean is
+    $\beta^\top x + \sigma E[\varepsilon]$, and the restricted mean is the area under the
+    survival curve from 0 to `tau`. A counting-process response conditions each row on surviving
+    past its start, 0 included, since the time can be negative.
+
     Examples
     --------
     Fit a Weibull AFT model to the bundled `lung` dataset with `age` and `sex` as covariates.
@@ -857,6 +925,11 @@ class AFT:
             raise ValueError(f"method must be 'mle' or 'mps', got {method!r}.")
         if threshold and dist == "gengamma":
             raise ValueError("threshold=True is not supported for dist='gengamma'.")
+        if threshold and dist in _LOCATION_ERRORS:
+            raise ValueError(
+                f"threshold=True is not supported for dist={dist!r}, whose location already "
+                "shifts the time."
+            )
         if threshold and method == "mle":
             warnings.warn(
                 "threshold=True with method='mle' can drive the threshold toward the smallest "
@@ -912,7 +985,9 @@ class AFT:
         interval-censored response and covariates. The AFT models the log-survival time as a
         linear regression on covariates plus a random error from a specified parametric
         distribution (Weibull, exponential, log-normal, log-logistic, or generalized gamma). An
-        intercept is added automatically.
+        intercept is added automatically. The location-scale distributions (`"extreme"`,
+        `"logistic"`, and `"gaussian"`) model the time itself instead, so their times can be 0
+        or negative and a coefficient adds to the time.
 
         The AFT is a parametric alternative to Cox regression, providing a fully specified survival
         distribution at the cost of stronger distributional assumptions. Unlike Cox, AFT supports
@@ -981,6 +1056,10 @@ class AFT:
         is still conditioned on its own start, which treats it as left-truncated there. With
         `threshold=True`, an entry time at or below the threshold adds no term. `method="mps"`
         isn't supported with delayed entry, and neither are deviance residuals.
+
+        For a location-scale distribution, an interval's lower bound can be 0 or negative, so
+        only a missing one makes it left-censored. Every row of a counting-process response is
+        conditioned on surviving past its start, 0 included.
 
         Examples
         --------
@@ -1052,13 +1131,21 @@ class AFT:
         if design.shape[0] != surv.n:
             raise ValueError("Covariates and response must have the same number of rows.")
 
-        time, time2, code = _censored_times(surv, estimator="AFT")
+        log_scale = self._log_scale
+        error = self._error
+        time, time2, code = _censored_times(surv, estimator="AFT", positive=log_scale)
         entry = _entry_times(surv)
+        if not log_scale and surv.start is None:
+            # On the time scale itself, every start of a counting-process row is an entry time
+            # (0 included), so the other responses have none.
+            entry = np.full(surv.n, -np.inf)
         with np.errstate(invalid="ignore"):
-            keep = (~np.isnan(design).any(axis=1)) & ~np.isnan(code) & ~np.isnan(entry) & (time > 0)
+            usable = (time > 0) if log_scale else np.isfinite(time)
+            keep = (~np.isnan(design).any(axis=1)) & ~np.isnan(code) & ~np.isnan(entry) & usable
         design, time, time2, code = design[keep], time[keep], time2[keep], code[keep]
         entry = entry[keep]
-        if self.method == "mps" and np.any(entry > 0):
+        delayed = (entry > 0) if log_scale else np.isfinite(entry)
+        if self.method == "mps" and np.any(delayed):
             raise ValueError(
                 "method='mps' doesn't support delayed entry, since the spacings don't condition "
                 "on each row's entry time. Use method='mle'."
@@ -1077,6 +1164,8 @@ class AFT:
         gamma_bound = t_min - 1e-6 * max(t_min, 1.0)
 
         def _response_at(gamma: float) -> _Response:
+            if not log_scale:
+                return _Response(time, time2, code, entry, log_scale=False)
             return _Response(
                 np.log(np.clip(time - gamma, 1e-300, None)),
                 np.log(np.clip(time2 - gamma, 1e-300, None)),
@@ -1101,13 +1190,13 @@ class AFT:
             beta, sigma, q_val, gamma = _unpack(params)
             response = _response_at(gamma)
             if not right_only:
-                return -_aft_loglik(beta, sigma, x, response, self.dist, Q=q_val)
+                return -_aft_loglik(beta, sigma, x, response, error, Q=q_val)
             eta = x @ beta
-            z = (response.log_t - eta) / sigma
-            log_f, log_s = _log_density_survival(self.dist, z, Q=q_val)
+            z = (response.y - eta) / sigma
+            log_f, log_s = _log_density_survival(error, z, Q=q_val)
             log_sigma = float(params[n_coef]) if has_scale else 0.0
-            ll = event * (log_f - log_sigma - response.log_t) + (1.0 - event) * log_s
-            entered = _entry_pieces(self.dist, response.log_t0, eta, sigma, Q=q_val)[0]
+            ll = event * log_f + (1.0 - event) * log_s + response.jacobian(log_sigma)
+            entered = _entry_pieces(error, response.y0, eta, sigma, Q=q_val)[0]
             return -float(ll.sum() + entered.sum())
 
         def neg_mps(params: Array) -> float:
@@ -1124,18 +1213,18 @@ class AFT:
             beta, sigma, q_val, gamma = _unpack(params)
             response = _response_at(gamma)
             eta = x @ beta
-            z = (response.log_t - eta) / sigma
+            z = (response.y - eta) / sigma
             obj = 0.0
             if (~exact).any():
                 if right_only:
-                    g = _log_density_survival(self.dist, z[~exact], Q=q_val)[1]
+                    g = _log_density_survival(error, z[~exact], Q=q_val)[1]
                 else:
-                    z2 = (response.log_t2 - eta) / sigma
-                    g = _row_pieces(self.dist, z[~exact], z2[~exact], code[~exact], Q=q_val)[0]
+                    z2 = (response.y2 - eta) / sigma
+                    g = _row_pieces(error, z[~exact], z2[~exact], code[~exact], Q=q_val)[0]
                 obj += float(g.sum())
             if exact.any():
                 z_exact = np.sort(z[exact])
-                cdf = _cdf(self.dist, z_exact, Q=q_val)
+                cdf = _cdf(error, z_exact, Q=q_val)
                 u = np.concatenate(([0.0], cdf, [1.0]))
                 spacing = np.clip(np.diff(u), 1e-300, None)
                 obj += float(np.log(spacing).sum())
@@ -1145,7 +1234,8 @@ class AFT:
 
         n_extra = (1 if has_scale else 0) + (1 if has_Q else 0)
         x0 = np.zeros(n_coef + n_extra)
-        x0[0] = float(np.log(time).mean())
+        if has_threshold:
+            x0[0] = float(np.log(time).mean())
         mle_info: Array | None = None
         if not has_threshold:
             # Newton-Raphson on the exact derivatives. The generalized gamma starts from the best
@@ -1155,7 +1245,7 @@ class AFT:
             if has_Q:
                 x0, _, mle_info, converged = _gengamma_newton(x, _response_at(0.0))
             else:
-                x0, _, mle_info, converged = _aft_newton(x, _response_at(0.0), self.dist)
+                x0, _, mle_info, converged = _aft_newton(x, _response_at(0.0), error)
             if not converged:
                 warnings.warn(f"The {self.dist} AFT fit didn't converge.", stacklevel=2)
         elif self.method == "mps":
@@ -1260,6 +1350,17 @@ class AFT:
         return self
 
     @property
+    def _error(self) -> str:
+        """The log-time distribution whose error `W` the model uses (`dist` itself, except for a
+        location-scale distribution)."""
+        return _LOCATION_ERRORS.get(self.dist, self.dist)
+
+    @property
+    def _log_scale(self) -> bool:
+        """Whether the model is for the log of the time, rather than the time itself."""
+        return self.dist not in _LOCATION_ERRORS
+
+    @property
     def _q(self) -> float:
         """Return Q for gengamma, 0.0 otherwise."""
         return self.Q_ if self.Q_ is not None else 0.0
@@ -1284,11 +1385,11 @@ class AFT:
         Array
             PDF values, same shape as input.
         """
-        if self.dist in ("weibull", "exponential"):  # minimum extreme value
+        if self._error in ("weibull", "exponential"):  # minimum extreme value
             return np.exp(z - np.exp(z))
-        if self.dist == "lognormal":
+        if self._error == "lognormal":
             return norm.pdf(z)
-        if self.dist == "gengamma":
+        if self._error == "gengamma":
             log_f, _ = _gengamma_log_density_survival(z, self._q)
             return np.exp(log_f)
         # loglogistic
@@ -1345,10 +1446,16 @@ class AFT:
         n_coef = x.shape[1]
         sigma = self.scale_
         mu = x @ self.coef_
-        shifted = times - self.threshold_
-        live = shifted > 0.0
-        safe = np.where(live, shifted, 1.0)
-        z = (np.log(safe)[:, None] - mu[None, :]) / sigma  # (n_times, n_subjects)
+        if self._log_scale:
+            shifted = times - self.threshold_
+            live = shifted > 0.0
+            safe = np.where(live, shifted, 1.0)
+            y = np.log(safe)
+        else:
+            live = np.ones(times.shape, dtype=bool)
+            safe = times
+            y = times
+        z = (y[:, None] - mu[None, :]) / sigma  # (n_times, n_subjects)
 
         grad = np.zeros((*z.shape, self.vcov_.shape[0]))
         grad[:, :, :n_coef] = -x[None, :, :] / sigma
@@ -1375,6 +1482,8 @@ class AFT:
 
         def rmst_at(par: Array) -> Array:
             beta, sigma, q, gamma = self._unpack_theta(par)
+            if not self._log_scale:
+                return _location_rmst(self._error, x @ beta, sigma, tau)
             return _rmst_value(self.dist, x @ beta, sigma, tau, threshold=gamma, Q=q)
 
         grad = np.zeros((x.shape[0], theta.shape[0]))
@@ -1394,6 +1503,8 @@ class AFT:
         The delta method uses the full parameter variance. The quantile's gradient is $q x$ in
         the coefficients, $q \sigma w_p$ in $\log \sigma$, $q \sigma \partial w_p / \partial Q$ in
         the generalized gamma's $Q$, and 1 in the threshold, where $q = \exp(\mu + \sigma w_p)$.
+        On the time scale itself, the quantile is $\mu + \sigma w_p$, with gradient $x$ in the
+        coefficients and $\sigma w_p$ in $\log \sigma$.
 
         Returns
         -------
@@ -1403,7 +1514,13 @@ class AFT:
         n_coef = x.shape[1]
         n_params = self.vcov_.shape[0]
         sigma = self.scale_
-        w = _error_quantile(self.dist, p, Q=self._q)
+        w = _error_quantile(self._error, p, Q=self._q)
+        if not self._log_scale:
+            grad = np.zeros((x.shape[0], p.shape[0], n_params))
+            grad[:, :, :n_coef] = x[:, None, :]
+            grad[:, :, n_coef] = sigma * w[None, :]
+            var = np.einsum("spi,ij,spj->sp", grad, self.vcov_, grad)
+            return np.sqrt(np.clip(var, 0.0, None))
         q = np.exp((x @ self.coef_)[:, None] + sigma * w[None, :])  # (n_subjects, n_p)
 
         grad = np.zeros((*q.shape, n_params))
@@ -1446,7 +1563,8 @@ class AFT:
 
             - `"response"`: Raw residuals on the time scale, $\tilde t_i - \exp(x_i^\top\hat\beta)$.
             Here $\tilde t_i$ is the observed time, or for a censored row the time whose location
-            fits that row best (see Details). One per observation.
+            fits that row best (see Details). One per observation. For a location-scale
+            distribution, it's $\tilde t_i - x_i^\top\hat\beta$.
             - `"cox_snell"`: $-\log \hat S(t_i \mid x_i)$, the estimated cumulative hazard at the
             observed time. Under a correct model, these follow $\text{Exp}(1)$ for uncensored
             observations. Needs a right-censored or counting-process response. A row that entered
@@ -1518,7 +1636,10 @@ class AFT:
         """
         if type == "response":
             eta = self._x @ self.coef_
-            return np.exp(self._saturated()[1]) - np.exp(eta)
+            center = self._saturated()[1]
+            if not self._log_scale:
+                return center - eta
+            return np.exp(center) - np.exp(eta)
         if type == "cox_snell":
             return self._cox_snell_residuals()
         if type == "martingale":
@@ -1553,10 +1674,10 @@ class AFT:
         """Each row's `g`, `g1`, and `g2` at the estimates (see `_row_pieces`), with `z1` and
         `z2`. `Q` overrides the fitted shape."""
         eta = self._x @ self.coef_
-        z1 = (self._response.log_t - eta) / self.scale_
-        z2 = (self._response.log_t2 - eta) / self.scale_
+        z1 = (self._response.y - eta) / self.scale_
+        z2 = (self._response.y2 - eta) / self.scale_
         q = self._q if Q is None else Q
-        g, g1, g2 = _row_pieces(self.dist, z1, z2, self._response.code, Q=q)[:3]
+        g, g1, g2 = _row_pieces(self._error, z1, z2, self._response.code, Q=q)[:3]
         return g, g1, g2, z1, z2
 
     def _entry(self, *, Q: float | None = None) -> tuple[Array, Array, Array]:
@@ -1564,12 +1685,13 @@ class AFT:
         `_entry_pieces`). `Q` overrides the fitted shape."""
         eta = self._x @ self.coef_
         q = self._q if Q is None else Q
-        G, G1, _, z0 = _entry_pieces(self.dist, self._response.log_t0, eta, self.scale_, Q=q)
+        G, G1, _, z0 = _entry_pieces(self._error, self._response.y0, eta, self.scale_, Q=q)
         return G, G1, z0
 
     def _saturated(self) -> tuple[Array, Array]:
-        r"""Each row's saturated log-likelihood on the `z` scale, and the log-time where it's
-        reached (the center of the response residual).
+        r"""Each row's saturated log-likelihood on the `z` scale, and the log-time (or the time,
+        for a location-scale distribution) where it's reached (the center of the response
+        residual).
 
         The saturated fit gives each row its own location. A right- or left-censored row can then
         reach probability 1, and an exact row puts its time at the error's mode, $z = 0$. An
@@ -1586,22 +1708,23 @@ class AFT:
         code = response.code
         sigma = self.scale_
         q = self._q
-        log_f_0 = float(_error_parts(self.dist, np.zeros(1), Q=q)[0][0])
+        error = self._error
+        log_f_0 = float(_error_parts(error, np.zeros(1), Q=q)[0][0])
         best = np.where(code == 1, log_f_0, 0.0)
-        center = response.log_t.copy()
+        center = response.y.copy()
         rows = np.flatnonzero(code == 3)
         if rows.size == 0:
             return best, center
-        y1 = response.log_t[rows]
-        y2 = response.log_t2[rows]
+        y1 = response.y[rows]
+        y2 = response.y2[rows]
         w = (y2 - y1) / sigma
-        if self.dist == "loglogistic":
+        if error == "loglogistic":
             best[rows] = np.log(np.tanh(w / 4.0))
             center[rows] = (y1 + y2) / 2.0
-        elif self.dist == "lognormal":
+        elif error == "lognormal":
             best[rows] = np.log(erf(w / (2.0 * np.sqrt(2.0))))
             center[rows] = (y1 + y2) / 2.0
-        elif self.dist in ("weibull", "exponential"):
+        elif error in ("weibull", "exponential"):
             c = w / np.expm1(w)
             best[rows] = -c + np.log(-np.expm1(-w))
             center[rows] = y1 - sigma * np.log(c)
@@ -1635,8 +1758,8 @@ class AFT:
         """Cox-Snell residuals: the estimated cumulative hazard at the observed time, less the
         cumulative hazard at entry for a row that entered late."""
         self._require_right("Cox-Snell and martingale")
-        z = (self._response.log_t - self._x @ self.coef_) / self.scale_
-        _, log_s = _log_density_survival(self.dist, z, Q=self._q)
+        z = (self._response.y - self._x @ self.coef_) / self.scale_
+        _, log_s = _log_density_survival(self._error, z, Q=self._q)
         return -log_s - self._entry()[0]
 
     def _score_residuals(self) -> Array:
@@ -1665,9 +1788,9 @@ class AFT:
             columns.append(d_q[:, None])
         if self.threshold:
             # d log(t - gamma) / d gamma is -1 / (t - gamma), at each bound and at entry.
-            d_y1 = -np.exp(-response.log_t)
-            d_y2 = -np.exp(-response.log_t2)
-            d_y0 = np.where(response.truncated, -np.exp(-response.log_t0), 0.0)
+            d_y1 = -np.exp(-response.y)
+            d_y2 = -np.exp(-response.y2)
+            d_y0 = np.where(response.truncated, -np.exp(-response.y0), 0.0)
             columns.append(
                 ((g1 / sigma - exact) * d_y1 + (g2 / sigma) * d_y2 + (G1 / sigma) * d_y0)[:, None]
             )
@@ -1883,23 +2006,32 @@ class AFT:
             shifted = np.where(resolvable, t - gamma, 1.0)
             return np.where(resolvable, np.log(shifted), -np.inf)
 
+        log_scale = self._log_scale
+        error = self._error
+
+        def to_y(t: Array) -> Array:
+            """A time on the model's scale: the log time, or the time itself."""
+            return _log_shifted(t) if log_scale else t
+
         if type == "lp":
             return mu
         if type == "quantile":
             p_arr = np.atleast_1d(np.asarray(p, dtype=float))
-            w = _error_quantile(self.dist, p_arr, Q=self._q)
-            quantiles = gamma + np.exp(mu[:, None] + sigma * w[None, :])  # (n_subjects, n_p)
+            location = mu[:, None] + sigma * _error_quantile(error, p_arr, Q=self._q)[None, :]
+            # (n_subjects, n_p)
+            quantiles = gamma + np.exp(location) if log_scale else location
             cols: dict[str, Any] = {"p": p_arr}
             cols.update({f"subject_{i + 1}": quantiles[i] for i in range(quantiles.shape[0])})
             return to_dataframe(cols, format=format)
         if type == "survival":
             if times is None:
-                w = _error_quantile(self.dist, np.linspace(0.01, 0.99, 50), Q=self._q)
-                query = np.unique(np.round(gamma + np.exp(mu.mean() + sigma * w), 6))
+                w = _error_quantile(error, np.linspace(0.01, 0.99, 50), Q=self._q)
+                grid = mu.mean() + sigma * w
+                query = np.unique(np.round(gamma + np.exp(grid) if log_scale else grid, 6))
             else:
                 query = np.atleast_1d(np.asarray(times, dtype=float))
-            z = (_log_shifted(query)[:, None] - mu[None, :]) / sigma  # (n_times, n_subjects)
-            _, log_s = _log_density_survival(self.dist, z, Q=self._q)
+            z = (to_y(query)[:, None] - mu[None, :]) / sigma  # (n_times, n_subjects)
+            _, log_s = _log_density_survival(error, z, Q=self._q)
             if conditional_after is None:
                 surv = np.exp(log_s)
             else:
@@ -1913,9 +2045,10 @@ class AFT:
                 if c.shape[0] != mu.shape[0]:
                     raise ValueError("conditional_after must be a scalar or one value per subject.")
                 with np.errstate(divide="ignore"):
-                    zc = (_log_shifted(c) - mu) / sigma
-                _, log_s_c = _log_density_survival(self.dist, zc, Q=self._q)
-                log_s_c = np.where(c > gamma, log_s_c, 0.0)  # S(c) = 1 for c <= gamma
+                    zc = (to_y(c) - mu) / sigma
+                _, log_s_c = _log_density_survival(error, zc, Q=self._q)
+                if log_scale:
+                    log_s_c = np.where(c > gamma, log_s_c, 0.0)  # S(c) = 1 for c <= gamma
                 surv = np.exp(np.minimum(log_s - log_s_c[None, :], 0.0))  # ratio capped at 1
             cols = {"time": query}
             if ci:
@@ -1947,6 +2080,21 @@ class AFT:
             else:
                 cols.update({f"subject_{i + 1}": surv[:, i] for i in range(surv.shape[1])})
             return to_dataframe(cols, format=format)
+        if type in ("mean", "mean_remaining") and not log_scale:
+            if conditional_after is None:
+                if type == "mean_remaining":
+                    raise ValueError("type='mean_remaining' requires conditional_after.")
+                return mu + sigma * _location_mean(error)
+            c = np.asarray(conditional_after, dtype=float)
+            if c.ndim == 0:
+                c = np.full(mu.shape[0], float(c))
+            if c.shape[0] != mu.shape[0]:
+                raise ValueError("conditional_after must be a scalar or one value per subject.")
+            # E[T - c | T > c] is the tail area of the survival curve past c, over S(c).
+            zc = (c - mu) / sigma
+            _, log_s_c = _log_density_survival(error, zc)
+            remaining = sigma * _location_tail(error, zc) / np.exp(log_s_c)
+            return c + remaining if type == "mean" else remaining
         if type == "mean":
             if conditional_after is None:
                 return gamma + _mean_survival_aft(self.dist, mu, sigma, Q=self._q)
@@ -1983,6 +2131,8 @@ class AFT:
             tau_val = float(tau)
             if tau_val <= 0.0:
                 raise ValueError(f"tau must be positive, got {tau_val}.")
+            if not log_scale:
+                return _location_rmst(error, mu, sigma, tau_val)
             return _rmst_value(self.dist, mu, sigma, tau_val, threshold=gamma, Q=self._q)
         raise ValueError(
             f"Unknown predict type {type!r}; use "
@@ -2008,7 +2158,9 @@ class AFT:
         parameter variance, so the uncertainty in the scale (and in $Q$ and the threshold, when
         fitted) counts as well as the coefficients'. The limits are
         $\hat{t}_p \exp(\pm z_{\alpha/2} \, \text{SE}(\hat{t}_p) / \hat{t}_p)$, which keeps them
-        positive.
+        positive. For a location-scale distribution, the quantile is $\hat{\mu} + \hat{\sigma} w_p$
+        and the limits are $\hat{t}_p \pm z_{\alpha/2} \, \text{SE}(\hat{t}_p)$, since the time can
+        be 0 or negative.
 
         Parameters
         ----------
@@ -2060,21 +2212,29 @@ class AFT:
         sigma = self.scale_
         gamma = self.threshold_
 
-        w = _error_quantile(self.dist, p_arr, Q=self._q)
-        log_q = mu[:, None] + sigma * w[None, :]  # (n_subjects, n_p)
-        quantiles = gamma + np.exp(log_q)
+        w = _error_quantile(self._error, p_arr, Q=self._q)
+        location = mu[:, None] + sigma * w[None, :]  # (n_subjects, n_p)
+        quantiles = gamma + np.exp(location) if self._log_scale else location
 
         columns: dict[str, Any] = {"p": p_arr}
 
         if ci:
             z_val = float(norm.ppf(1.0 - (1.0 - self.conf_level) / 2.0))
             se_q = self._quantile_se(x, p_arr)  # (n_subjects, n_p)
-            se_log = se_q / quantiles
+            if self._log_scale:
+                se_log = se_q / quantiles
+                lower = quantiles * np.exp(-z_val * se_log)
+                upper = quantiles * np.exp(z_val * se_log)
+            else:
+                # A quantile on the time scale itself can be 0 or negative, so its limits are
+                # plain Wald ones.
+                lower = quantiles - z_val * se_q
+                upper = quantiles + z_val * se_q
 
             for i in range(quantiles.shape[0]):
                 columns[f"subject_{i + 1}"] = quantiles[i]
-                columns[f"subject_{i + 1}_lower"] = quantiles[i] * np.exp(-z_val * se_log[i])
-                columns[f"subject_{i + 1}_upper"] = quantiles[i] * np.exp(z_val * se_log[i])
+                columns[f"subject_{i + 1}_lower"] = lower[i]
+                columns[f"subject_{i + 1}_upper"] = upper[i]
         else:
             for i in range(quantiles.shape[0]):
                 columns[f"subject_{i + 1}"] = quantiles[i]
@@ -2222,8 +2382,9 @@ class AFT:
     def _inverse_times(self, x: Array, p: Array) -> Array:
         """Survival times at failure probabilities `p` (one row per replicate) for design `x`."""
         mu = x @ self.coef_
-        w = _error_quantile(self.dist, p, Q=self._q)
-        return self.threshold_ + np.exp(mu[None, :] + self.scale_ * w)
+        w = _error_quantile(self._error, p, Q=self._q)
+        location = mu[None, :] + self.scale_ * w
+        return self.threshold_ + np.exp(location) if self._log_scale else location
 
     def simulate(
         self,
@@ -2241,8 +2402,9 @@ class AFT:
         quantile of the subject's distribution at failure probability $u$. That's
         $\hat{t}_u = \hat{\gamma} + \exp(x^\top \hat{\beta} + \hat{\sigma} w_u)$, with $w_u$ the
         $u$-th quantile of the standardized error distribution and $\hat{\gamma}$ the threshold
-        (0 unless one was fitted). The draws use the estimates as if they were the true values,
-        so the times vary through the draws alone.
+        (0 unless one was fitted), or $x^\top \hat{\beta} + \hat{\sigma} w_u$ for a location-scale
+        distribution. The draws use the estimates as if they were the true values, so the times
+        vary through the draws alone.
 
         Parameters
         ----------
