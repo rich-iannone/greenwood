@@ -1255,6 +1255,7 @@ class CoxPH:
         data: Any = None,
         weights: Any = None,
         strata: Any = None,
+        offset: Any = None,
         robust: bool | None = None,
         cluster: Any = None,
         frailty: str | None = None,
