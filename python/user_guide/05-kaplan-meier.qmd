@@ -906,6 +906,44 @@ where the data are. The alternative, rounding each observation to an interval en
 `KaplanMeier`, is faster but silently biased. When your follow-up is truly periodic, the `nan`s and
 ambiguity brackets you see above are the estimator doing its job.
 
+## The actuarial life table
+
+Registry and insurance data often record follow-up only to the interval, such as the year since
+diagnosis, and a report may want survival by interval even when the times are exact. The actuarial
+(Cutler-Ederer) life table groups follow-up into fixed intervals and estimates the probability of
+surviving each one. Subjects withdrawn during an interval are assumed to leave halfway through it,
+so each counts as at risk for half the interval: with $n_j$ entering interval $j$ and $c_j$
+withdrawn in it, the effective number at risk is $n'_j = n_j - c_j / 2$.
+
+```{python}
+# Survival over 150-day intervals, from the start of each interval
+gw.life_table(death, breaks=range(0, 901, 150), data=lung, format="polars")
+```
+
+Each row is one interval, from `start` up to (not including) `end`. The last interval is open, so
+it holds all later follow-up. `prob_event` is the conditional probability of an event in the
+interval, $q_j = d_j / n'_j$, and `estimate` is the survival to the interval's start, the running
+product of $1 - q_j$ over the earlier intervals, with Greenwood's standard error. `density` and
+`hazard` are the event density and hazard at the interval's midpoint. The last interval has no
+width, so it has neither.
+
+A formula's right-hand side, or `group=`, gives one table per group, stacked with a `strata`
+column, as with `KaplanMeier`:
+
+```{python}
+# Yearly intervals for each sex
+gw.life_table("Surv(time, status) ~ sex", breaks=[0, 365, 730], data=lung, format="polars")
+```
+
+::: {.callout-note}
+## Life table or Kaplan-Meier?
+
+With exact event times, Kaplan-Meier uses all the information, and the life table's estimates at
+the interval starts are close to it. The life table is the natural summary when times are grouped,
+and a compact one for reports. Narrow intervals bring it close to Kaplan-Meier, and wide intervals
+make the half-interval assumption about withdrawals matter more.
+:::
+
 ## Next steps
 
 You can now estimate survival curves, summarize them, and split them by group.
