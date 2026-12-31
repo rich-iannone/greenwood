@@ -28,8 +28,8 @@ response on the left and either \code{1} or the grouping variables on the right,
 
 \item{na.action}{What to do with rows that have missing values. The default drops them.}
 
-\item{dist}{The error distribution: \code{"weibull"} (the default), \code{"exponential"}, \code{"lognormal"},
-\code{"loglogistic"}, or \code{"gengamma"} (the generalized gamma).}
+\item{dist}{The distribution: \code{"weibull"} (the default), \code{"exponential"}, \code{"lognormal"}, or
+\code{"loglogistic"}.}
 
 \item{conf_level}{The confidence level, between 0 and 1. The default is \code{0.95}.}
 }
