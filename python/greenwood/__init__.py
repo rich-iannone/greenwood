@@ -22,6 +22,7 @@ from ._core import EventTable, event_table
 from ._cox import CoxPH, SmoothHRResult, ZPHResult, ZPHWindowResult
 from ._cr_forest import CompetingRiskForest
 from ._cure import MixtureCure
+from ._discrete_time import DiscreteTime
 from ._event_time import (
     EventTime,
     as_surv,
@@ -149,6 +150,7 @@ __all__ = [
     "RMSTRegression",
     "BuckleyJames",
     "PiecewiseExponential",
+    "DiscreteTime",
     "AalenJohansen",
     "CauseSpecificCox",
     "CompetingRiskForest",
