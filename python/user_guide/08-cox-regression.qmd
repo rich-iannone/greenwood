@@ -91,11 +91,13 @@ but not for interpretation.
 ### Handling ties in event times
 
 When multiple subjects experience events at the same time, the Cox model needs a method to
-handle these "ties". Greenwood supports two tie-handling methods, controlled by the `ties`
+handle these "ties". Greenwood supports three tie-handling methods, controlled by the `ties`
 parameter in the constructor:
 
 - `"efron"` (default): Efron's method. Recommended as this matches R's survival package default.
 - `"breslow"`: Breslow's method. Computationally simpler but less accurate when ties are common.
+- `"exact"`: the exact partial likelihood, for event times that are truly discrete (see
+  [Handling tied event times](#handling-tied-event-times) below).
 
 The choice usually has minimal impact on results unless ties are very common. When in doubt,
 stick with the default (Efron).
@@ -243,6 +245,31 @@ gw.CoxPH(ties="breslow").fit("Surv(time, status) ~ age + sex", data=lung).to_fra
 Unless you have a specific reason to match another tool's Breslow output, the Efron default
 is the right choice.
 
+When the time scale is coarse, such as follow-up counted in whole weeks, many events share each
+time, and the events at a time can't be ordered at all. The exact partial likelihood treats them
+as having happened together. Each time contributes the product of the tied subjects' risk scores
+over the sum of that product across every set of the same size that could be drawn from the
+risk set. This is the conditional logistic likelihood. Greenwood computes the sums with the
+recursion of Gail et al. (1981), so the fit stays fast even with many ties.
+
+```{python}
+# Load the data and count follow-up in whole weeks
+lung = gw.load_dataset("lung", backend="pandas")
+lung["week"] = np.ceil(lung["time"] / 7)
+
+# Compare the exact likelihood with Efron's approximation on the weekly times
+cox_exact = gw.CoxPH(ties="exact").fit("Surv(week, status) ~ age + sex", data=lung)
+cox_weekly = gw.CoxPH(ties="efron").fit("Surv(week, status) ~ age + sex", data=lung)
+pd.DataFrame({
+    "Exact": cox_exact.to_frame(format="pandas")["estimate"],
+    "Efron": cox_weekly.to_frame(format="pandas")["estimate"],
+})
+```
+
+An exact fit takes no case weights. Its likelihood doesn't split into a score for each row, so it
+has no score, Schoenfeld, or dfbeta residuals, and no robust variance. The baseline hazard,
+survival curves, martingale residuals, and `cox_zph()` use Breslow's form.
+
 ::: {.callout-tip}
 ## Flexibility in tie-handling methods
 
@@ -260,6 +287,26 @@ two methods, which is a good diagnostic when ties are very common.
 Most analyses will stick with the default Efron method (which matches R), but this flexibility means
 you're never locked into one approach.
 :::
+
+## Offsets
+
+An offset is a term whose coefficient is fixed at 1 rather than estimated. A common use is a
+known exposure, such as the log of a dose, whose effect on the log hazard is set in advance. Give
+it as an `offset()` term in the formula or as the `offset=` argument of `CoxPH.fit()`:
+
+```{python}
+# Load the data
+lung = gw.load_dataset("lung", backend="pandas")
+
+# Add log(meal.cal) to the linear predictor with its coefficient fixed at 1
+cox_offset = gw.CoxPH().fit("Surv(time, status) ~ age + offset(log(meal.cal))", data=lung)
+cox_offset
+```
+
+The linear predictor and the risk scores include the offset, so predictions for new rows read the
+offset's columns from `newdata`. An offset given as an array of values can't be found for new rows,
+so give a column name or an expression when you plan to predict. The baseline hazard is that of a
+subject with an offset of 0. An offset can't be combined with a shared frailty.
 
 ## Time-varying covariates
 
