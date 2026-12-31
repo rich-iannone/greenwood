@@ -29,8 +29,9 @@ matrix with one row per row of the data and one column per parameter.
 \details{
 \itemize{
 \item \code{"response"}: the observed time minus the time predicted by the location,
-\eqn{t - \gamma - \exp(\eta)}. For an interval-censored row, the observed time is the one
-whose location fits the row best (see Details).
+\eqn{t - \gamma - \exp(\eta)}, or \eqn{t - \eta} for a location-scale distribution. For an
+interval-censored row, the observed time is the one whose location fits the row best (see
+Details).
 \item \code{"cox_snell"}: \eqn{-\log S(t)}, the fitted cumulative hazard at the observed time. With
 delayed entry it's \eqn{\log S(\mathrm{start}) - \log S(t)}, the cumulative hazard since the
 row came under observation. Needs a right-censored or counting-process response.
