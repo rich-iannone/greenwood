@@ -357,6 +357,14 @@ dfbetas residuals
   influence across the whole coefficient vector at once. Available from `CoxPH` and `AFT` via
   `residuals(type="dfbetas")`.
 
+Discrete-time survival model
+: A model for survival recorded in whole periods (months, school years, survey waves), where
+  many subjects share each time. The hazard in period $j$ is the probability of failing in it
+  given survival to its start, $h_j(x) = g^{-1}(\alpha_j + x^\top \beta)$, with one intercept per
+  period. A logit link gives odds ratios. A complementary log-log link gives the grouped
+  **proportional hazards** model, whose $\exp(\beta)$ is a hazard ratio. It is fit as a
+  binomial regression on **person-period data**. Available as `DiscreteTime`.
+
 Endpoint
 : The specific outcome a study is designed to measure, defined in advance as the criterion
   for declaring that an **event** has occurred. A study may have a single primary endpoint
@@ -367,6 +375,13 @@ Endpoint
   rows via `etype`) and `mgus2` (progression vs. death, stored in separate column pairs),
   each endpoint is either extracted and analyzed on its own or combined into a competing-risks
   response with `Outcome.first_event()`.
+
+Equivalence test
+: A test of whether two groups differ by less than a fixed **margin** in either direction. It
+  runs two one-sided tests (TOST), one against each bound, and a small p-value supports
+  equivalence. It's the same as checking whether the $1 - 2\alpha$ confidence interval lies
+  within the margin. Available for the RMST via `rmst_test(hypothesis="equivalence")`. See also
+  **non-inferiority test**.
 
 Event
 : The outcome of interest in a survival study: death, disease progression, machine failure,
@@ -604,6 +619,13 @@ Interval censoring
   represent right censoring within this form. `event_time()` with status `"i"` and `time_max=`
   is an equivalent way to write it. Estimated non-parametrically by **Turnbull's algorithm**.
 
+Inverse transform sampling
+: A way to draw from a distribution through its quantile function. If $U$ is uniform on
+  $(0, 1)$, then $T = S^{-1}(1 - U)$ has survival function $S$, so each draw is the quantile at
+  failure probability $U$. The `simulate()` methods of `AFT`, `Parametric`, `RoystonParmar`, and
+  `CoxPH` draw survival times this way. A Cox curve is a step function, so its draw is the first
+  event time at which the curve falls to $1 - U$ or below.
+
 IPC-weighted ridge regression
 : A linear survival model that corrects for censoring bias via **IPCW** reweighting rather
   than the Cox partial likelihood. The model fits a weighted ridge regression on the observed
@@ -634,6 +656,13 @@ Karnofsky performance score
   score (`ph.karno`) and a patient self-rated score (`pat.karno`), and `veteran` records a
   single `karno` column. Comparing physician- and patient-rated scores for the same subject
   can itself be informative about how reporting perspective affects prognosis.
+
+Kernel-smoothed hazard
+: An estimate of the hazard function itself, rather than the cumulative hazard. Each
+  **Nelson-Aalen** increment is spread over a window of times around it by a kernel, and the
+  half-width of the window is the bandwidth. A larger bandwidth gives a smoother curve. Boundary
+  kernels correct the estimate near the start of follow-up, where the window reaches back to
+  times with no events. Available via `KernelHazard`.
 
 Landmark analysis
 : An analysis strategy in which subjects are only included, or only evaluated, from a fixed
@@ -793,6 +822,13 @@ Nelson-Aalen estimator
   Kaplan-Meier is usually preferred for direct survival estimation. Available via
   `NelsonAalen`.
 
+Non-inferiority test
+: A test of whether a new treatment is worse than a reference by less than a fixed **margin**,
+  the largest loss that would be acceptable. The null hypothesis is that it is worse by at
+  least the margin, so a small one-sided p-value supports non-inferiority. The margin should be
+  fixed before the data are seen. Available for the RMST via
+  `rmst_test(hypothesis="noninferiority")`. See also **equivalence test**.
+
 Non-parametric model
 : A model that makes no assumptions about the shape of the underlying survival or hazard
   function. Instead of fitting a fixed parametric family, it lets the data determine the
@@ -885,6 +921,12 @@ Permutation variable importance
   more important covariate. Greenwood's forests compute it on the **out-of-bag** samples
   (the increase in $1 - \text{concordance}$) via `variable_importance()`, which is also what
   `tidy()` returns for a fitted forest.
+
+Person-period data
+: Survival data laid out with one row per subject and period at risk, and an event indicator
+  that is 1 only in the period of the event. A binomial regression on these rows, with a
+  dummy variable for each period, is a **discrete-time survival model**. `DiscreteTime` builds
+  them from a `Surv` response internally.
 
 Peto-Peto test
 : A weighted log-rank test that emphasizes early survival differences by assigning weight
