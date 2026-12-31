@@ -7,7 +7,8 @@
 #' `parametric()` fits a Weibull, exponential, log-normal, or log-logistic distribution to
 #' censored survival times by maximum likelihood. It gives one fit for the whole sample, or one per
 #' group when the right-hand side of the formula names grouping variables. The times can be
-#' right-, left-, or interval-censored, as in [aft()].
+#' right-, left-, or interval-censored, or a counting-process response with delayed entry, as in
+#' [aft()].
 #'
 #' Each distribution is the intercept-only [aft()] model, \eqn{\log T = \mu + \sigma \varepsilon},
 #' reported in its usual parameters:
@@ -23,9 +24,10 @@
 #' built on the log scale, and those for the log-normal `mu` on the plain scale.
 #'
 #' @inheritParams aft
-#' @param formula A formula with a right-, left-, or interval-censored [Surv()] response on the
-#'   left and either `1` or the grouping variables on the right, such as `Surv(time, status) ~ 1`,
-#'   `Surv(time, status) ~ sex`, or `Surv(lower, upper, type = "interval2") ~ 1`.
+#' @param formula A formula with a right-, left-, or interval-censored or counting-process [Surv()]
+#'   response on the left and either `1` or the grouping variables on the right, such as
+#'   `Surv(time, status) ~ 1`, `Surv(time, status) ~ sex`,
+#'   `Surv(lower, upper, type = "interval2") ~ 1`, or `Surv(entry, time, status) ~ 1`.
 #'
 #' @return A `parametric` object. Use [as.data.frame()] for the parameter table, [predict()] for
 #'   the survival, cumulative hazard, hazard, and density at given times, [quantile()],
