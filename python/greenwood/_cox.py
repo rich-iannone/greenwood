@@ -1540,7 +1540,9 @@ class CoxPH:
                 strata_groups.append((members, ev_times))
         p = x.shape[1]
 
-        risk_multiplier = np.ones(x.shape[0])
+        # The offset enters the risk scores as a multiplier, and the events' linear predictors.
+        risk_multiplier = np.exp(offset_values)
+        event_offset = offset_values if has_offset else None
         self.frailty_ = None
         self.frailty_theta_ = None
         self.frailty_effect_ = None
