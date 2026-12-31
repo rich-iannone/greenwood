@@ -102,13 +102,17 @@ def comparison_sums(
     return below, tied, above, running[:, 1]
 
 
-def harrell_counts(time: Array, event: Array, scores: Array) -> tuple[float, float]:
+def harrell_counts(
+    time: Array, event: Array, scores: Array, weight: Array | None = None
+) -> tuple[float, float]:
     """Harrell's concordant and comparable pairs.
 
     Each event is compared with every subject whose time is later, or the same without an event.
-    The pair is concordant when the event's score is higher, and a tie counts half.
+    The pair is concordant when the event's score is higher, and a tie counts half. With `weight`,
+    a pair counts `w_i w_j`.
     """
     n = time.shape[0]
+    w = np.ones(n) if weight is None else weight
     rank, valid = score_ranks(scores)
     # Later in time, and at a tied time a row without an event after the events.
     key = 2 * np.unique(time, return_inverse=True)[1].astype(np.int64) + ~event
@@ -116,9 +120,10 @@ def harrell_counts(time: Array, event: Array, scores: Array) -> tuple[float, flo
     cases = np.nonzero(event)[0]
     count = n - np.searchsorted(np.sort(key), key[cases], side="right")
     below, tied, _, total = comparison_sums(
-        rank[cases], valid[cases], rank[pool], valid[pool], np.ones(n), count
+        rank[cases], valid[cases], rank[pool], valid[pool], w[pool], count
     )
-    return float(below.sum() + 0.5 * tied.sum()), float(total.sum())
+    case_w = w[cases]
+    return float(case_w @ (below + 0.5 * tied)), float(case_w @ total)
 
 
 def harrell_pairs(
