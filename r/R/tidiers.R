@@ -23,8 +23,8 @@ generics::augment
 #' What a row holds depends on the model:
 #'
 #' * Regression models ([cox_ph()], [cause_specific_cox()], [fine_gray()], [aft()], [tobit()],
-#'   [rmst_regression()], [royston_parmar()], [piecewise_exponential()], [aalen_additive()],
-#'   [buckley_james()], [mixture_cure()]): one row per coefficient, with `term`, `estimate`, `std_error`,
+#'   [rmst_regression()], [royston_parmar()], [piecewise_exponential()], [discrete_time()],
+#'   [aalen_additive()], [buckley_james()], [mixture_cure()]): one row per coefficient, with `term`, `estimate`, `std_error`,
 #'   `statistic`, `p_value`, `conf_low`, and `conf_high`.
 #' * Penalized models ([cox_net()], [penalized_fine_gray()], [ipc_ridge()]): one row per
 #'   coefficient, with `term` and `estimate` (and `hazard_ratio` for the Cox models).
@@ -90,6 +90,8 @@ NULL
 #' * [rmst_regression()]: `method`, `link`, `estimand`, `tau`, `n`, and `n_event`.
 #' * [parametric()]: `dist`, `n`, `nevent`, `loglik`, `aic`, and `bic`.
 #' * [piecewise_exponential()]: `n_intervals`, `n`, `nevent`, `loglik`, `aic`, `bic`, `df`, and
+#'   `lr_statistic`.
+#' * [discrete_time()]: `link`, `n_periods`, `n`, `nevent`, `loglik`, `aic`, `bic`, `df`, and
 #'   `lr_statistic`.
 #' * [royston_parmar()]: `scale`, `n`, `nevent`, `loglik`, `aic`, `bic`, `df`, and `n_knots`.
 #' * [aalen_additive()]: `n`, `nevent`, `n_times`, and `test`.
@@ -194,6 +196,10 @@ tidy.parametric <- tidy_table
 #' @rdname tidy_greenwood
 #' @export
 tidy.piecewise_exponential <- tidy_table
+
+#' @rdname tidy_greenwood
+#' @export
+tidy.discrete_time <- tidy_table
 
 #' @rdname tidy_greenwood
 #' @export
@@ -456,6 +462,23 @@ glance.piecewise_exponential <- function(x, ...) {
   ll <- information_criteria(stats::logLik(x))
   glance_row(
     n_intervals = length(x$breaks) + 1L,
+    n = x$n,
+    nevent = sum(x$n_event),
+    loglik = ll$loglik,
+    aic = ll$aic,
+    bic = ll$bic,
+    df = attr(stats::logLik(x), "df"),
+    lr_statistic = test_field(x$lr_test, "statistic")
+  )
+}
+
+#' @rdname glance_greenwood
+#' @export
+glance.discrete_time <- function(x, ...) {
+  ll <- information_criteria(stats::logLik(x))
+  glance_row(
+    link = x$link,
+    n_periods = length(x$periods),
     n = x$n,
     nevent = sum(x$n_event),
     loglik = ll$loglik,
