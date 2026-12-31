@@ -14,9 +14,10 @@ compare_distributions(
 )
 }
 \arguments{
-\item{formula}{A formula with a right-, left-, or interval-censored \code{\link[=Surv]{Surv()}} response on the
-left and either \code{1} or the grouping variables on the right, such as \code{Surv(time, status) ~ 1},
-\code{Surv(time, status) ~ sex}, or \code{Surv(lower, upper, type = "interval2") ~ 1}.}
+\item{formula}{A formula with a right-, left-, or interval-censored or counting-process \code{\link[=Surv]{Surv()}}
+response on the left and either \code{1} or the grouping variables on the right, such as
+\code{Surv(time, status) ~ 1}, \code{Surv(time, status) ~ sex},
+\code{Surv(lower, upper, type = "interval2") ~ 1}, or \code{Surv(entry, time, status) ~ 1}.}
 
 \item{data}{A data frame holding the variables in \code{formula}.}
 
