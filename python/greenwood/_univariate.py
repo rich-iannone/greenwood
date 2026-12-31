@@ -693,8 +693,9 @@ def compare_distributions(
     Parameters
     ----------
     surv
-        A right-, left-, or interval-censored `Surv` response. An `Outcome` or a formula response
-        such as `'Surv(time, status == 2)'` is also accepted, with its columns read from `data`.
+        A right-, left-, or interval-censored `Surv` response, or a counting-process one for
+        delayed entry. An `Outcome` or a formula response such as `'Surv(time, status == 2)'` is
+        also accepted, with its columns read from `data`.
     data
         A data frame (pandas, Polars, PyArrow, DuckDB, a lazy frame, ...) holding the columns named
         by the response. When `surv`{.gd-no-link} is an `Outcome` or a formula, rows with a missing
