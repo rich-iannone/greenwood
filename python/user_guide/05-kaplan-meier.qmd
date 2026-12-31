@@ -925,6 +925,83 @@ For stratified fits, `glance()` returns one row per group.
 gw.glance(na_strat, format="polars")
 ```
 
+## The smoothed hazard
+
+The cumulative hazard is a step function, so its slope, the hazard itself, can't be read off it
+directly. Yet the hazard is often the more natural thing to look at: does the risk of death rise,
+fall, or peak over follow-up? `KernelHazard` estimates it by spreading each Nelson-Aalen jump
+$d_j / n_j$ over a window of times around it:
+
+$$
+\hat h(t) = \frac{1}{b} \sum_j K\left(\frac{t - t_j}{b}\right) \frac{d_j}{n_j}
+$$
+
+Here $K$ is the kernel (Epanechnikov by default) and $b$ is the bandwidth, the half-width of the
+window, in days on the `lung` time scale.
+
+```{python}
+# Smooth the hazard of death with a 60-day window
+kh = gw.KernelHazard(bandwidth=60).fit(death, data=lung)
+kh
+```
+
+`to_frame()` reads the curve on an evenly spaced grid, from the start of follow-up to the last
+event, with pointwise confidence limits. `predict()` reads it at the times you give.
+
+```{python}
+#| warning: false
+import altair as alt
+
+# The hazard on a grid of 101 times, for plotting
+hazard = kh.to_frame(format="polars")
+
+band = alt.Chart(hazard).mark_area(opacity=0.25).encode(
+    x=alt.X("time:Q", title="Time (days)"),
+    y=alt.Y("conf_low:Q", title="Hazard (deaths per person-day)"),
+    y2="conf_high:Q",
+)
+band + alt.Chart(hazard).mark_line().encode(x="time:Q", y="estimate:Q")
+```
+
+The hazard of death on `lung` roughly doubles over the first year. The band widens toward the end,
+where few patients remain at risk.
+
+### Choosing the bandwidth
+
+The bandwidth trades bias for variance. A narrow window follows the data closely but is noisy,
+while a wide one is smooth but can flatten real features. Without `bandwidth=`, `KernelHazard`
+uses the rule of thumb $(t_{max} - t_{min}) / (8 d^{1/5})$ with $d$ the number of events, which is
+only a starting point. It pays to fit a few bandwidths and compare.
+
+```{python}
+# The same hazard at three bandwidths
+for b in (30, 60, 120):
+    fit = gw.KernelHazard(bandwidth=b).fit(death, data=lung)
+    print(b, fit.predict([180, 365, 540], format="polars")["estimate"].round(5).to_list())
+```
+
+### The boundary correction
+
+Near the start of follow-up, the window reaches back to times before anyone can have the event.
+The plain kernel then averages in that empty stretch and underestimates the hazard, by about half
+at time 0 itself. The default `boundary="left"` swaps in boundary kernels (Mueller and Wang, 1994)
+that correct for this. `boundary="both"` also corrects at `max_time`, and `boundary="none"` turns
+the correction off. Boundary kernels can dip below zero, so a negative estimate is set to 0.
+
+### Groups, weights, and delayed entry
+
+Like `NelsonAalen`, `KernelHazard` takes `by=` for one curve per group, `weights=` for case
+weights, and counting-process data for delayed entry. With groups, each curve gets its own window
+and, by default, its own bandwidth. Pass `bandwidth=` to compare groups on the same footing.
+
+```{python}
+# The hazard by sex, with one bandwidth for both curves
+kh_sex = gw.KernelHazard(bandwidth=90).fit(death, by="sex", data=lung)
+kh_sex.predict([180, 365, 540], format="polars")
+```
+
+At each of the three times, the hazard for women (`sex=2`) is below the hazard for men.
+
 ## Turnbull's algorithm for interval-censored data
 
 Both `KaplanMeier` and `NelsonAalen` assume you know each subject's event time exactly, up to right
