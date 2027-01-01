@@ -367,6 +367,36 @@ def _quote_dotted(formula: str, columns: Iterable[str]) -> str:
     return formula
 
 
+def _r_power(formula: str) -> str:
+    """Write R's `^` inside a call, such as `I(age^2)` or `log(x^2)`, as Python's `**`.
+
+    formulaic evaluates a call's arguments as Python, where `^` is a bitwise XOR. Between terms,
+    as in `(a + b)^2`, it's left alone, since formulaic reads it as R's interaction power.
+    """
+    out: list[str] = []
+    calls: list[bool] = []  # one entry per open parenthesis: whether it opens a call
+    quote: str | None = None
+    previous = ""
+    for char in formula:
+        if quote is not None:
+            if char == quote:
+                quote = None
+        elif char in "'\"`":
+            quote = char
+        elif char == "(":
+            calls.append(previous.isalnum() or previous in "_.`")
+        elif char == ")" and calls:
+            calls.pop()
+        elif char == "^" and any(calls):
+            out.append("**")
+            previous = "*"
+            continue
+        out.append(char)
+        if not char.isspace():
+            previous = char
+    return "".join(out)
+
+
 def _offset_values(offset: Any, data: Any, n: int) -> tuple[Array, DesignSpec | None]:
     """Each row's offset, and the spec that rebuilds it for new rows.
 
@@ -447,6 +477,7 @@ def _formula_design_spec(formula: str, data: Any) -> tuple[Array, list[str], Des
     if data is None:
         raise ValueError("A formula string requires the `data` argument.")
     frame = _to_pandas(data)
+    formula = _r_power(formula)
     matrix = model_matrix(f"~ {formula}", frame, na_action="ignore")
     names = [c for c in matrix.columns if c != "Intercept"]
     if not names:
@@ -490,12 +521,21 @@ def _blank_missing_rows(x: Array, frame: Any, columns: tuple[str, ...] | list[st
 
 
 def _to_pandas(data: Any) -> Any:
-    """Normalize any backend (pandas, Polars, PyArrow, DuckDB, lazy frames) to pandas."""
+    """Normalize any backend (pandas, Polars, PyArrow, DuckDB, lazy frames) to pandas.
+
+    A Polars `Categorical` column becomes text, so formulaic sorts its levels as R's `factor()`
+    does. Converted as it is, it would keep the order in which the session first saw its strings.
+    A pandas `Categorical`, a Polars `Enum`, and an Arrow dictionary keep their declared levels.
+    """
     import narwhals as nw  # pyright: ignore[reportMissingImports]  # installed + typed; pyright quirk
 
     frame: Any = nw.from_native(data)
     if isinstance(frame, nw.LazyFrame):
         frame = frame.collect()
+    if frame.implementation.is_polars():
+        undeclared = [name for name, dtype in frame.schema.items() if dtype == nw.Categorical]
+        if undeclared:
+            frame = frame.with_columns(nw.col(*undeclared).cast(nw.String))
     return frame.to_pandas()
 
 
