@@ -77,6 +77,36 @@ def test_categorical_levels_skip_unused_and_text_is_sorted(veteran: Any) -> None
     np.testing.assert_allclose(cox.coef_, -plain.coef_, rtol=1e-8)
 
 
+@pytest.mark.parametrize("descending", [False, True])
+def test_polars_categorical_levels_are_sorted_whatever_the_row_order(descending: bool) -> None:
+    pl = pytest.importorskip("polars")
+    lung = gw.load_dataset("lung", backend="polars").drop_nulls(["ph.ecog"])
+    labels = {0: "gw_zero", 1: "gw_one"}
+    group = pl.col("ph.ecog").replace_strict(labels, default="gw_more", return_dtype=pl.String)
+    data = lung.sort("ph.ecog", descending=descending).with_columns(grp=group)
+    text = gw.CoxPH().fit("Surv(time, status) ~ grp", data=data)
+    categorical = data.with_columns(pl.col("grp").cast(pl.Categorical))
+    formula = gw.CoxPH().fit("Surv(time, status) ~ grp", data=categorical)
+    columns = gw.CoxPH().fit(DEATH, covariates=["grp"], data=categorical)
+    # The reference is "gw_more", the first in sorted order, as for the text column.
+    assert columns.term_names_ == ["grpgw_one", "grpgw_zero"]
+    for model in (formula, columns):
+        np.testing.assert_allclose(model.coef_, text.coef_, rtol=1e-10)
+
+
+def test_power_inside_a_call_is_a_power(lung: Any) -> None:
+    assert lung["age"].dtype.kind == "i"
+    caret = gw.CoxPH().fit("Surv(time, status) ~ age + I(age^2)", data=lung)
+    stars = gw.CoxPH().fit("Surv(time, status) ~ age + I(age**2)", data=lung)
+    np.testing.assert_allclose(caret.coef_, stars.coef_, rtol=1e-10)
+    np.testing.assert_allclose(caret.coef_, [-0.0313480768674, 0.0004087539767], rtol=1e-8)
+    np.testing.assert_allclose(_lp(caret, lung.head()), _lp(stars, lung.head()), rtol=1e-10)
+    # Between terms, `^` is still the interaction power.
+    power = gw.CoxPH().fit("Surv(time, status) ~ (age + sex)^2", data=lung)
+    product = gw.CoxPH().fit("Surv(time, status) ~ age * sex", data=lung)
+    np.testing.assert_allclose(power.coef_, product.coef_, rtol=1e-10)
+
+
 def test_formula_fit_predicts_from_full_frame(veteran: Any) -> None:
     cox = gw.CoxPH().fit("Surv(time, status) ~ age + C(celltype)", data=veteran)
     full = _lp(cox, veteran)
