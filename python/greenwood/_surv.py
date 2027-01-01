@@ -236,6 +236,13 @@ def _values(x: Any) -> tuple[list[Any], str, list[str] | None]:
         nulls = series.is_null().to_list()
         raw = series.to_list()
         values = [None if null else v for v, null in zip(raw, nulls, strict=True)]
+        if series.dtype == nw.Categorical and series.implementation.is_polars():
+            from ._strata import group_order
+
+            # A Polars `Categorical` declares no levels: its categories are the order in which the
+            # session first saw each string. So its values are sorted, as R's `factor()` sorts text.
+            present = np.array([v for v in values if v is not None], dtype=object)
+            return values, "categorical", [str(level) for level in group_order(present)]
         if series.dtype in (nw.Categorical, nw.Enum):
             # The stable API's get_categories() returns the declared levels. Since Narwhals 2.26
             # the main namespace returns only the values present, in order of appearance.
