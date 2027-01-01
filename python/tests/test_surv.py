@@ -62,6 +62,15 @@ def test_categorical_event_is_multistate(event: Any) -> None:
     np.testing.assert_array_equal(y.status, [1.0, 0.0, 2.0])
 
 
+def test_polars_categorical_event_sorts_its_levels() -> None:
+    # A Polars Categorical's categories follow the order the session first saw each string in, so
+    # the levels are sorted as text, and the first is censoring.
+    event = pl.Series(["gw_pcm", "gw_death", "gw_censor", "gw_pcm"], dtype=pl.Categorical)
+    y = Surv(time=[5, 6, 7, 8], event=event)
+    assert y.states == ("gw_death", "gw_pcm")
+    np.testing.assert_array_equal(y.status, [2.0, 1.0, 0.0, 2.0])
+
+
 def test_categorical_event_with_start_is_multistate_counting() -> None:
     event = pd.Categorical(["b", "a"], categories=["a", "b"])
     y = Surv(time=[0, 1], time2=[5, 6], event=event)
