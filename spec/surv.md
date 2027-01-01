@@ -77,7 +77,8 @@ comparison (`status == 2`). Case weights go to `fit(weights=)`.
 | R | Python | Why |
 |---|---|---|
 | `NA` | `nan` in `Surv` columns, null in frames | |
-| factor `event` | pandas `Categorical` or categorical `Series`, Polars `Categorical`/`Enum`, Arrow dictionary | Category order plays the role of factor levels. |
+| factor `event` | pandas `Categorical` or categorical `Series`, Polars `Enum`, Arrow dictionary | Category order plays the role of factor levels. |
+| factor `event` from a character vector, `factor(x)` | Polars `Categorical` | Its levels are sorted, so the first in sorted order is censoring. A Polars `Categorical` has no declared order, so the order of the rows would otherwise pick it. |
 | `as.factor()` of characters under `type = "mstate"` | levels sorted with Python's `sorted()` | R sorts with the locale's collation, which can order case differently. |
 | `match.arg()` on `type`, with partial matching | exact names only, with Greenwood's own error listing them (including `"mstate"`) | Python has no partial matching of arguments. |
 | `difftime` times | not accepted | Python has no single equivalent. `duration()` in an `Outcome` covers date columns. |
