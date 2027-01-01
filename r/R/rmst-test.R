@@ -113,7 +113,8 @@ rmst_test <- function(formula,
   check_conf_level(conf_level)
   check_margin(hypothesis, margin, estimand)
   frame <- gw_model_frame(
-    match.call(expand.dots = FALSE), parent.frame(), formula, if (missing(data)) NULL else data
+    match.call(expand.dots = FALSE), parent.frame(), formula, if (missing(data)) NULL else data,
+    groups = TRUE
   )
   input <- rmst_input(frame, "rmst_test()")
   if (nrow(input$keys) > 2L) {
@@ -188,7 +189,8 @@ pairwise_rmst_test <- function(formula,
   check_conf_level(conf_level)
   check_margin(hypothesis, margin, estimand)
   frame <- gw_model_frame(
-    match.call(expand.dots = FALSE), parent.frame(), formula, if (missing(data)) NULL else data
+    match.call(expand.dots = FALSE), parent.frame(), formula, if (missing(data)) NULL else data,
+    groups = TRUE
   )
   input <- rmst_input(frame, "pairwise_rmst_test()")
   n_groups <- nrow(input$keys)

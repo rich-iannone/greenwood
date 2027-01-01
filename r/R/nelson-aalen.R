@@ -54,7 +54,8 @@ nelson_aalen <- function(formula,
   check_conf_level(conf_level)
 
   frame <- gw_model_frame(
-    match.call(expand.dots = FALSE), parent.frame(), formula, if (missing(data)) NULL else data
+    match.call(expand.dots = FALSE), parent.frame(), formula, if (missing(data)) NULL else data,
+    groups = TRUE
   )
   parts <- surv_parts(frame$response, "nelson_aalen()", bounds_hint = CURVE_BOUNDS_HINT)
   w <- frame$weights

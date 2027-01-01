@@ -88,7 +88,8 @@ kernel_hazard <- function(formula,
   if (!is.null(max_time)) check_number(max_time, "max_time")
 
   frame <- gw_model_frame(
-    match.call(expand.dots = FALSE), parent.frame(), formula, if (missing(data)) NULL else data
+    match.call(expand.dots = FALSE), parent.frame(), formula, if (missing(data)) NULL else data,
+    groups = TRUE
   )
   parts <- surv_parts(frame$response, "kernel_hazard()", bounds_hint = CURVE_BOUNDS_HINT)
   w <- frame$weights

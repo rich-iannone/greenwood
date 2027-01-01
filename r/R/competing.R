@@ -118,7 +118,8 @@ aalen_johansen <- function(formula,
   conf_type <- match.arg(conf_type)
   check_conf_level(conf_level)
   frame <- gw_model_frame(
-    match.call(expand.dots = FALSE), parent.frame(), formula, if (missing(data)) NULL else data
+    match.call(expand.dots = FALSE), parent.frame(), formula, if (missing(data)) NULL else data,
+    groups = TRUE
   )
   cr_no_specials(frame, "aalen_johansen()")
   cr <- cr_response(frame, "aalen_johansen()")
@@ -308,7 +309,8 @@ print.aalen_johansen <- function(x, digits = getOption("digits"), ...) {
 #' @export
 grays_test <- function(formula, data, subset, na.action = stats::na.omit, cause = 1) {
   frame <- gw_model_frame(
-    match.call(expand.dots = FALSE), parent.frame(), formula, if (missing(data)) NULL else data
+    match.call(expand.dots = FALSE), parent.frame(), formula, if (missing(data)) NULL else data,
+    groups = TRUE
   )
   cr_no_specials(frame, "grays_test()")
   if (is.null(frame$vars)) {

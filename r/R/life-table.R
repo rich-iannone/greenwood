@@ -68,7 +68,8 @@ life_table <- function(formula,
   breaks <- as.numeric(breaks)
 
   frame <- gw_model_frame(
-    match.call(expand.dots = FALSE), parent.frame(), formula, if (missing(data)) NULL else data
+    match.call(expand.dots = FALSE), parent.frame(), formula, if (missing(data)) NULL else data,
+    groups = TRUE
   )
   parts <- surv_parts(frame$response, "life_table()", types = "right")
   if (any(parts$stop < breaks[1L])) {

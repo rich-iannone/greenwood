@@ -110,9 +110,10 @@ frailty_term <- function(expr) {
 # parent frame. Only estimators passing `frailty = TRUE` take a `frailty()` term. `extra` names
 # further columns of `data` to carry (and drop missing rows of), returned as `extra`. With
 # `offset = TRUE`, the `offset()` terms or an `offset` argument give `offset`, the sum of the
-# offsets of each row (or NULL when there are none).
+# offsets of each row (or NULL when there are none). With `groups = TRUE`, for the estimators whose
+# right-hand side names grouping columns, those columns are returned as `vars`.
 gw_model_frame <- function(call, frame, formula, data = NULL, frailty = FALSE, extra = NULL,
-                           offset = FALSE) {
+                           offset = FALSE, groups = FALSE) {
   parts <- split_formula(formula, data)
   if (!is.null(parts$frailty) && !frailty) {
     stop(
@@ -197,6 +198,21 @@ gw_model_frame <- function(call, frame, formula, data = NULL, frailty = FALSE, e
     attr(out, "terms") <- NULL
     out
   }
+  if (groups) {
+    not_columns <- setdiff(parts$terms, names(mf))
+    if (length(not_columns) > 0L) {
+      stop(
+        sprintf(
+          paste(
+            "`%s` is not a column name. The right-hand side of a formula for this estimator",
+            "names grouping columns only (e.g., `~ sex + ph.ecog`)."
+          ),
+          not_columns[[1L]]
+        ),
+        call. = FALSE
+      )
+    }
+  }
   list(
     mf = mf,
     response = response,
@@ -214,7 +230,7 @@ gw_model_frame <- function(call, frame, formula, data = NULL, frailty = FALSE, e
     frailty_distribution = parts$frailty$distribution,
     frailty_name = if (is.null(parts$frailty)) NULL else parts$frailty$variable,
     terms = parts$terms,
-    vars = pick(parts$terms),
+    vars = if (groups) pick(parts$terms),
     strata = pick(parts$strata),
     intercept = parts$intercept,
     n_dropped = length(attr(mf, "na.action")),

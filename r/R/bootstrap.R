@@ -105,7 +105,8 @@ bootstrap <- function(formula,
   }
 
   frame <- gw_model_frame(
-    match.call(expand.dots = FALSE), parent.frame(), formula, if (missing(data)) NULL else data
+    match.call(expand.dots = FALSE), parent.frame(), formula, if (missing(data)) NULL else data,
+    groups = TRUE
   )
   if (!is.null(frame$strata) || !is.null(frame$cluster)) {
     stop("`bootstrap()` doesn't take `strata()` or `cluster()` terms.", call. = FALSE)

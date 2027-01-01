@@ -66,7 +66,8 @@ parametric <- function(formula,
   dist <- match.arg(dist)
   check_conf_level(conf_level)
   frame <- gw_model_frame(
-    match.call(expand.dots = FALSE), parent.frame(), formula, if (missing(data)) NULL else data
+    match.call(expand.dots = FALSE), parent.frame(), formula, if (missing(data)) NULL else data,
+    groups = TRUE
   )
   if (length(frame$strata) > 0L || !is.null(frame$cluster)) {
     stop("`parametric()` doesn't support `strata()` or `cluster()` terms.", call. = FALSE)

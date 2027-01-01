@@ -29,7 +29,8 @@
 #' @export
 event_table <- function(formula, data, weights, subset, na.action = stats::na.omit) {
   frame <- gw_model_frame(
-    match.call(expand.dots = FALSE), parent.frame(), formula, if (missing(data)) NULL else data
+    match.call(expand.dots = FALSE), parent.frame(), formula, if (missing(data)) NULL else data,
+    groups = TRUE
   )
   parts <- surv_parts(frame$response, "event_table()")
   w <- frame$weights

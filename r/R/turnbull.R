@@ -70,7 +70,8 @@ turnbull <- function(formula,
   check_number(max_iter, "max_iter", min = 1)
 
   frame <- gw_model_frame(
-    match.call(expand.dots = FALSE), parent.frame(), formula, if (missing(data)) NULL else data
+    match.call(expand.dots = FALSE), parent.frame(), formula, if (missing(data)) NULL else data,
+    groups = TRUE
   )
   if (length(frame$strata) > 0L || !is.null(frame$cluster)) {
     stop("`turnbull()` doesn't support `strata()` or `cluster()` terms.", call. = FALSE)

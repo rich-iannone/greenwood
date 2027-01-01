@@ -274,7 +274,7 @@ person_years <- function(formula,
 
   frame <- gw_model_frame(
     match.call(expand.dots = FALSE), parent.frame(), formula, if (missing(data)) NULL else data,
-    extra = fixed
+    extra = fixed, groups = TRUE
   )
   parts <- surv_parts(frame$response, "person_years()", types = c("right", "counting"))
   n <- nrow(frame$mf)

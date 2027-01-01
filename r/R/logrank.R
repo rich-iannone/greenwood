@@ -125,7 +125,8 @@ logrank_test <- function(formula,
   spec <- lr_weighting(match.arg(weighting), rho, gamma, s_star, t_star)
   strata_combine <- match.arg(strata_combine)
   frame <- gw_model_frame(
-    match.call(expand.dots = FALSE), parent.frame(), formula, if (missing(data)) NULL else data
+    match.call(expand.dots = FALSE), parent.frame(), formula, if (missing(data)) NULL else data,
+    groups = TRUE
   )
   input <- lr_input(frame, "logrank_test()")
   combine_z <- strata_combine == "z" && input$stratified
@@ -475,7 +476,8 @@ pairwise_logrank_test <- function(formula,
   correction <- match.arg(correction)
   spec <- lr_weighting(match.arg(weighting), rho, gamma, s_star, t_star)
   frame <- gw_model_frame(
-    match.call(expand.dots = FALSE), parent.frame(), formula, if (missing(data)) NULL else data
+    match.call(expand.dots = FALSE), parent.frame(), formula, if (missing(data)) NULL else data,
+    groups = TRUE
   )
   input <- lr_input(frame, "pairwise_logrank_test()")
   labels <- lr_group_labels(input$keys)
@@ -560,7 +562,8 @@ trend_test <- function(formula,
                        t_star = NULL) {
   spec <- lr_weighting(match.arg(weighting), rho, gamma, s_star, t_star)
   frame <- gw_model_frame(
-    match.call(expand.dots = FALSE), parent.frame(), formula, if (missing(data)) NULL else data
+    match.call(expand.dots = FALSE), parent.frame(), formula, if (missing(data)) NULL else data,
+    groups = TRUE
   )
   if (!is.null(frame$vars) && ncol(frame$vars) > 1L) {
     stop("`trend_test()` needs one grouping variable on the right-hand side.", call. = FALSE)
@@ -663,7 +666,8 @@ maxcombo_test <- function(formula,
     stop("`rho` and `gamma` must be non-negative numbers of the same length.", call. = FALSE)
   }
   frame <- gw_model_frame(
-    match.call(expand.dots = FALSE), parent.frame(), formula, if (missing(data)) NULL else data
+    match.call(expand.dots = FALSE), parent.frame(), formula, if (missing(data)) NULL else data,
+    groups = TRUE
   )
   input <- lr_input(frame, "maxcombo_test()")
   if (nrow(input$keys) != 2L) {
