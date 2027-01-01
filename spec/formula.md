@@ -92,7 +92,8 @@ Case weights are an argument of `fit()` (`weights=`, a column name or values), n
 
 | R | Python | Why |
 |---|---|---|
-| factor column | pandas `Categorical`, Polars `Enum` or `Categorical`, Arrow dictionary, DuckDB `ENUM` | Category order plays the role of factor levels. |
+| factor column | pandas `Categorical`, Polars `Enum`, Arrow dictionary, DuckDB `ENUM` | Category order plays the role of factor levels. |
+| factor of a character column, `factor(x)` | Polars `Categorical` | Its levels are sorted, as for text. A Polars `Categorical` has no declared order (its categories are the order in which its strings were first seen), so the order of the rows would otherwise pick the reference level. |
 | `factor()`'s default levels for text, sorted with the locale's collation | sorted by code point | Matches R's C locale on every platform. The fixtures are generated in the C locale. |
 | `as.character()` of a double beyond 15 significant digits (such as `123456789012345678`) | Python's exact digits | R's own output for these has changed between versions. |
 | `!x`, `TRUE`, `FALSE`, `NA` and other R expressions | not supported | Only the expressions above are parsed. |
