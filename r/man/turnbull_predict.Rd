@@ -22,7 +22,7 @@ and \code{estimate}.
 \code{predict()} reads the survival curve of each group at the given times. Outside the maximal
 intersection intervals that aren't single points, the curve is a right-continuous step
 function, 1 before the first interval. Strictly inside such an interval it isn't identified by
-the data, and the estimate is \code{NA}.
+the data, and the estimate is \code{NA}, unless the interval has no mass.
 }
 \examples{
 visits <- data.frame(
