@@ -4,11 +4,8 @@ Kaplan-Meier and Nelson-Aalen (`_nonparametric.py`) assume the event time is eit
 or right-censored. Neither is valid when the event is only known to lie in a window `(lower, upper]`
 (periodic follow-up, inspection data). Turnbull showed that the nonparametric maximum-likelihood
 estimator (NPMLE) for that setting places its probability mass on a specific, data-determined set of
-intervals, the *maximal intersection intervals*, computed here via the equivalent
-"identical coverage" construction of Gentleman & Geyer (1994): the finest partition induced by the
-data's endpoints is grouped into runs of consecutive atoms that every subject's `(lower, upper]`
-constraint either fully includes or fully excludes, since only the total mass on such a run is
-identified.
+intervals, the *maximal intersection intervals*. Sorting every subject's endpoints, each left
+endpoint followed directly by a right endpoint bounds one, as Turnbull (1976) defined them.
 
 Outside these intervals the survival curve is exactly known (flat). Inside a non-degenerate one it
 is not identified by the data. `Turnbull` reports both bounds of every such interval rather than
@@ -37,109 +34,49 @@ __all__ = ["Turnbull"]
 Array = npt.NDArray[Any]
 
 
-def _candidate_atoms(lower: Array, upper: Array) -> tuple[Array, Array]:
-    """Alternating point/open-interval atoms spanning the data's breakpoints.
-
-    Returns `(atom_low, atom_high)`. For a point atom (a candidate exact-time mass point)
-    `atom_low[k] == atom_high[k]`. For an open-interval atom (a candidate ambiguous region strictly
-    between two consecutive breakpoints) `atom_low[k] < atom_high[k]`. Every atom from every
-    subject's true event time must fall on one of these candidates, since the breakpoints are
-    exactly the observed lower/upper bounds.
-    """
-    finite_upper = upper[np.isfinite(upper)]
-    bp = np.unique(np.concatenate([lower, finite_upper]))
-    if bp.size == 0:
-        return np.empty(0), np.empty(0)
-    atoms_low = [bp[0]]
-    atoms_high = [bp[0]]
-    for k in range(bp.size - 1):
-        atoms_low.append(bp[k])
-        atoms_high.append(bp[k + 1])
-        atoms_low.append(bp[k + 1])
-        atoms_high.append(bp[k + 1])
-    return np.array(atoms_low), np.array(atoms_high)
-
-
 def _build_alpha(lower: Array, upper: Array) -> tuple[Array, Array, Array]:
     """Maximal intersection intervals and the `(n, m)` containment indicator matrix.
 
-    `alpha[i, j]` is `True` when Turnbull interval `j` is fully contained in subject `i`'s
-    `(lower[i], upper[i]]`. Candidate atoms with no subject overlapping them at all are dropped
-    (regions no observation touches can never carry mass). Adjacent atoms that every subject treats
-    identically are merged, since the likelihood only depends on their combined mass. An exact
-    observation (`lower[i] == upper[i]`) is a degenerate `(t, t]` interval, so it is matched to its
-    own point atom by direct equality rather than the general open-closed containment rule.
+    Each subject's window is `(lower, upper]`, or the single point `[t, t]` for an exact time.
+    Turnbull's maximal intersections are found by sorting every subject's two endpoints: each left
+    endpoint followed directly by a right endpoint bounds one. At a tied value an exact time's left
+    endpoint sorts before the right endpoints (the point `t` is in `(a, t]`), and an open left
+    endpoint sorts after them (`t` is not in `(t, b]`). So the intervals are disjoint and sorted, an
+    exact time gives a point `[t, t]`, and a censored tail gives `(t, inf)`.
 
-    A right-censored subject (`upper[i] == inf`) additionally covers an implicit "never" atom beyond
-    every finite breakpoint, appended as the last column of `alpha` (with no matching entry in
-    `interval_low`/`interval_high`). Without it, the EM would be forced to resolve every censored
-    subject's mass into whatever finite atoms exist, which breaks the classical identity between
-    this estimator and Kaplan-Meier whenever the tail is censored: KM leaves that mass unresolved
-    (the curve plateaus above 0) rather than forcing it onto the last observed atom.
+    `alpha[i, j]` is `True` when interval `j` lies inside subject `i`'s window. Every window
+    either contains a maximal intersection or misses it.
     """
     n = lower.shape[0]
-    has_inf_atom = bool(np.any(np.isinf(upper)))
+    if n == 0:
+        return np.empty(0), np.empty(0), np.zeros((0, 0), dtype=bool)
+    exact = lower == upper
+    values = np.concatenate([lower, upper])
+    # 0: an exact time's closed left endpoint, 1: a right endpoint, 2: an open left endpoint.
+    rank = np.concatenate([np.where(exact, 0, 2), np.ones(n, dtype=int)])
+    is_left = np.concatenate([np.ones(n, dtype=bool), np.zeros(n, dtype=bool)])
+    order = np.lexsort((rank, values))
+    values, is_left = values[order], is_left[order]
+    starts = np.nonzero(is_left[:-1] & ~is_left[1:])[0]
+    interval_low = values[starts]
+    interval_high = values[starts + 1]
 
-    atoms_low, atoms_high = _candidate_atoms(lower, upper)
-    if atoms_low.size == 0:
-        interval_low, interval_high = np.empty(0), np.empty(0)
-        alpha = np.zeros((n, 0), dtype=bool)
-    else:
-        is_point = atoms_low == atoms_high
-        point_cover = (lower[:, None] < atoms_low[None, :]) & (atoms_low[None, :] <= upper[:, None])
-        open_cover = (lower[:, None] <= atoms_low[None, :]) & (
-            upper[:, None] >= atoms_high[None, :]
-        )
-        signature = np.where(is_point[None, :], point_cover, open_cover)
-
-        exact = lower == upper
-        exact_match = exact[:, None] & (lower[:, None] == atoms_low[None, :]) & is_point[None, :]
-        signature = signature | exact_match
-
-        covered = signature.any(axis=0)
-        atoms_low, atoms_high = atoms_low[covered], atoms_high[covered]
-        signature = signature[:, covered]
-        if signature.shape[1] == 0:
-            interval_low, interval_high = np.empty(0), np.empty(0)
-            alpha = np.zeros((n, 0), dtype=bool)
-        else:
-            same_as_prev = np.all(signature[:, 1:] == signature[:, :-1], axis=0)
-            group_start = np.concatenate(([True], ~same_as_prev))
-            group_id = np.cumsum(group_start) - 1
-            n_groups = int(group_id[-1]) + 1
-
-            interval_low = np.empty(n_groups)
-            interval_high = np.empty(n_groups)
-            alpha = np.zeros((n, n_groups), dtype=bool)
-            for g in range(n_groups):
-                cols = np.nonzero(group_id == g)[0]
-                interval_low[g] = atoms_low[cols[0]]
-                interval_high[g] = atoms_high[cols[-1]]
-                alpha[:, g] = signature[:, cols[0]]
-
-    if has_inf_atom:
-        alpha = np.concatenate([alpha, np.isinf(upper)[:, None]], axis=1)
+    point = interval_low == interval_high
+    inside_window = (lower[:, None] < interval_low[None, :]) & (
+        interval_high[None, :] <= upper[:, None]
+    )
+    open_cover = (lower[:, None] <= interval_low[None, :]) & (
+        interval_high[None, :] <= upper[:, None]
+    )
+    point_cover = inside_window | (exact[:, None] & (lower[:, None] == interval_low[None, :]))
+    alpha = np.where(point[None, :], point_cover, open_cover & ~exact[:, None])
     return interval_low, interval_high, alpha
 
 
-def _em_turnbull(
-    alpha: Array, weight: Array, *, tol: float, max_iter: int
+def _self_consistency(
+    alpha_f: Array, weight: Array, s: Array, *, tol: float, max_iter: int
 ) -> tuple[Array, int, bool]:
-    r"""Self-consistency EM for the atom probabilities `s_j`.
-
-    $$
-    \mu_{ij} = \frac{\alpha_{ij} s_j}{\sum_k \alpha_{ik} s_k}, \qquad
-    s_j \leftarrow \frac{\sum_i w_i \mu_{ij}}{\sum_i w_i}
-    $$
-
-    Monotone in the observed-data log-likelihood. Converges to the NPMLE.
-    """
-    _, m = alpha.shape
-    if m == 0:
-        return np.empty(0), 0, True
-
-    s = np.full(m, 1.0 / m)
-    alpha_f = alpha.astype(float)
+    """Self-consistency steps from the masses `s` until no mass changes by `tol` or more."""
     total_weight = float(weight.sum())
     n_iter = 0
     converged = False
@@ -156,6 +93,57 @@ def _em_turnbull(
             break
         s = s_new
     return s, n_iter, converged
+
+
+def _gradient(alpha_f: Array, weight: Array, s: Array) -> Array:
+    """The derivative of the log-likelihood in each mass, over the total weight.
+
+    At the NPMLE it is 1 on every interval with mass and at most 1 on every other one.
+    """
+    p = alpha_f @ s
+    with np.errstate(divide="ignore"):
+        share = np.where(p > 0, weight / p, np.inf)
+    return (alpha_f.T @ share) / float(weight.sum())
+
+
+def _em_turnbull(
+    alpha: Array, weight: Array, *, tol: float, max_iter: int
+) -> tuple[Array, int, bool]:
+    r"""Self-consistency EM for the interval probabilities `s_j`.
+
+    $$
+    \mu_{ij} = \frac{\alpha_{ij} s_j}{\sum_k \alpha_{ik} s_k}, \qquad
+    s_j \leftarrow \frac{\sum_i w_i \mu_{ij}}{\sum_i w_i}
+    $$
+
+    Monotone in the observed-data log-likelihood. Converges to the NPMLE, but the mass on an
+    interval the NPMLE leaves empty only shrinks geometrically, so the EM stops with a little left
+    there. So the intervals whose gradient is clearly below 1 are dropped and the EM is rerun on
+    the rest. That answer is kept when every dropped interval still has a gradient of at most 1,
+    which makes it the NPMLE, with those masses exactly 0.
+    """
+    _, m = alpha.shape
+    if m == 0:
+        return np.empty(0), 0, True
+
+    alpha_f = alpha.astype(float)
+    s, n_iter, converged = _self_consistency(
+        alpha_f, weight, np.full(m, 1.0 / m), tol=tol, max_iter=max_iter
+    )
+    if not converged:
+        return s, n_iter, converged
+    empty = _gradient(alpha_f, weight, s) < 1.0 - 1e-4
+    if not empty.any():
+        return s, n_iter, converged
+    keep = ~empty
+    reduced, extra, converged = _self_consistency(
+        alpha_f[:, keep], weight, s[keep] / s[keep].sum(), tol=tol, max_iter=max_iter
+    )
+    candidate = np.zeros(m)
+    candidate[keep] = reduced
+    if converged and np.all(_gradient(alpha_f, weight, candidate)[empty] <= 1.0 + 1e-6):
+        return candidate, n_iter + extra, True
+    return s, n_iter, True
 
 
 def _to_interval_bounds(surv: Surv) -> tuple[Array, Array]:
@@ -229,11 +217,9 @@ def _fit_turnbull_blocks(
     for label, mask in zip(labels, masks, strict=True):
         interval_low, interval_high, alpha = _build_alpha(lower[mask], upper[mask])
         s, n_iter, converged = _em_turnbull(alpha, weight[mask], tol=tol, max_iter=max_iter)
-        # `s` may carry a trailing "never" (at-infinity) component beyond the finite atoms
-        # (see `_build_alpha`). Only the finite atoms are reported as prob_mass/survival.
-        n_finite = interval_low.shape[0]
-        prob_mass = s[:n_finite]
-        survival = 1.0 - np.cumsum(prob_mass)
+        prob_mass = s
+        # The mass after each interval, summed from the end so that the last value is exactly 0.
+        survival = np.concatenate([np.cumsum(s[::-1])[::-1][1:], [0.0]]) if s.size else s
         blocks.append(
             _TurnbullBlock(
                 label=label,
@@ -303,7 +289,7 @@ def _rmrl_value(interval_high: Array, survival: Array, s_time: float, tau: float
 
 
 def _predict_block(b: _TurnbullBlock, query: Array) -> Array:
-    """Survival at `query`, `nan` strictly inside an ambiguous interval."""
+    """Survival at `query`, `nan` strictly inside an ambiguous interval that carries mass."""
     m = b.interval_high.shape[0]
     if m == 0:
         return np.ones_like(query)
@@ -316,7 +302,8 @@ def _predict_block(b: _TurnbullBlock, query: Array) -> Array:
     clipped = idx2[valid].clip(max=m - 1)
     lo = b.interval_low[clipped]
     hi = b.interval_high[clipped]
-    in_gap[valid] = (query[valid] > lo) & (query[valid] < hi) & (lo != hi)
+    mass = b.prob_mass[clipped]
+    in_gap[valid] = (query[valid] > lo) & (query[valid] < hi) & (lo != hi) & (mass > 0)
     return np.where(in_gap, np.nan, out)
 
 
@@ -332,20 +319,22 @@ class Turnbull:
     Unlike Kaplan-Meier, the NPMLE's support is not identified everywhere: the data determine a
     set of *maximal intersection intervals*, and only the total probability mass on each one is
     identified, not its placement inside. `Turnbull` reports both bounds of every such interval.
-    Where an interval degenerates to a single point (an exact death, or a region every subject's
-    constraint resolves unambiguously), survival is known exactly there. Otherwise it is
-    genuinely unidentified and `~~greenwood.Turnbull.predict()`/`quantile()` return `nan` rather
-    than interpolate. `rmst()`/`rmrl()` need a single number, so they instead fall back to
-    Turnbull's own right-endpoint convention (every atom's mass resolves at `interval_high_`); see
-    their docstrings for the resulting conservative (upper-bound) bias.
+    Where an interval is a single point (an exact death), survival is known exactly there. Inside
+    any other interval that carries mass it is genuinely unidentified, and
+    `~~greenwood.Turnbull.predict()`/`quantile()` return `nan` rather than interpolate.
+    `rmst()`/`rmrl()` need a single number, so they instead fall back to Turnbull's own
+    right-endpoint convention (every atom's mass resolves at `interval_high_`). See their
+    docstrings for the resulting conservative (upper-bound) bias.
 
     To use this estimator, call `~~greenwood.Turnbull.fit()` with an interval-censored `Surv`
     response, built with `gw.Surv(time=lower, time2=upper, type="interval2")` or from a
     `gw.event_time()` vector via `gw.as_surv()`. With a data frame, name its columns in a formula
     such as `"Surv(lower, upper, type='interval2')"` and pass `data=`. Right- and left-censored
-    responses are degenerate cases. Fitting a right-censored response through `Turnbull` reproduces
-    `KaplanMeier` exactly, since there is then no genuine interval ambiguity. Left-truncated
-    (counting-process) and multi-state responses are not supported.
+    responses are degenerate cases. Fitting a right-censored response through `Turnbull` gives the
+    `KaplanMeier` curve, since there is then no genuine interval ambiguity. The mass left after the
+    last censoring time `t` sits on the interval `(t, inf)`, so the curve is `nan` past `t`, where
+    Kaplan-Meier stays flat. Left-truncated (counting-process) and multi-state responses are not
+    supported.
 
     Parameters
     ----------
@@ -365,11 +354,12 @@ class Turnbull:
     Details
     -------
     Call `~~greenwood.Turnbull.fit` with a `Surv` response. The maximal intersection intervals are
-    found via the Gentleman & Geyer (1994) construction: the finest partition induced by every
-    subject's `lower`{.gd-no-link}/`upper` bounds is grouped into runs of consecutive atoms that
-    every subject's constraint either fully includes or fully excludes (only their combined mass is
-    identified). Probabilities on that support are then found by the EM self-consistency algorithm,
-    which is monotone in the likelihood and converges to the NPMLE.
+    found as Turnbull (1976) defined them: with every subject's `lower`{.gd-no-link} and `upper`
+    bounds sorted together, each lower bound followed directly by an upper bound marks one.
+    Probabilities on that support are then found by the EM self-consistency algorithm, which is
+    monotone in the likelihood and converges to the NPMLE. The EM leaves a little mass on an
+    interval that the NPMLE leaves empty, so a final pass sets those masses to exactly 0 once the
+    likelihood's optimality conditions confirm it.
 
     Examples
     --------
@@ -755,15 +745,17 @@ class Turnbull:
         -------
         pandas.DataFrame, polars.DataFrame, or pyarrow.Table
             One row per curve and time, with columns `strata`, `time`, and `estimate`. The
-            estimate is `nan` at any time strictly inside a non-degenerate (ambiguous) interval.
+            estimate is `nan` at any time strictly inside a non-degenerate (ambiguous) interval
+            that carries mass.
             The layout is the same for one curve (`strata` is `"all"`) as for several.
 
         Details
         -------
         Outside every ambiguous interval, the curve is a well-defined, right-continuous step
         function, exactly as for `KaplanMeier`. Strictly inside a non-degenerate interval
-        `(lower, upper)`, the true survival value is not identified by the data, so `nan` is
-        returned there rather than an arbitrary interpolated guess.
+        `(lower, upper)` that carries mass, the true survival value is not identified by the data,
+        so `nan` is returned there rather than an arbitrary interpolated guess. An interval with no
+        mass leaves the curve flat across it.
 
         Examples
         --------
