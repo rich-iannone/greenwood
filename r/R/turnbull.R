@@ -6,21 +6,23 @@
 #' `turnbull()` estimates the survival function when event times are only known to lie in a window
 #' `(lower, upper]`, as with periodic follow-up visits or inspections. Exact, right-censored,
 #' left-censored, and interval-censored observations can be mixed in one fit. With only exact and
-#' right-censored times, the estimate is the Kaplan-Meier curve.
+#' right-censored times, the estimate is the Kaplan-Meier curve. The mass left after the last
+#' censoring time `t` sits on the interval `(t, Inf)`, so the curve is unknown past `t`.
 #'
 #' The nonparametric maximum likelihood estimate puts its probability mass on the maximal
-#' intersection intervals of the data. These are found by splitting the time axis at every
-#' observed bound and merging neighboring pieces that every observation either fully covers or
-#' fully excludes, since only their combined mass is identified (Gentleman and Geyer, 1994). The
-#' masses are then found with the self-consistency (EM) algorithm, which increases the likelihood
-#' at every step.
+#' intersection intervals of the data (Turnbull, 1976). With every observed bound sorted, each
+#' lower bound followed directly by an upper bound marks one. The masses are then found with the
+#' self-consistency (EM) algorithm, which increases the likelihood at every step. The EM leaves a
+#' little mass on an interval that the maximum leaves empty, so a final pass sets those masses to
+#' exactly 0 once the likelihood's optimality conditions confirm it.
 #'
 #' Only the total mass on each interval is identified, not where it sits inside the interval. So
-#' the curve is known exactly outside the intervals and at those that are single points, and is
-#' unknown strictly inside the others. [predict()] gives `NA` there, and [quantile()] gives the
-#' bounds of the interval the curve crosses in rather than a single time. [rmst()] and [rmrl()]
-#' need one curve, so they place each interval's mass at its upper end. That is the latest
-#' placement the data allow, which makes them upper bounds rather than unbiased estimates.
+#' the curve is known exactly outside the intervals, at those that are single points, and across
+#' those with no mass. It is unknown strictly inside the others. [predict()] gives `NA` there,
+#' and [quantile()] gives the bounds of the interval the curve crosses in rather than a single
+#' time. [rmst()] and [rmrl()] need one curve, so they place each interval's mass at its upper
+#' end. That is the latest placement the data allow, which makes them upper bounds rather than
+#' unbiased estimates.
 #'
 #' @param formula A formula with a [Surv()] response on the left and either `1` or the grouping
 #'   variables on the right. The response is interval-censored, such as
@@ -129,66 +131,36 @@ tb_bounds <- function(response) {
 }
 
 # The maximal intersection intervals and the observations-by-intervals matrix of which interval
-# lies inside which window. Right-censored observations also cover an implicit interval beyond
-# every finite bound, added as the last column, so mass after the last finite bound stays
-# unresolved (as in Kaplan-Meier) instead of being forced onto the last interval.
+# lies inside which window. With every endpoint sorted, each left endpoint followed directly by a
+# right endpoint bounds one. At a tied value an exact time's left endpoint sorts before the right
+# endpoints (t is in (a, t]) and an open left endpoint after them (t isn't in (t, b]). So an exact
+# time gives the point [t, t], and a censored tail gives (t, Inf).
 tb_support <- function(lower, upper) {
   n <- length(lower)
-  bp <- sort(unique(c(lower, upper[is.finite(upper)])))
-  m <- length(bp)
-  if (m == 0L) {
-    low <- high <- numeric(0)
-    alpha <- matrix(FALSE, n, 0L)
-  } else {
-    # Alternating candidates: each bound as a point, and the open stretch to the next bound.
-    atom_low <- c(bp[1L], as.vector(rbind(bp[-m], bp[-1L])))
-    atom_high <- c(bp[1L], as.vector(rbind(bp[-1L], bp[-1L])))
-    is_point <- atom_low == atom_high
-    point_cover <- outer(lower, atom_low, "<") & outer(upper, atom_low, ">=")
-    open_cover <- outer(lower, atom_low, "<=") & outer(upper, atom_high, ">=")
-    signature <- point_cover
-    signature[, !is_point] <- open_cover[, !is_point]
-    # An exact time is the degenerate window (t, t], matched to its own point.
-    exact <- lower == upper
-    signature <- signature | (outer(lower, atom_low, "==") & exact & rep(is_point, each = n))
+  exact <- lower == upper
+  values <- c(lower, upper)
+  # 0: an exact time's closed left endpoint, 1: a right endpoint, 2: an open left endpoint.
+  rank <- c(ifelse(exact, 0, 2), rep(1, n))
+  is_left <- rep(c(TRUE, FALSE), each = n)
+  order <- order(values, rank)
+  values <- values[order]
+  is_left <- is_left[order]
+  starts <- which(is_left[-2L * n] & !is_left[-1L])
+  low <- values[starts]
+  high <- values[starts + 1L]
 
-    covered <- colSums(signature) > 0
-    atom_low <- atom_low[covered]
-    atom_high <- atom_high[covered]
-    signature <- signature[, covered, drop = FALSE]
-    k <- ncol(signature)
-    if (k == 0L) {
-      low <- high <- numeric(0)
-      alpha <- matrix(FALSE, n, 0L)
-    } else {
-      changed <- if (k > 1L) {
-        colSums(signature[, -1L, drop = FALSE] != signature[, -k, drop = FALSE]) > 0
-      } else {
-        logical(0)
-      }
-      first <- which(c(TRUE, changed))
-      last <- c(first[-1L] - 1L, k)
-      low <- atom_low[first]
-      high <- atom_high[last]
-      alpha <- signature[, first, drop = FALSE]
-    }
-  }
-  if (any(is.infinite(upper))) {
-    alpha <- cbind(alpha, is.infinite(upper))
-  }
-  list(low = low, high = high, alpha = alpha)
+  point <- low == high
+  covers <- outer(lower, low, "<=") & outer(upper, high, ">=") & !exact
+  at_point <- (outer(lower, low, "<") & outer(upper, high, ">=")) |
+    (outer(lower, low, "==") & exact)
+  covers[, point] <- at_point[, point]
+  list(low = low, high = high, alpha = covers)
 }
 
 # The self-consistency iteration for the interval masses s_j: each observation's weight is shared
 # among the intervals inside its window in proportion to their current mass.
-tb_em <- function(alpha, w, tol, max_iter) {
-  m <- ncol(alpha)
-  if (m == 0L) {
-    return(list(s = numeric(0), n_iter = 0L, converged = TRUE))
-  }
-  a <- alpha * 1
+tb_iterate <- function(a, w, s, tol, max_iter) {
   total <- sum(w)
-  s <- rep(1 / m, m)
   n_iter <- 0L
   converged <- FALSE
   for (it in seq_len(max_iter)) {
@@ -206,17 +178,52 @@ tb_em <- function(alpha, w, tol, max_iter) {
   list(s = s, n_iter = n_iter, converged = converged)
 }
 
+# The derivative of the log-likelihood in each mass, over the total weight. At the maximum it is 1
+# on every interval with mass and at most 1 on the others.
+tb_gradient <- function(a, w, s) {
+  p <- drop(a %*% s)
+  drop(crossprod(a, ifelse(p > 0, w / p, Inf))) / sum(w)
+}
+
+# The EM leaves a little mass on an interval the maximum leaves empty, since that mass only shrinks
+# geometrically. So the intervals whose gradient is clearly below 1 are dropped and the EM is rerun
+# on the rest. That answer is kept when every dropped interval still has a gradient of at most 1,
+# which makes it the maximum, with those masses exactly 0.
+tb_em <- function(alpha, w, tol, max_iter) {
+  m <- ncol(alpha)
+  if (m == 0L) {
+    return(list(s = numeric(0), n_iter = 0L, converged = TRUE))
+  }
+  a <- alpha * 1
+  em <- tb_iterate(a, w, rep(1 / m, m), tol, max_iter)
+  if (!em$converged) {
+    return(em)
+  }
+  empty <- tb_gradient(a, w, em$s) < 1 - 1e-4
+  if (!any(empty)) {
+    return(em)
+  }
+  keep <- !empty
+  reduced <- tb_iterate(a[, keep, drop = FALSE], w, em$s[keep] / sum(em$s[keep]), tol, max_iter)
+  candidate <- numeric(m)
+  candidate[keep] <- reduced$s
+  if (reduced$converged && all(tb_gradient(a, w, candidate)[empty] <= 1 + 1e-6)) {
+    return(list(s = candidate, n_iter = em$n_iter + reduced$n_iter, converged = TRUE))
+  }
+  em
+}
+
 tb_curve <- function(lower, upper, w, tol, max_iter) {
   support <- tb_support(lower, upper)
   em <- tb_em(support$alpha, w, tol, max_iter)
-  # The mass beyond every finite bound (if any) isn't reported.
-  mass <- em$s[seq_along(support$low)]
+  mass <- em$s
   list(
     table = data.frame(
       interval_low = support$low,
       interval_high = support$high,
       prob_mass = mass,
-      estimate = 1 - cumsum(mass)
+      # The mass after each interval, summed from the end so that the last value is exactly 0.
+      estimate = c(rev(cumsum(rev(mass)))[-1L], 0)[seq_along(mass)]
     ),
     n = length(lower),
     n_iter = em$n_iter,
@@ -295,7 +302,7 @@ median.turnbull <- function(x, na.rm = FALSE, ...) {
 #' `predict()` reads the survival curve of each group at the given times. Outside the maximal
 #' intersection intervals that aren't single points, the curve is a right-continuous step
 #' function, 1 before the first interval. Strictly inside such an interval it isn't identified by
-#' the data, and the estimate is `NA`.
+#' the data, and the estimate is `NA`, unless the interval has no mass.
 #'
 #' @param object A [turnbull()] fit.
 #' @param times One or more times.
@@ -335,7 +342,8 @@ tb_predict <- function(table, times) {
   j <- pmin(nxt, m)
   low <- table$interval_low[j]
   high <- table$interval_high[j]
-  value[inside & times > low & times < high & low != high] <- NA_real_
+  mass <- table$prob_mass[j]
+  value[inside & times > low & times < high & low != high & mass > 0] <- NA_real_
   value
 }
 
