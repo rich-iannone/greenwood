@@ -898,7 +898,7 @@ def test_anova_tables_line_up(lung_surv) -> None:  # type: ignore[no-untyped-def
     small = gw.CoxPH().fit("Surv(time, status) ~ age + sex", data=lung)
     table = gw.anova(full, format="polars")
     assert table.columns == ["model", "loglik", "statistic", "df", "p_value"]
-    assert table["model"].to_list() == ["NULL", "age", "age + sex", "age + sex + C(`ph.ecog`)"]
+    assert table["model"].to_list() == ["NULL", "age", "age + sex", "age + sex + C(ph.ecog)"]
     assert table["df"].to_list() == [None, 1, 1, 3]
     # The last sequential test is the test between the two nested models, in either order.
     for pair in ((small, full), (full, small)):
