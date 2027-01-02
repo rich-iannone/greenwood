@@ -1595,7 +1595,9 @@ def _formula_columns(formula: str, available: Sequence[str]) -> list[str] | None
 
     formulaic reports the variables a formula needs, but reads a dotted R name such as `ph.ecog`
     as attribute access on `ph`. A reported variable counts as found when it is a column, or when
-    the formula mentions a dotted column that starts with it.
+    the formula mentions a dotted column that starts with it. formulaic reports no variables inside
+    a stateful transform such as `poly(age, 2)` or `scale(age)`, so every column the formula
+    names is added too.
     """
     try:
         from formulaic import Formula  # pyright: ignore[reportMissingImports]
@@ -1604,12 +1606,7 @@ def _formula_columns(formula: str, available: Sequence[str]) -> list[str] | None
     except Exception:  # noqa: BLE001  # any parse problem is reported later by the model
         return None
     columns = set(available)
-    mentioned = [
-        c
-        for c in available
-        if "." in c and re.search(rf"(?<![\w.`]){re.escape(c)}(?![\w.])", formula)
-    ]
-    mentioned += [c for c in available if f"`{c}`" in formula]
+    mentioned = _mentioned_columns(formula, available)
     found: list[str] = []
     for var in sorted(variables):
         if var in columns:
@@ -1620,6 +1617,23 @@ def _formula_columns(formula: str, available: Sequence[str]) -> list[str] | None
             return None
         found += dotted
     return list(dict.fromkeys([*found, *mentioned]))
+
+
+def _mentioned_columns(formula: str, available: Sequence[str]) -> list[str]:
+    """The columns that a formula names, quoted with backticks or bare.
+
+    A bare name counts when it isn't part of a longer name, a function being called (`log(`), or
+    a keyword argument (`df=`). Text inside quotes isn't read.
+    """
+    segments = re.split(r"(`[^`]*`|'[^']*'|\"[^\"]*\")", formula)
+    quoted = {segment[1:-1] for segment in segments if segment.startswith("`")}
+    bare = " ".join(segment for segment in segments if segment[:1] not in ("`", "'", '"'))
+    return [
+        c
+        for c in available
+        if c in quoted
+        or re.search(rf"(?<![\w.]){re.escape(c)}(?![\w.])(?!\s*\()(?!\s*=(?!=))", bare)
+    ]
 
 
 def _bind_plain(
