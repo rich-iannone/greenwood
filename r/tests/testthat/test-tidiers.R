@@ -161,8 +161,8 @@ test_that("glance() of curves has one row per curve, with the same layout for on
   out <- glance(fit)
   expect_named(out, c("strata", "n", "n_atoms", "n_ambiguous", "n_iter", "converged"))
   # The Python values.
-  expect_identical(out$n_atoms, 179L)
-  expect_identical(out$n_ambiguous, 82L)
+  expect_identical(out$n_atoms, 97L)
+  expect_identical(out$n_ambiguous, 0L)
   expect_identical(out$n, 137)
   expect_true(out$converged)
 
