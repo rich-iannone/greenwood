@@ -20,10 +20,16 @@ test_that("with exact and right-censored times, the estimate is Kaplan-Meier", {
   data <- data.frame(time = 1:5, status = c(1, 1, 0, 1, 0))
   fit <- turnbull(Surv(time, status) ~ 1, data = data)
   km <- kaplan_meier(Surv(time, status) ~ 1, data = data)
-  times <- c(0.5, 1:5, 6)
+  times <- c(0.5, 1, 1.5, 2:5)
   expect_equal(predict(fit, times = times)$estimate, predict(km, times = times)$estimate,
     tolerance = 1e-8
   )
+  # The mass left after the censoring at 5 sits on (5, Inf), where the curve is unknown.
+  table <- as.data.frame(fit)
+  expect_identical(table$interval_low, c(1, 2, 4, 5))
+  expect_identical(table$interval_high, c(1, 2, 4, Inf))
+  expect_equal(table$prob_mass, c(0.2, 0.2, 0.3, 0.3), tolerance = 1e-8)
+  expect_true(is.na(predict(fit, times = 6)$estimate))
   expect_equal(rmst(fit, tau = 4)$estimate, rmst(km, tau = 4)$estimate, tolerance = 1e-8)
   expect_equal(rmrl(fit, s = 2, tau = 4)$estimate, rmrl(km, s = 2, tau = 4)$estimate,
     tolerance = 1e-8
@@ -48,14 +54,51 @@ test_that("mixed censoring gives a proper distribution", {
   # The exact deaths at 5 and 7 are point intervals.
   points <- table$interval_high[table$interval_low == table$interval_high]
   expect_true(all(c(5, 7) %in% points))
-  # The masses match the reference implementation.
-  expect_equal(table$prob_mass[c(1, 5, 8)], c(1 / 3, 4 / 9, 2 / 9), tolerance = 1e-8)
+  # The masses match the reference implementation. (3, 4] is a maximal intersection with no mass.
+  expect_identical(table$interval_low, c(0, 3, 5, 7))
+  expect_identical(table$interval_high, c(2.5, 4, 5, 7))
+  expect_equal(table$prob_mass, c(1 / 3, 0, 4 / 9, 2 / 9), tolerance = 1e-8)
+  expect_identical(table$prob_mass[2], 0)
+  expect_equal(predict(fit, times = c(2.8, 3.5, 4.5, 6.5))$estimate, c(2 / 3, 2 / 3, 2 / 3, 2 / 9),
+    tolerance = 1e-8
+  )
+})
+
+test_that("the intervals are the maximal intersections", {
+  # Between two deaths the curve is identified, so there is no interval there.
+  data <- data.frame(time = c(2, 3, 5, 7, 8, 10), status = c(1, 0, 1, 0, 1, 0))
+  fit <- turnbull(Surv(time, status) ~ 1, data = data)
+  table <- as.data.frame(fit)
+  expect_identical(table$interval_low, c(2, 5, 8, 10))
+  expect_identical(table$interval_high, c(2, 5, 8, Inf))
+  expect_equal(table$prob_mass, c(1 / 6, 5 / 24, 5 / 16, 5 / 16), tolerance = 1e-8)
+  expect_equal(predict(fit, times = c(4, 6, 9, 10))$estimate, c(5 / 6, 5 / 8, 5 / 16, 5 / 16),
+    tolerance = 1e-8
+  )
+
+  # An exact time t is in (a, t] but not in (t, b].
+  ties <- turnbull(Surv(lower, upper, type = "interval2") ~ 1,
+    data = data.frame(lower = c(0, 4, 4, 4), upper = c(4, 4, 9, 9))
+  )
+  table <- as.data.frame(ties)
+  expect_identical(table$interval_low, c(4, 4))
+  expect_identical(table$interval_high, c(4, 9))
+  expect_equal(table$prob_mass, c(0.5, 0.5), tolerance = 1e-8)
+
+  d <- lung
+  fit <- turnbull(Surv(time, status) ~ 1, data = d)
+  km <- kaplan_meier(Surv(time, status) ~ 1, data = d)
+  days <- 0:1022
+  expect_equal(predict(fit, times = days)$estimate, predict(km, times = days)$estimate,
+    tolerance = 1e-8
+  )
 })
 
 test_that("a left-censored observation puts its mass before its bound", {
   data <- data.frame(time = c(3, 10), code = c(2, 0))
   fit <- turnbull(Surv(time, time, code, type = "interval") ~ 1, data = data)
-  expect_true(all(as.data.frame(fit)$interval_high <= 3))
+  expect_identical(as.data.frame(fit)$interval_low, c(0, 10))
+  expect_identical(as.data.frame(fit)$interval_high, c(3, Inf))
 
   # type = "left" codes status 0 as left-censored.
   left <- turnbull(Surv(time, status, type = "left") ~ 1,
@@ -86,9 +129,11 @@ test_that("quantiles report the bounds of an ambiguous crossing", {
   expect_identical(q$time_low, c(0, 5, 7))
   expect_identical(q$time_high, c(2.5, 5, 7))
 
-  never <- turnbull(Surv(time, status) ~ 1, data = data.frame(time = 1:2, status = c(1, 0)))
-  q <- quantile(never, probs = 0.99)
-  expect_true(all(is.na(c(q$time, q$time_low, q$time_high))))
+  # The last half of the mass is somewhere after 2.
+  tail <- turnbull(Surv(time, status) ~ 1, data = data.frame(time = 1:2, status = c(1, 0)))
+  q <- quantile(tail, probs = 0.99)
+  expect_true(is.na(q$time))
+  expect_identical(c(q$time_low, q$time_high), c(2, Inf))
   expect_error(quantile(fit, probs = 2), "`probs`")
 })
 
