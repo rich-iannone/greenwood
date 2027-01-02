@@ -1036,15 +1036,16 @@ not where within it the mass truly sits. `to_frame()` reports both bounds of eve
 tb.to_frame(format="polars")
 ```
 
-Where an interval degenerates to a single point (`interval_low` equals `interval_high`), that's an
-exact death or a region every subject's constraint resolves unambiguously, and survival is known
-exactly there. Elsewhere it genuinely is not identified by the data, so `predict()` and `quantile()`
-return `nan` rather than silently interpolate a point that the data cannot support. Here, `t=1`
-falls strictly inside the ambiguous window between 0 and 2.5, so it comes back `nan`:
+Where an interval is a single point (`interval_low` equals `interval_high`), that's an exact death,
+and survival is known exactly there. Inside any other interval that carries mass it genuinely is not
+identified by the data, so `predict()` and `quantile()` return `nan` rather than silently
+interpolate a point that the data cannot support. Here, `t=1` falls strictly inside the ambiguous
+window between 0 and 2.5, so it comes back `nan`. The interval from 3 to 4 is one the data allow,
+but the estimate puts no mass on it, so the curve is flat across it and known there too:
 
 ```{python}
 # Evaluate the survival curve at specific times
-tb.predict(times=[1, 2.5, 5, 7], format="polars")
+tb.predict(times=[1, 2.5, 3.5, 5, 7], format="polars")
 ```
 
 The `quantile()` method follows the same rule. It always reports `time`, `time_low`, and
@@ -1060,9 +1061,9 @@ tb.quantile(p=0.25, format="polars")
 When there is no genuine interval ambiguity in the data (only exact events and right censoring),
 `Turnbull` reduces exactly to `KaplanMeier`, since that is the one case where the NPMLE is fully
 identified everywhere. The comparison below reuses the right-censored `death` outcome from earlier in
-this page and checks agreement at `KaplanMeier`'s own event times. The raw arrays aren't directly
-comparable, since Turnbull's atom table also carries a few near-zero-mass artifacts from the general
-construction.
+this page and checks agreement at `KaplanMeier`'s own event times. The two tables differ in one row:
+the mass that Kaplan-Meier leaves after the last censoring time `t` is Turnbull's interval from `t`
+to infinity, since the data can't say when those subjects have the event.
 
 ```{python}
 # Fit Turnbull and Kaplan-Meier to the same right-censored data
@@ -1076,10 +1077,10 @@ np.allclose(tb_at_km, km_check.survival_, atol=1e-8)
 ```
 
 That equivalence is a useful check on your own data: if `predict()` and `quantile()` never return
-`nan` for a fit, `Turnbull` and `KaplanMeier` will agree everywhere, and you could have used
-`KaplanMeier` directly. The three methods above cover the whole contract: `to_frame()` for the
-fitted atoms, `predict()` to evaluate the curve, and `quantile()` to invert it, all while keeping
-identifiability limits visible rather than papering over them.
+`nan` before the last observed time, `Turnbull` and `KaplanMeier` agree up to there, and you could
+have used `KaplanMeier` directly. The three methods above cover the whole contract: `to_frame()`
+for the fitted atoms, `predict()` to evaluate the curve, and `quantile()` to invert it, all while
+keeping identifiability limits visible rather than papering over them.
 
 ### Restricted mean survival and residual life
 
