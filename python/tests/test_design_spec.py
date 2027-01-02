@@ -107,6 +107,51 @@ def test_power_inside_a_call_is_a_power(lung: Any) -> None:
     np.testing.assert_allclose(power.coef_, product.coef_, rtol=1e-10)
 
 
+@pytest.mark.parametrize(
+    ("rhs", "expected", "terms"),
+    [
+        ("log(meal.cal)", [-0.08975189889669], ["log(meal.cal)"]),
+        ("I(ph.ecog^2)", [0.215130582796], ["I(ph.ecog ** 2)"]),
+        ("C(ph.ecog)", [0.3688400897693, 0.9163870381837, 2.207980255901], None),
+        ("poly(age, 2)", [2.50652296458, 0.6174260458144], None),
+        ("scale(age)", [0.1698567330591], ["scale(age)"]),
+        ("bs(age, df=3)", [2.587272124665, -0.3740661273705, 2.494622350824], None),
+    ],
+)
+def test_dotted_names_and_transforms_inside_calls(
+    lung: Any, rhs: str, expected: list[float], terms: list[str] | None
+) -> None:
+    # The references are R's fits: factor(ph.ecog) for C(), and splines::bs() for bs().
+    fit = gw.CoxPH().fit(f"Surv(time, status) ~ {rhs}", data=lung)
+    np.testing.assert_allclose(fit.coef_, expected, rtol=1e-7)
+    if terms is not None:
+        assert list(gw.tidy(fit, format="pandas")["term"]) == terms
+    # predict() reuses the fitted transform, so one row gives what it gives among all of them.
+    rows = lung.dropna(subset=["meal.cal", "ph.ecog"])
+    np.testing.assert_allclose(_lp(fit, rows.iloc[[4]]), _lp(fit, rows)[[4]], rtol=1e-10)
+
+
+def test_backticks_are_dropped_from_term_names(lung: Any) -> None:
+    quoted = gw.CoxPH().fit("Surv(time, status) ~ log(`meal.cal`) + `ph.ecog`", data=lung)
+    bare = gw.CoxPH().fit("Surv(time, status) ~ log(meal.cal) + ph.ecog", data=lung)
+    np.testing.assert_allclose(quoted.coef_, bare.coef_, rtol=1e-12)
+    assert list(gw.tidy(quoted, format="pandas")["term"]) == ["log(meal.cal)", "ph.ecog"]
+    assert [term for term, _ in quoted._design_spec.terms()] == ["log(meal.cal)", "ph.ecog"]
+
+
+def test_formula_columns_include_those_inside_transforms() -> None:
+    from greenwood._cox import _quote_dotted
+    from greenwood._outcome import _formula_columns
+
+    available = ["age", "df", "log", "ph.ecog", "sex"]
+    assert _formula_columns("poly(age, 2) + sex", available) == ["sex", "age"]
+    # A called function and a keyword argument aren't columns, and quoted text isn't read.
+    assert _formula_columns("bs(age, df=3) + log(ph.ecog)", available) == ["ph.ecog", "age"]
+    assert _quote_dotted("C(ph.ecog, levels=['ph.ecog']) + `ph.ecog`", available) == (
+        "C(`ph.ecog`, levels=['ph.ecog']) + `ph.ecog`"
+    )
+
+
 def test_formula_fit_predicts_from_full_frame(veteran: Any) -> None:
     cox = gw.CoxPH().fit("Surv(time, status) ~ age + C(celltype)", data=veteran)
     full = _lp(cox, veteran)
