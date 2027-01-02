@@ -1287,11 +1287,11 @@ Turnbull's algorithm (NPMLE for interval-censored data)
 : The nonparametric maximum likelihood estimator (NPMLE) of the survival function under
   **interval censoring** (Turnbull, 1976), computed by an EM self-consistency algorithm. Unlike
   Kaplan-Meier, the estimator's support is not identified everywhere: the data determine a set of
-  *maximal intersection intervals* (via the Gentleman & Geyer 1994 construction), and only the total
-  probability mass on each one is identified, not where within it the mass truly sits. Where an
-  interval degenerates to a single point, survival is known exactly there. Elsewhere it is reported
-  as an explicit ambiguity bracket rather than an interpolated guess. Reduces exactly to the
-  Kaplan-Meier estimator when there is no genuine interval ambiguity (only exact events and right
+  *maximal intersection intervals*, and only the total probability mass on each one is identified,
+  not where within it the mass truly sits. Where an interval is a single point, survival is known
+  exactly there. Inside any other interval that carries mass it is reported as an explicit
+  ambiguity bracket rather than an interpolated guess. Reduces to the Kaplan-Meier estimator up to
+  the last observed time when there is no genuine interval ambiguity (only exact events and right
   censoring). Available via `Turnbull`.
 
 Weibull plot
