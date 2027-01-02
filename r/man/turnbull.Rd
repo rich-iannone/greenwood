@@ -42,22 +42,24 @@ interval: \code{strata}, the grouping variables, \code{interval_low}, \code{inte
 \code{turnbull()} estimates the survival function when event times are only known to lie in a window
 \verb{(lower, upper]}, as with periodic follow-up visits or inspections. Exact, right-censored,
 left-censored, and interval-censored observations can be mixed in one fit. With only exact and
-right-censored times, the estimate is the Kaplan-Meier curve.
+right-censored times, the estimate is the Kaplan-Meier curve. The mass left after the last
+censoring time \code{t} sits on the interval \verb{(t, Inf)}, so the curve is unknown past \code{t}.
 }
 \details{
 The nonparametric maximum likelihood estimate puts its probability mass on the maximal
-intersection intervals of the data. These are found by splitting the time axis at every
-observed bound and merging neighboring pieces that every observation either fully covers or
-fully excludes, since only their combined mass is identified (Gentleman and Geyer, 1994). The
-masses are then found with the self-consistency (EM) algorithm, which increases the likelihood
-at every step.
+intersection intervals of the data (Turnbull, 1976). With every observed bound sorted, each
+lower bound followed directly by an upper bound marks one. The masses are then found with the
+self-consistency (EM) algorithm, which increases the likelihood at every step. The EM leaves a
+little mass on an interval that the maximum leaves empty, so a final pass sets those masses to
+exactly 0 once the likelihood's optimality conditions confirm it.
 
 Only the total mass on each interval is identified, not where it sits inside the interval. So
-the curve is known exactly outside the intervals and at those that are single points, and is
-unknown strictly inside the others. \code{\link[=predict]{predict()}} gives \code{NA} there, and \code{\link[=quantile]{quantile()}} gives the
-bounds of the interval the curve crosses in rather than a single time. \code{\link[=rmst]{rmst()}} and \code{\link[=rmrl]{rmrl()}}
-need one curve, so they place each interval's mass at its upper end. That is the latest
-placement the data allow, which makes them upper bounds rather than unbiased estimates.
+the curve is known exactly outside the intervals, at those that are single points, and across
+those with no mass. It is unknown strictly inside the others. \code{\link[=predict]{predict()}} gives \code{NA} there,
+and \code{\link[=quantile]{quantile()}} gives the bounds of the interval the curve crosses in rather than a single
+time. \code{\link[=rmst]{rmst()}} and \code{\link[=rmrl]{rmrl()}} need one curve, so they place each interval's mass at its upper
+end. That is the latest placement the data allow, which makes them upper bounds rather than
+unbiased estimates.
 }
 \examples{
 # Six subjects seen at irregular visits. NA bounds are open, so (4, NA] is right-censored.
