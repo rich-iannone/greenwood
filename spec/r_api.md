@@ -83,6 +83,7 @@ The `Outcome` layer, which R's formulas cover (see the adaptations below).
 | Python | R | Why |
 |---|---|---|
 | `fit(surv, data=)` with a formula string or `Outcome` | `fn(formula, data, weights, subset, na.action)` | R's model-frame conventions. Rows dropped by `na.action` are counted in `fit$n_dropped`. |
+| a formula's right-hand side is evaluated by formulaic: `C(x)` for a factor, and its stateful transforms `poly()`, `scale()`, `center()`, and `bs()`, whose fitted state `predict()` reuses. `^` inside a call such as `I(age^2)` is a power, and dotted names such as `ph.ecog` work anywhere. Term names are formulaic's, such as `C(ph.ecog)[T.1.0]` and `I(age ** 2)` | R's own model frame, with `factor(x)`, `poly()`, `scale()`, and `splines::bs()`, and names such as `factor(ph.ecog)1` and `I(age^2)` | Each language's own formula evaluator. The fits agree. |
 | `se`, `lower_ci`, `upper_ci` in the RMST comparisons | `std_error`, `conf_low`, `conf_high` | One set of names across every R table. |
 | `RateTable(data, age=, year=)`, a class | `rate_table(data, age = , year = )`, a function returning a `rate_table` object | R constructors are functions. The arguments and the rates array agree. |
 | `person_years(age="age", year="dxyr")` with column names, and `by=` | `person_years(age = age, year = dxyr)` evaluated in `data`, and the formula's right-hand side | R's model-frame conventions, as for `weights`. |
