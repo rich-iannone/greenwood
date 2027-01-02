@@ -360,11 +360,24 @@ def _quote_dotted(formula: str, columns: Iterable[str]) -> str:
     """Quote dotted column names such as `meal.cal` in a formula, so formulaic can evaluate them.
 
     Inside an expression, formulaic reads `meal.cal` as attribute access on `meal`. A quoted
-    name is looked up as a column.
+    name is looked up as a column. Text already inside quotes or backticks is left alone.
     """
-    for name in sorted((c for c in columns if "." in c), key=len, reverse=True):
-        formula = re.sub(rf"(?<![\w.`]){re.escape(name)}(?![\w.`])", f"`{name}`", formula)
-    return formula
+    names = sorted((c for c in columns if "." in c), key=len, reverse=True)
+    if not names:
+        return formula
+    pattern = re.compile(
+        r"(?<![\w.])(" + "|".join(re.escape(name) for name in names) + r")(?![\w.])"
+    )
+    segments = re.split(r"(`[^`]*`|'[^']*'|\"[^\"]*\")", formula)
+    return "".join(
+        segment if segment[:1] in ("`", "'", '"') else pattern.sub(r"`\1`", segment)
+        for segment in segments
+    )
+
+
+def _unquote(name: str) -> str:
+    """A formulaic column or term name without the backticks `_quote_dotted()` added."""
+    return name.replace("`", "")
 
 
 def _r_power(formula: str) -> str:
@@ -477,8 +490,9 @@ def _formula_design_spec(formula: str, data: Any) -> tuple[Array, list[str], Des
     if data is None:
         raise ValueError("A formula string requires the `data` argument.")
     frame = _to_pandas(data)
-    formula = _r_power(formula)
+    formula = _r_power(_quote_dotted(formula, [str(c) for c in frame.columns]))
     matrix = model_matrix(f"~ {formula}", frame, na_action="ignore")
+    matrix.columns = [_unquote(str(c)) for c in matrix.columns]
     names = [c for c in matrix.columns if c != "Intercept"]
     if not names:
         raise ValueError("The formula produced no covariates.")
@@ -575,6 +589,7 @@ class DesignSpec:
             with warnings.catch_warnings(record=True) as caught:
                 warnings.simplefilter("always")
                 matrix = self.model_spec.get_model_matrix(frame, na_action="ignore")
+            matrix.columns = [_unquote(str(c)) for c in matrix.columns]
             for warning in caught:
                 message = str(warning.message)
                 if "outside of the nominated levels" not in message:
@@ -603,12 +618,12 @@ class DesignSpec:
         """
         if self.kind == "formula":
             names = list(self.names)
-            columns = [str(c) for c in self.model_spec.column_names]
+            columns = [_unquote(str(c)) for c in self.model_spec.column_names]
             out: list[tuple[str, list[int]]] = []
             for term, indices in self.model_spec.term_indices.items():
                 cols = [names.index(columns[i]) for i in indices if columns[i] in names]
                 if cols:
-                    out.append((str(term), cols))
+                    out.append((_unquote(str(term)), cols))
             return out
         if self.kind == "frame":
             out = []
