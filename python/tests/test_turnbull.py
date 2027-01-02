@@ -12,12 +12,68 @@ from greenwood._turnbull import _build_alpha, _em_turnbull
 
 
 def test_turnbull_reduces_to_km_right_censored() -> None:
-    # No genuine interval ambiguity (exact events + right-censoring): must match KM exactly,
-    # including a censored tail (KM leaves that mass unresolved rather than forcing S to 0).
+    # No genuine interval ambiguity (exact events + right-censoring): must match KM up to the last
+    # time. The mass KM leaves after the censored tail sits on (5, inf), where the curve is unknown.
     y = Surv(time=[1, 2, 3, 4, 5], event=[1, 1, 0, 1, 0])
     tb = Turnbull().fit(y)
     km = KaplanMeier().fit(y)
-    np.testing.assert_allclose(tb.survival_, km.survival_, atol=1e-8)
+    times = [0.5, 1, 1.5, 2, 3, 3.5, 4, 5]
+    np.testing.assert_allclose(
+        tb.predict(times, format="pandas")["estimate"],
+        km.predict(times, format="pandas")["estimate"],
+        atol=1e-8,
+    )
+    np.testing.assert_array_equal(tb.interval_low_, [1, 2, 4, 5])
+    np.testing.assert_array_equal(tb.interval_high_, [1, 2, 4, np.inf])
+    np.testing.assert_allclose(tb.prob_mass_, [0.2, 0.2, 0.3, 0.3], atol=1e-8)
+    assert np.isnan(tb.predict([6.0], format="pandas")["estimate"].iloc[0])
+
+
+def test_turnbull_support_is_the_maximal_intersections() -> None:
+    # Between two deaths the curve is identified, so there is no interval there. icenReg's ic_np()
+    # gives [2,2] 1/6, [5,5] 5/24, [8,8] 5/16, and (10,Inf) 5/16.
+    d = pd.DataFrame({"t": [2.0, 3, 5, 7, 8, 10], "s": [1, 0, 1, 0, 1, 0]})
+    tb = Turnbull().fit("Surv(t, s)", data=d)
+    np.testing.assert_array_equal(tb.interval_low_, [2, 5, 8, 10])
+    np.testing.assert_array_equal(tb.interval_high_, [2, 5, 8, np.inf])
+    np.testing.assert_allclose(tb.prob_mass_, [1 / 6, 5 / 24, 5 / 16, 5 / 16], atol=1e-8)
+    estimate = tb.predict([4, 6, 9, 10], format="pandas")["estimate"]
+    np.testing.assert_allclose(estimate, [5 / 6, 5 / 8, 5 / 16, 5 / 16], atol=1e-8)
+
+
+def test_turnbull_empty_interval_is_exactly_zero() -> None:
+    # (3, 4] is a maximal intersection, but the NPMLE puts nothing on it, so the curve is known
+    # across it. icenReg's ic_np() gives (0,2.5] 1/3, (3,4] 0, [5,5] 4/9, and [7,7] 2/9.
+    y = Surv(time=[0, 4, 7, 0, 3, 5], time2=[4, float("inf"), 7, 2.5, 6, 5], type="interval2")
+    tb = Turnbull().fit(y)
+    np.testing.assert_array_equal(tb.interval_low_, [0, 3, 5, 7])
+    np.testing.assert_array_equal(tb.interval_high_, [2.5, 4, 5, 7])
+    np.testing.assert_allclose(tb.prob_mass_, [1 / 3, 0, 4 / 9, 2 / 9], atol=1e-8)
+    assert tb.prob_mass_[1] == 0.0
+    estimate = tb.predict([2.8, 3.5, 4.5, 6.5], format="pandas")["estimate"]
+    np.testing.assert_allclose(estimate, [2 / 3, 2 / 3, 2 / 3, 2 / 9], atol=1e-8)
+
+
+def test_turnbull_ties_follow_the_window_ends() -> None:
+    # An exact time t is in (a, t] but not in (t, b], so t is a point of its own and (t, 9] starts
+    # after it.
+    y = Surv(time=[0, 4, 4, 4], time2=[4, 4, 9, 9], type="interval2")
+    tb = Turnbull().fit(y)
+    np.testing.assert_array_equal(tb.interval_low_, [4, 4])
+    np.testing.assert_array_equal(tb.interval_high_, [4, 9])
+    np.testing.assert_allclose(tb.prob_mass_, [0.5, 0.5], atol=1e-8)
+
+
+def test_turnbull_matches_km_at_every_day_of_lung() -> None:
+    lung = gw.load_dataset("lung", backend="pandas")
+    tb = Turnbull().fit("Surv(time, status)", data=lung)
+    km = KaplanMeier().fit("Surv(time, status)", data=lung)
+    days = np.arange(0.0, 1023.0)
+    np.testing.assert_allclose(
+        tb.predict(days, format="pandas")["estimate"],
+        km.predict(days, format="pandas")["estimate"],
+        atol=1e-8,
+    )
 
 
 def test_turnbull_reduces_to_km_all_exact() -> None:
@@ -66,11 +122,14 @@ def test_turnbull_exact_events_resolve_to_points() -> None:
 
 
 def test_turnbull_left_censored_mass_within_bound() -> None:
-    # A left-censored subject (event before t=3) can only place mass in (0, 3].
+    # A left-censored subject (event before t=3) can only place mass in (0, 3]. The one censored
+    # at 10 places it in (10, inf).
     y = gw.as_surv(gw.event_time(time=[3, 10], status=np.where(np.asarray([1, 0]) == 1, "l", "r")))
     tb = Turnbull().fit(y)
 
-    assert np.all(tb.interval_high_ <= 3.0 + 1e-9)
+    np.testing.assert_array_equal(tb.interval_low_, [0, 10])
+    np.testing.assert_array_equal(tb.interval_high_, [3, np.inf])
+    np.testing.assert_allclose(tb.prob_mass_, [0.5, 0.5])
 
 
 def test_turnbull_ambiguous_quantile_returns_bracket() -> None:
@@ -110,14 +169,14 @@ def test_turnbull_quantile_always_returns_same_columns() -> None:
         assert result["prob"][0] == p
 
 
-def test_turnbull_quantile_never_reached_is_all_nan() -> None:
-    y = Surv(time=[1, 2], event=[1, 0])  # survival never drops to 0
+def test_turnbull_quantile_past_the_last_censoring_is_the_tail() -> None:
+    y = Surv(time=[1, 2], event=[1, 0])  # the last half of the mass is somewhere after 2
     tb = Turnbull().fit(y)
     estimate, lower, upper = tb.quantile(0.99, format="polars").row(0)[2:]
 
     assert np.isnan(estimate)
-    assert np.isnan(lower)
-    assert np.isnan(upper)
+    assert lower == 2.0
+    assert upper == np.inf
 
 
 def test_turnbull_predict_nan_inside_ambiguous_interval() -> None:
